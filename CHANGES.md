@@ -5,6 +5,7 @@
 ### Technical Changes
 
 - Update the app version shown in **About** to 1.2.0 and sync the npm lockfile.
+- Document the [Secure Transfer plan](./docs/secure-transfer-handoff.md) for shared upload and download pages, passphrase handling and client-side encryption.
 
 ## [1.0.1] - Draft
 
