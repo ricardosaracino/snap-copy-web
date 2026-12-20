@@ -1,6 +1,6 @@
 import { HttpEvent, HttpEventType, HttpResponse } from '@angular/common/http';
 import { computed, Signal, signal } from '@angular/core';
-import { concatMap, first, Observable, of, tap } from 'rxjs';
+import { defer, first, Observable, tap } from 'rxjs';
 
 interface SizedFile {
   readonly size: number;
@@ -22,20 +22,21 @@ export class Transfer<T extends SizedFile> {
 
   pending(): boolean {
 
-    return this.status() === 'queued' || this.status() === 'active';
+    const status = this.status();
+
+    return status === 'queued' || status === 'active';
   }
 
   request<R>(send: (file: T) => Observable<HttpEvent<R>>): Observable<HttpResponse<R>> {
 
-    return of(this.file).pipe(
-      concatMap((file) => {
+    return defer(() => {
 
-        this.fraction.set(0);
+      this.fraction.set(0);
 
-        this.status.set('active');
+      this.status.set('active');
 
-        return send(file);
-      }),
+      return send(this.file);
+    }).pipe(
       tap((event) => {
 
         if (
@@ -51,6 +52,23 @@ export class Transfer<T extends SizedFile> {
       first((event): event is HttpResponse<R> => event.type === HttpEventType.Response),
     );
   }
+}
+
+/** Start fresh when idle. During a run, a retry replaces only its own failed progress. */
+export function appendTransferBatch<T extends SizedFile>(
+  current: readonly Transfer<T>[],
+  batch: readonly Transfer<T>[],
+  includes: (file: T) => boolean,
+): readonly Transfer<T>[] {
+
+  if (!current.some((transfer) => transfer.pending())) {
+    return batch;
+  }
+
+  return [
+    ...current.filter((transfer) => transfer.status() !== 'failed' || !includes(transfer.file)),
+    ...batch,
+  ];
 }
 
 export function transferProgress<T extends SizedFile>(

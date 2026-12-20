@@ -16,4 +16,6 @@ export class FileMetadata {
   readonly size = input.required<number>();
 
   readonly expiresAt = input<string>();
+
+  readonly expired = input(false);
 }

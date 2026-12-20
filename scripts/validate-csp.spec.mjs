@@ -84,13 +84,13 @@ test('accepts nonce placeholders on styles, links, external scripts, and data bl
   assert.equal((await validateCsp(browserDirectory)).inlineScriptCount, 0);
 });
 
-test('keeps the source HTML and documented Nginx substitutions on the same placeholder', async () => {
+test('keeps the source HTML and documented CSP placeholder in sync', async () => {
   const source = await readFile(new URL('../src/index.html', import.meta.url), 'utf8');
   const readme = await readFile(new URL('../README.md', import.meta.url), 'utf8');
+  const attribute = `ngCspNonce="${CSP_NONCE_PLACEHOLDER}"`;
 
-  assert.ok(source.includes(`ngCspNonce="${CSP_NONCE_PLACEHOLDER}"`));
-  assert.equal(readme.split(`sub_filter '${CSP_NONCE_PLACEHOLDER}' $request_id;`).length - 1, 3);
-  assert.ok(readme.includes("'nonce-$request_id'"));
+  assert.ok(source.includes(attribute));
+  assert.ok(readme.includes(attribute));
 });
 
 for (const filename of ['index.html', 'index.csr.html', 'privacy-policy/index.html']) {

@@ -1,4 +1,3 @@
-import { HttpErrorResponse } from '@angular/common/http';
 import { computed, DestroyRef, inject, Signal, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
@@ -15,11 +14,15 @@ import {
   takeUntil,
   tap,
 } from 'rxjs';
-import { Api } from '../api/api';
-import { EncodedFilename } from '../api/api.models';
-import { Transfer, transferProgress } from '../transfer-progress';
+import { v4 as uuidv4 } from 'uuid';
+import { EncodedFilename, isEncodedFilename } from '../api/api.models';
+import { TransferApi } from '../api/transfer-api';
+import { appendTransferBatch, Transfer, transferProgress } from '../transfer-progress';
+import { ManifestStatus, senderSignal } from './sender-signal';
+import { uploadError } from './upload-error';
+import { uploadExpirySignal } from './upload-expiry-signal';
 
-interface UploadSuccess {
+export interface UploadSuccess {
   readonly status: 'uploaded';
   readonly file: File;
   readonly encFilename: EncodedFilename;
@@ -28,18 +31,50 @@ interface UploadSuccess {
 interface UploadFailure {
   readonly status: 'failed';
   readonly file: File;
+  readonly message?: string;
 }
 
-export type UploadOutcome = UploadSuccess | UploadFailure;
+interface UploadRejection {
+  readonly status: 'rejected';
+  readonly file: File;
+  readonly message: string;
+}
+
+export type UploadOutcome = UploadSuccess | UploadFailure | UploadRejection;
 
 export interface UploadSignal {
+  readonly secure: boolean;
+  readonly uuid: Signal<string>;
+  readonly locked: Signal<boolean>;
+  readonly unlocking: Signal<boolean>;
+  readonly error: Signal<string | null>;
+  readonly manifestStatus: Signal<ManifestStatus>;
+  readonly canShare: Signal<boolean>;
+  readonly canRetry: Signal<boolean>;
+  readonly failedFiles: Signal<ReadonlySet<File>>;
+  readonly completedFiles: Signal<ReadonlyMap<File, string | undefined>>;
+  readonly expiredFiles: Signal<ReadonlySet<File>>;
+  readonly unverifiedFiles: Signal<ReadonlySet<File>>;
+  readonly checkingExpiries: Signal<boolean>;
   readonly uploading: Signal<boolean>;
   readonly uploadingFile: Signal<File | null>;
   readonly deleting: Signal<boolean>;
-  readonly uploaded: Signal<boolean>;
+  readonly deletingFile: Signal<File | null>;
   readonly progress: Signal<number>;
   readonly results: Signal<readonly UploadSuccess[]>;
   readonly failures: Signal<readonly UploadFailure[]>;
+
+  initialize(userSecret: string): void;
+
+  retryManifest(): void;
+
+  lock(): void;
+
+  refreshExpiries(): void;
+
+  filterSelection(files: readonly File[]): Set<File>;
+
+  retryFailed(files: readonly File[]): Observable<UploadOutcome>;
 
   upload(files: FileList | readonly File[]): Observable<UploadOutcome>;
 
@@ -49,7 +84,7 @@ export interface UploadSignal {
 }
 
 interface UploadState {
-  readonly deleting: boolean;
+  readonly deletingFile: File | null;
   readonly transfers: readonly Transfer<File>[];
   readonly results: readonly UploadSuccess[];
   readonly failures: readonly UploadFailure[];
@@ -58,14 +93,26 @@ interface UploadState {
 /** Create in a component injection context. Selections share one sequential upload queue. */
 export function uploadSignal(uuid: string): UploadSignal {
 
-  const api = inject(Api);
+  const api = inject(TransferApi);
+
+  const currentUuid = signal(uuid);
+
+  const sender = senderSignal(api, currentUuid);
+
+  const { secure, locked, unlocking, manifestStatus, retryManifest } = sender;
+
+  const error = signal<string | null>(null);
+
+  const cancel = new Subject<void>();
+
+  let resetting = false;
 
   const destroyRef = inject(DestroyRef);
 
   const queue = new Subject<() => Observable<unknown>>();
 
   const state = signal<UploadState>({
-    deleting: false,
+    deletingFile: null,
     transfers: [],
     results: [],
     failures: [],
@@ -73,26 +120,102 @@ export function uploadSignal(uuid: string): UploadSignal {
 
   const transfers = computed(() => state().transfers);
 
+  const results = computed(() => state().results);
+
   const uploading = computed(() => transfers().some((transfer) => transfer.pending()));
 
-  const deleting = computed(() => state().deleting);
+  const deletingFile = computed(() => state().deletingFile);
 
-  // Clear state before cancellation completes the callers' subscriptions.
-  destroyRef.onDestroy(() => {
+  const deleting = computed(() => deletingFile() !== null);
 
-    state.update((current) => ({
-      ...current,
-      deleting: false,
-      transfers: [],
-    }));
-  });
+  const failures = computed(() => state().failures);
 
+  const failedFiles = computed(() => new Set(failures().map(({ file }) => file)));
+
+  const canRetry = computed(() => !deleting() && failures().length > 0);
+
+  const expiry = uploadExpirySignal(api, currentUuid, results, cancel, (reason) =>
+    reset(
+      reason === 'expired'
+        ? null
+        : 'Could not verify access to the previous transfer. Start a new transfer.',
+    ),
+  );
+
+  const canShare = computed(
+    () =>
+      manifestStatus() === 'ready' &&
+      results().some(
+        ({ file }) =>
+          file !== deletingFile() &&
+          expiry.completedFiles().get(file) &&
+          !expiry.expiredFiles().has(file),
+      ),
+  );
+
+  function reset(message: string | null = null): void {
+
+    expiry.reset();
+
+    // Block the next queued operation while the active one is being cancelled.
+    resetting = true;
+
+    cancel.next();
+
+    sender.reset();
+
+    state.set({ deletingFile: null, transfers: [], results: [], failures: [] });
+
+    resetting = false;
+
+    error.set(message);
+
+    if (!destroyRef.destroyed) {
+      currentUuid.set(uuidv4());
+    }
+  }
+
+  function initialize(userSecret: string): void {
+
+    if (!secure || destroyRef.destroyed || !locked() || unlocking() || !userSecret) {
+      return;
+    }
+
+    error.set(null);
+
+    sender
+      .initialize(userSecret)
+      .pipe(takeUntil(cancel), takeUntilDestroyed(destroyRef))
+      .subscribe({
+        error: () => reset('Could not start Secure Copy. Try entering your key again.'),
+      });
+  }
+
+  // Disconnect the queue before releasing a pending grant. An empty grant would trigger a retry.
   queue
     .pipe(
       concatMap((start) => start()),
       takeUntilDestroyed(destroyRef),
     )
     .subscribe();
+
+  // Clear state before cancellation completes the callers' subscriptions.
+  destroyRef.onDestroy(() => {
+
+    if (secure) {
+      reset();
+
+      return;
+    }
+
+    sender.reset();
+
+    state.update((current) => ({
+      ...current,
+      deletingFile: null,
+      transfers: [],
+    }));
+  });
 
   function enqueue<T>(
     subscriber: Subscriber<T>,
@@ -112,7 +235,7 @@ export function uploadSignal(uuid: string): UploadSignal {
 
     queue.next(() => {
 
-      if (subscriber.closed) {
+      if (subscriber.closed || resetting || locked()) {
         return EMPTY;
       }
 
@@ -131,36 +254,74 @@ export function uploadSignal(uuid: string): UploadSignal {
 
   function uploadFile(transfer: Transfer<File>): Observable<UploadOutcome> {
 
-    return transfer
-      .request((file) => api.uploadFileEvents(uuid, file))
-      .pipe(
-        map((response): UploadOutcome => {
+    return transfer.request(sender.upload).pipe(
+      map((response): UploadOutcome => {
 
-          if (!response.body?.encFilename) {
-            throw new Error('The upload response has no file token.');
+        if (!isEncodedFilename(response.body?.encFilename)) {
+          throw new Error('Invalid upload file token.');
+        }
+
+        return {
+          status: 'uploaded',
+          file: transfer.file,
+          encFilename: response.body.encFilename,
+        };
+      }),
+      retry({
+        count: 1,
+        delay: (error: unknown) => {
+
+          if (uploadError(error).status === 'rejected') {
+            throw error;
           }
 
-          return {
-            status: 'uploaded',
-            file: transfer.file,
-            encFilename: response.body.encFilename,
-          };
-        }),
-        retry(1),
-        catchError(() => of<UploadOutcome>({ status: 'failed', file: transfer.file })),
-        tap((outcome) => {
+          return of(null);
+        },
+      }),
+      catchError((error: unknown) =>
+        of<UploadOutcome>({ file: transfer.file, ...uploadError(error) }),
+      ),
+      tap((outcome) => {
 
-          transfer.status.set(outcome.status === 'uploaded' ? 'complete' : 'failed');
+        transfer.status.set(outcome.status === 'uploaded' ? 'complete' : 'failed');
 
-          state.update((current) => ({
-            ...current,
-            results:
-              outcome.status === 'uploaded' ? [...current.results, outcome] : current.results,
-            failures:
-              outcome.status === 'failed' ? [...current.failures, outcome] : current.failures,
-          }));
-        }),
-      );
+        state.update((current) => ({
+          ...current,
+          transfers:
+            outcome.status === 'rejected'
+              ? current.transfers.filter((item) => item !== transfer)
+              : current.transfers,
+          results: outcome.status === 'uploaded' ? [...current.results, outcome] : current.results,
+          failures: outcome.status === 'failed' ? [...current.failures, outcome] : current.failures,
+        }));
+
+        if (outcome.status === 'uploaded') {
+          expiry.refreshExpiries();
+        }
+      }),
+    );
+  }
+
+  // Apply the UI's filename rule only to selections. Programmatic uploads can replace files.
+  function filterSelection(files: readonly File[]): Set<File> {
+
+    const names = new Set(results().map(({ file }) => file.name));
+
+    const accepted = new Set<File>();
+
+    for (const file of files) {
+      if (!names.has(file.name)) {
+        accepted.add(file);
+        names.add(file.name);
+      }
+    }
+
+    return accepted;
+  }
+
+  function retryFailed(files: readonly File[]): Observable<UploadOutcome> {
+
+    return canRetry() ? upload(files.filter((file) => failedFiles().has(file))) : EMPTY;
   }
 
   function upload(files: FileList | readonly File[]): Observable<UploadOutcome> {
@@ -168,6 +329,12 @@ export function uploadSignal(uuid: string): UploadSignal {
     const selection = Array.from(files);
 
     return new Observable<UploadOutcome>((subscriber) => {
+
+      if (resetting || locked()) {
+        subscriber.complete();
+
+        return;
+      }
 
       const accepted = new Set(selection);
 
@@ -183,21 +350,14 @@ export function uploadSignal(uuid: string): UploadSignal {
         return;
       }
 
-      const batch = Array.from(accepted, (file) => new Transfer(file));
+      error.set(null);
 
-      const continuing = uploading();
+      const batch = Array.from(accepted, (file) => new Transfer(file));
 
       state.update((current) => ({
         ...current,
         failures: current.failures.filter((failure) => !accepted.has(failure.file)),
-        transfers: [
-          ...(continuing
-            ? current.transfers.filter(
-                  (transfer) => transfer.status() !== 'failed' || !accepted.has(transfer.file),
-              )
-            : []),
-          ...batch,
-        ],
+        transfers: appendTransferBatch(current.transfers, batch, (file) => accepted.has(file)),
       }));
 
       enqueue(subscriber, from(batch).pipe(concatMap(uploadFile)), () => {
@@ -215,7 +375,7 @@ export function uploadSignal(uuid: string): UploadSignal {
           ),
         }));
       });
-    }).pipe(takeUntilDestroyed(destroyRef));
+    }).pipe(takeUntil(cancel), takeUntilDestroyed(destroyRef));
   }
 
   function deleteUploadedFile(file: File): Observable<void> {
@@ -226,42 +386,38 @@ export function uploadSignal(uuid: string): UploadSignal {
         throw new Error('Wait for the current upload or deletion to finish.');
       }
 
-      const result = state().results.find((uploaded) => uploaded.file === file);
+      const result = results().find((uploaded) => uploaded.file === file);
 
       if (!result?.encFilename) {
         throw new Error('The uploaded file could not be found.');
       }
 
-      const deletion = api.deleteFile(uuid, result.encFilename);
+      const deletion = sender.deleteFile(result.encFilename);
 
-      state.update((current) => ({ ...current, deleting: true }));
+      state.update((current) => ({ ...current, deletingFile: file }));
 
       enqueue(
         subscriber,
         deletion.pipe(
-          catchError((error: unknown) => {
-
-            if (error instanceof HttpErrorResponse && error.status === 404) {
-              return of(undefined);
-            }
-
-            throw error;
-          }),
           tap(() => {
 
             state.update((current) => {
 
-              const deletedFiles = new Set(
-                current.results
-                  .filter((uploaded) => uploaded.encFilename === result.encFilename)
-                  .map((uploaded) => uploaded.file),
-              );
+              const deletedFiles = new Set<File>();
+
+              const remaining: UploadSuccess[] = [];
+
+              for (const uploaded of current.results) {
+                if (uploaded.encFilename === result.encFilename) {
+                  deletedFiles.add(uploaded.file);
+                } else {
+                  remaining.push(uploaded);
+                }
+              }
 
               return {
                 ...current,
-                results: current.results.filter(
-                  (uploaded) => uploaded.encFilename !== result.encFilename,
-                ),
+                results: remaining,
                 transfers: current.transfers.filter(
                   (transfer) =>
                     transfer.status() !== 'complete' || !deletedFiles.has(transfer.file),
@@ -270,9 +426,9 @@ export function uploadSignal(uuid: string): UploadSignal {
             });
           }),
         ),
-        () => state.update((current) => ({ ...current, deleting: false })),
+        () => state.update((current) => ({ ...current, deletingFile: null })),
       );
-    }).pipe(takeUntilDestroyed(destroyRef));
+    }).pipe(takeUntil(cancel), takeUntilDestroyed(destroyRef));
   }
 
   function dismissFailure(file: File): void {
@@ -291,25 +447,34 @@ export function uploadSignal(uuid: string): UploadSignal {
   }
 
   return {
+    secure,
+    uuid: currentUuid.asReadonly(),
+    locked,
+    unlocking,
+    error: error.asReadonly(),
+    manifestStatus,
+    retryManifest,
+    canShare,
+    canRetry,
+    failedFiles,
+    completedFiles: expiry.completedFiles,
+    expiredFiles: expiry.expiredFiles,
+    unverifiedFiles: expiry.unverifiedFiles,
+    checkingExpiries: expiry.checkingExpiries,
+    refreshExpiries: expiry.refreshExpiries,
+    lock: () => reset(),
+    initialize,
     uploading,
     uploadingFile: computed(
       () => transfers().find((transfer) => transfer.status() === 'active')?.file ?? null,
     ),
     deleting,
+    deletingFile,
     progress: transferProgress(transfers),
-    uploaded: computed(() => {
-
-      const current = state();
-
-      return (
-        !destroyRef.destroyed &&
-        !uploading() &&
-        current.results.length > 0 &&
-        current.failures.length === 0
-      );
-    }),
-    results: computed(() => state().results),
-    failures: computed(() => state().failures),
+    results,
+    failures,
+    filterSelection,
+    retryFailed,
     upload,
     deleteUploadedFile,
     dismissFailure,

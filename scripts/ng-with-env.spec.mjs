@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
+import { parseEnv } from 'node:util';
 
 let fixtureRoot;
 
@@ -64,12 +65,33 @@ function cliArguments(result) {
   return args;
 }
 
-test('uses /api when neither .env nor a shell variable supplies a URL', () => {
+test('uses /api/v2 when neither .env nor a shell variable supplies a URL', () => {
   assert.deepEqual(cliArguments(runCli()), [
     'build',
     '--define',
-    '__SNAP_COPY_API_BASE_URL__="/api"',
+    '__SNAP_COPY_API_BASE_URL__="/api/v2"',
   ]);
+});
+
+test('keeps the Angular default, environment example and development proxy on /api/v2', async () => {
+  const read = (file) => readFile(new URL('../' + file, import.meta.url), 'utf8');
+  const { projects } = JSON.parse(await read('angular.json'));
+  const { build, serve } = projects['snap-copy-web'].architect;
+  const base = JSON.parse(build.options.define.__SNAP_COPY_API_BASE_URL__);
+  assert.equal(base, '/api/v2');
+  assert.equal(parseEnv(await read('.env.example')).API_BASE_URL, base);
+
+  const proxy = JSON.parse(await read(serve.options.proxyConfig));
+  const rule = proxy[base + '/**'];
+  assert.equal(rule.target, 'http://localhost:3000');
+  const [[pattern, replacement]] = Object.entries(rule.pathRewrite);
+  const rewrite = (path) => path.replace(new RegExp(pattern), replacement);
+  for (const path of ['/transfer/id', '/secure/upload/id', '/mail']) {
+    assert.equal(rewrite(base + path), path);
+  }
+  for (const path of ['/api/v20/upload/id', '/download/id', '/secure/download/id']) {
+    assert.equal(rewrite(path), path);
+  }
 });
 
 test('loads the URL from .env and only defines the API URL and build timestamp', async () => {
@@ -121,7 +143,7 @@ test('forwards watch and development configuration arguments', () => {
     '--configuration',
     'development',
     '--define',
-    '__SNAP_COPY_API_BASE_URL__="/api"',
+    '__SNAP_COPY_API_BASE_URL__="/api/v2"',
   ]);
 });
 

@@ -54,6 +54,52 @@ function canGroup(previous, current, inControlFlow, text) {
   return false;
 }
 
+function metadataEntries(path) {
+
+  const { node, parent, grandparent } = path;
+
+  const isList = node.type === 'ArrayExpression' && parent?.type === 'Property';
+
+  const object = isList ? grandparent : node;
+
+  if (object?.type !== 'ObjectExpression') {
+    return;
+  }
+
+  // A list sits two levels below its metadata object, through a property.
+  const owner = isList ? path.getParentNode(3) : grandparent;
+
+  // Standalone application and route providers also appear outside decorators.
+  if (
+    owner?.type === 'Decorator' ||
+    object.properties.some(({ key }) => ['imports', 'providers'].includes(key?.name ?? key?.value))
+  ) {
+    return isList ? node.elements.filter(Boolean) : object.properties;
+  }
+}
+
+function compactEntries(entries, options) {
+
+  // Mask blank lines only between siblings. Keep source offsets and child content intact.
+  let { originalText } = options;
+
+  for (let index = 1; index < entries.length; index++) {
+    const start = options.locEnd(entries[index - 1]);
+
+    const end = options.locStart(entries[index]);
+
+    const gap = originalText.slice(start, end);
+
+    const compact = gap.replace(/\n(?=[ \t]*\n)/g, ' ');
+
+    if (compact !== gap) {
+      originalText = originalText.slice(0, start) + compact + originalText.slice(end);
+    }
+  }
+
+  return originalText === options.originalText ? options : { ...options, originalText };
+}
+
 /** @type {import('prettier').Printer} */
 const printer = {
   ...printers.estree,
@@ -73,6 +119,12 @@ const printer = {
 
     const { node, parent, grandparent } = path;
 
+    const entries = metadataEntries(path);
+
+    if (entries?.length) {
+      return printers.estree.print(path, compactEntries(entries, options), print, args);
+    }
+
     if (!bodyTypes.includes(node.type) || !node.body.length) {
       return printers.estree.print(path, options, print, args);
     }
@@ -82,13 +134,13 @@ const printer = {
     const inControlFlow = node.type === 'BlockStatement' && !inFunction;
 
     const padStart =
-        node.type === 'ClassBody' ||
-        inFunction ||
-        parent?.type === 'TryStatement' ||
-        parent?.type === 'CatchClause';
+      node.type === 'ClassBody' ||
+      inFunction ||
+      parent?.type === 'TryStatement' ||
+      parent?.type === 'CatchClause';
 
     const padEnd =
-        parent?.block === node || (parent?.type === 'CatchClause' && grandparent?.finalizer);
+      parent?.block === node || (parent?.type === 'CatchClause' && grandparent?.finalizer);
 
     // Print the entire child, including its comments, before adding our blank lines.
     function printChild(...args) {

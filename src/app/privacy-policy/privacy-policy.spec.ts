@@ -24,11 +24,13 @@ describe('PrivacyPolicy', () => {
     expect(element.querySelector('h1')?.textContent?.trim()).toBe('Privacy Policy');
     expect(element.querySelector('time')?.getAttribute('datetime')).toBe(policy.date);
     expect(element.querySelectorAll('section')).toHaveLength(6);
+    expect(element.textContent).toContain('Standard Share');
+    expect(element.textContent).toContain('Secure Share');
     expect(element.querySelector<HTMLAnchorElement>('a')?.getAttribute('href')).toBe(
       'mailto:support@snapcopy.cc',
     );
     expect(element.querySelector('[role="dialog"]')).toBeNull();
-    expect(TestBed.inject(Title).getTitle()).toBe('Privacy Policy | SnapCopy');
+    expect(TestBed.inject(Title).getTitle()).toBe('Privacy Policy | Snap Copy');
     expect(meta.getTag('name="robots"')?.content).toBe('index, follow');
     expect(meta.getTag('name="description"')?.content).toContain('Learn how Snap Copy handles');
     expect(meta.getTag('property="og:url"')?.content).toBe('https://snapcopy.cc/privacy-policy');

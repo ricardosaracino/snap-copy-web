@@ -1,0 +1,183 @@
+import { HttpErrorResponse, HttpEventType } from '@angular/common/http';
+import { computed, signal } from '@angular/core';
+import {
+  catchError,
+  concatMap,
+  map,
+  Observable,
+  of,
+  retry,
+  shareReplay,
+  Subject,
+  takeUntil,
+  tap,
+} from 'rxjs';
+import { EncodedFilename, TransferGrant, UploadPayload } from '../api/api.models';
+import { SecureApi } from '../api/secure-api';
+import { TransferApi } from '../api/transfer-api';
+import { secureSessionSignal } from '../secure/secure-session-signal';
+import { SecureManifest } from '../secure/secure-types';
+
+export type ManifestStatus = 'pending' | 'ready' | 'failed';
+
+/** Sender credentials and prepared files live only for the current upload page. */
+export function senderSignal(api: TransferApi, uuid: () => string) {
+
+  const secure = api instanceof SecureApi ? secureSessionSignal(api, uuid) : null;
+
+  const end = new Subject<void>();
+
+  const publication = signal<ManifestStatus>(secure ? 'pending' : 'ready');
+
+  let grant: Observable<TransferGrant> | undefined;
+  let manifest: SecureManifest | undefined;
+  let writeToken: string | undefined;
+  let staged = new WeakMap<File, UploadPayload>();
+
+  function reset(): void {
+
+    end.next();
+
+    secure?.lock();
+
+    grant = undefined;
+
+    manifest = undefined;
+
+    writeToken = undefined;
+
+    staged = new WeakMap();
+
+    publication.set(secure ? 'pending' : 'ready');
+  }
+
+  function initialize(userSecret: string) {
+
+    if (!secure) {
+      throw new Error('Secure mode required.');
+    }
+
+    return secure.initialize(userSecret).pipe(
+      tap((created) => {
+
+        manifest = created;
+      }),
+    );
+  }
+
+  // Publication is independent of individual file retries and cancellation.
+  function publishManifest(): void {
+
+    if (!(api instanceof SecureApi) || !manifest || !writeToken) {
+      return;
+    }
+
+    publication.set('pending');
+
+    api
+      .publishManifest(uuid(), manifest, writeToken)
+      .pipe(retry(1), takeUntil(end))
+      .subscribe({
+        next: () => publication.set('ready'),
+        error: () => publication.set('failed'),
+      });
+  }
+
+  function authorize(): Observable<TransferGrant> {
+
+    // Cancelling one file must not discard the only copy of the write token.
+    grant ??= api
+      .createTransfer(uuid())
+      .pipe(takeUntil(end), shareReplay({ bufferSize: 1, refCount: false }));
+
+    return grant;
+  }
+
+  function prepare(file: File): Observable<UploadPayload> {
+
+    if (!secure) {
+      return of({ file, filename: file.name });
+    }
+
+    // A lost response must not cause a second upload under a new encrypted name.
+    const saved = staged.get(file);
+
+    if (saved) {
+      return of(saved);
+    }
+
+    return secure.encrypt(file).pipe(
+      map(({ original, entry, preview }) => ({
+        file: original,
+        filename: entry.encFilename,
+        thumbnail: preview,
+      })),
+      tap((payload) => staged.set(file, payload)),
+    );
+  }
+
+  function upload(file: File) {
+
+    return prepare(file).pipe(
+      concatMap((payload) =>
+        authorize().pipe(
+          concatMap((credentials) => {
+
+            if (!writeToken) {
+              writeToken = credentials.writeToken;
+              publishManifest();
+            }
+
+            return api.uploadFileEvents(uuid(), payload, writeToken);
+          }),
+          tap((event) => {
+
+            if (secure && event.type === HttpEventType.Response) {
+              if (event.body?.encFilename !== payload.filename) {
+                throw new Error('Invalid saved filename.');
+              }
+
+              staged.delete(file);
+            }
+          }),
+        ),
+      ),
+    );
+  }
+
+  function deleteFile(encFilename: EncodedFilename): Observable<void> {
+
+    if (!writeToken) {
+      throw new Error('Read-only transfer.');
+    }
+
+    return api.deleteFile(uuid(), encFilename, writeToken).pipe(
+      catchError((error: unknown) => {
+
+        // A deleted file and an already missing file have the same outcome for the sender.
+        if (error instanceof HttpErrorResponse && error.status === 404) {
+          return of(undefined);
+        }
+
+        throw error;
+      }),
+    );
+  }
+
+  return {
+    secure: !!secure,
+    locked: computed(() => secure?.locked() ?? false),
+    unlocking: computed(() => secure?.unlocking() ?? false),
+    initialize,
+    reset,
+    upload,
+    deleteFile,
+    manifestStatus: publication.asReadonly(),
+    retryManifest: () => {
+
+      if (publication() === 'failed') {
+        publishManifest();
+      }
+    },
+  };
+}

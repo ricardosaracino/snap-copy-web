@@ -7,7 +7,9 @@ import {
   inject,
   InjectionToken,
   input,
+  isSignal,
   linkedSignal,
+  Signal,
   signal,
 } from '@angular/core';
 import { SafeUrl } from '@angular/platform-browser';
@@ -16,6 +18,8 @@ import { FileMetadata } from '../file-metadata/file-metadata';
 const HOVER_OPEN_DELAY_MS = 100;
 
 const HOVER_CLOSE_DELAY_MS = 200;
+
+export type PreviewSource = string | SafeUrl | Signal<string | null> | null;
 
 interface PreviewPlacement {
   host: HTMLElement;
@@ -43,14 +47,19 @@ export class FilePreview {
 
   readonly size = input.required<number>();
 
-  readonly src = input<string | SafeUrl | null>();
+  readonly src = input<PreviewSource>();
 
   readonly largeSrc = input<string | null>();
 
   readonly expiresAt = input<string>();
 
   // A failed preview only affects this thumbnail, and a replacement URL gets a fresh attempt.
-  protected readonly thumbnail = linkedSignal(this.src);
+  protected readonly thumbnail = linkedSignal(() => {
+
+    const source = this.src();
+
+    return isSignal(source) ? source() : source;
+  });
 
   private readonly large = linkedSignal(this.largeSrc);
 

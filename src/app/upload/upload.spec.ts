@@ -1,11 +1,11 @@
-import { HttpEventType, HttpRequest } from '@angular/common/http';
+import { HttpEventType, HttpHeaderResponse, HttpHeaders, HttpRequest } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting, TestRequest } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
-import { MessageService } from '@openng/optimus-ui/api';
 import { FileUpload } from '@openng/optimus-ui/fileupload';
 import { of, throwError } from 'rxjs';
-import { Api } from '../api/api';
+import { mockSender } from '../api/test/sender';
+import { TransferApi } from '../api/transfer-api';
 import { appConfig } from '../app.config';
 import { Upload } from './upload';
 
@@ -16,30 +16,26 @@ vi.mock('uuid', () => ({ v4: uuidv4 }));
 describe('Upload', () => {
   const uuid = '00000000-0000-4000-8000-000000000001';
   const nextUuid = '00000000-0000-4000-8000-000000000002';
-  const successToast = (count: number) => ({
-    severity: 'success',
-    summary: 'Upload complete',
-    detail: `${count} ${count === 1 ? 'file' : 'files'} uploaded.`,
-  });
-  const failureToast = {
-    severity: 'error',
-    summary: 'Upload failed',
-    detail: 'Some files could not be uploaded. Select Retry to try again.',
-  };
   let fixture: ComponentFixture<Upload>;
   let element: HTMLElement;
   let uploader: FileUpload;
   let http: HttpTestingController;
-  let messages: MessageService;
 
   beforeEach(async () => {
+    mockSender();
     uuidv4.mockReset().mockReturnValue(uuid);
     await TestBed.configureTestingModule({
       imports: [Upload],
       providers: [...appConfig.providers, provideHttpClientTesting()],
     }).compileComponents();
     http = TestBed.inject(HttpTestingController);
-    vi.spyOn(TestBed.inject(Api), 'listFiles').mockReturnValue(of({ files: [] }));
+    vi.spyOn(TestBed.inject(TransferApi), 'listFiles').mockImplementation(() => of({
+      files: [...uploader.uploadedFiles, ...uploader.files].map((file: File) => ({
+        encFilename: tokenFor(file), filename: file.name, size: file.size,
+        expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+        thumbnailUrl: null, thumbnailLargeUrl: null,
+      })),
+    }));
     await createUpload();
   });
 
@@ -56,8 +52,6 @@ describe('Upload', () => {
 
   async function createUpload(): Promise<void> {
     fixture = TestBed.createComponent(Upload);
-    messages = fixture.debugElement.injector.get(MessageService);
-    vi.spyOn(messages, 'add');
     await fixture.whenStable();
     element = fixture.nativeElement as HTMLElement;
     uploader = fixture.debugElement.query(By.directive(FileUpload)).componentInstance as FileUpload;
@@ -72,9 +66,14 @@ describe('Upload', () => {
     input.dispatchEvent(new Event('change', { bubbles: true }));
   }
 
-  function drop(...files: File[]): void {
+  function drop(...entries: (File | { folder: string })[]): void {
+    const files = entries.map((entry) => ('folder' in entry ? new File([], entry.folder) : entry));
+    const items = entries.map((entry) => ({
+      kind: 'file',
+      webkitGetAsEntry: () => ({ isDirectory: 'folder' in entry }),
+    }));
     const event = new Event('drop', { bubbles: true, cancelable: true });
-    Object.defineProperty(event, 'dataTransfer', { value: { files, types: ['Files'] } });
+    Object.defineProperty(event, 'dataTransfer', { value: { files, items, types: ['Files'] } });
     element.querySelector('.p-fileupload-content')!.dispatchEvent(event);
   }
 
@@ -83,21 +82,44 @@ describe('Upload', () => {
   }
 
   function statusMessage(): HTMLElement | null {
-    return element.querySelector('p-message[role="status"]');
+    return element.querySelector('app-transfer-message [role="status"]');
   }
 
-  function expectStatus(text: string, severity?: 'success' | 'error'): void {
+  function expectStatus(text: string): void {
     const status = statusMessage();
     expect(status?.textContent?.replace(/\s+/g, ' ').trim()).toBe(text);
-    if (severity) {
-      expect(status?.classList.contains(`p-message-${severity}`)).toBe(true);
+    expect(status?.classList.contains('p-message-secondary')).toBe(true);
+  }
+
+  function expectUploadErrors(...messages: string[]): void {
+    const errors = element.querySelectorAll('p-fileupload p-message[role="alert"]');
+    expect(Array.from(errors, (error) => error.textContent.trim())).toEqual(messages);
+    const list = element.querySelector('.p-fileupload-file-list');
+    if (list) {
+      for (const error of errors) {
+        expect(error.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+      }
+      expect(list.querySelector('[role="alert"]')).toBeNull();
     }
   }
 
-  it('keeps the Share label fixed and shows transfer totals while files remain', async () => {
+  function expectUploadFailure(...names: string[]): void {
+    expectUploadErrors(...names.map((name) =>
+      `Failure ${name} · No response received. Check your connection and select Retry.`,
+    ));
+  }
+
+  it('keeps decorative icons out of the Choose and Retry button names', () => {
+    const chooseIcon = chooseButton().querySelector('[data-p-icon="plus"]');
+    const retryIcon = retryButton().querySelector('.pi-refresh');
+    expect(chooseIcon?.getAttribute('aria-hidden')).toBe('true');
+    expect(retryIcon?.getAttribute('aria-hidden')).toBe('true');
+  });
+
+  it('keeps the Standard Share label fixed and shows transfer totals while files remain', async () => {
     const content = element.querySelector('.p-fileupload-content')!;
     const emptyMessage = 'Drag and drop your files here to upload them.';
-    expect(shareButton().textContent?.trim()).toBe('Share');
+    expect(shareButton().textContent?.trim()).toBe('Standard Share');
     expect(shareButton().disabled).toBe(true);
     expect(content.textContent).toContain(emptyMessage);
     expect(displayedFileGroups()).toEqual([]);
@@ -108,7 +130,7 @@ describe('Upload', () => {
     await fixture.whenStable();
     expectStatus('0 of 1 file uploaded · 0 failed');
     const status = statusMessage()!;
-    expect(status.classList.contains('p-message-success')).toBe(true);
+    expect(status.classList).toContain('text-orange-400');
     expect(status.getAttribute('aria-live')).toBe('polite');
     expect(status.getAttribute('aria-atomic')).toBe('true');
     expect(status.querySelector('button')).toBeNull();
@@ -118,52 +140,53 @@ describe('Upload', () => {
     expect(
       status.compareDocumentPosition(fileRow(file.name)) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).not.toBe(0);
-    succeedRequest(http.expectOne({ method: 'POST', url: `/api/upload/${uuid}` }));
+    succeedRequest(http.expectOne({ method: 'POST', url: `/api/v2/upload/${uuid}` }));
     await fixture.whenStable();
-    expect(shareButton().textContent?.trim()).toBe('Share');
+    expect(shareButton().textContent?.trim()).toBe('Standard Share');
     expect(shareButton().disabled).toBe(false);
     expect(content.textContent).not.toContain(emptyMessage);
     expect(displayedFileGroups()).toEqual([['a.txt']]);
     expectStatus('1 of 1 file uploaded · 0 failed');
+    expect(status.classList).toContain('text-green-400');
+    expect(status.classList).not.toContain('text-orange-400');
 
     fileRow(file.name).querySelector<HTMLButtonElement>('button')!.click();
     await fixture.whenStable();
     expectStatus('1 of 1 file uploaded · 0 failed');
+    expectRemoveButton(file.name, { loading: true, disabled: true });
+    expect(shareButton().disabled).toBe(true);
     http
-      .expectOne({ method: 'DELETE', url: `/api/upload/${uuid}/YS50eHQ` })
+      .expectOne({ method: 'DELETE', url: `/api/v2/upload/${uuid}/YS50eHQ` })
       .error(new ProgressEvent('error'));
     await fixture.whenStable();
     expectStatus('1 of 1 file uploaded · 0 failed');
-    expect(fileRow(file.name)).not.toBeNull();
+    expectRemoveButton(file.name, { loading: false, disabled: false });
+    expect(shareButton().disabled).toBe(false);
     fileRow(file.name).querySelector<HTMLButtonElement>('button')!.click();
-    http.expectOne({ method: 'DELETE', url: `/api/upload/${uuid}/YS50eHQ` }).flush(null);
+    http.expectOne({ method: 'DELETE', url: `/api/v2/upload/${uuid}/YS50eHQ` }).flush(null);
     await fixture.whenStable();
-    expect(shareButton().textContent?.trim()).toBe('Share');
+    expect(shareButton().textContent?.trim()).toBe('Standard Share');
     expect(shareButton().disabled).toBe(true);
     expect(content.textContent).toContain(emptyMessage);
     expect(displayedFileGroups()).toEqual([]);
     expect(statusMessage()).toBeNull();
   });
 
-  it('keeps the upload status after the completion toast expires', async () => {
+  it('keeps the upload status visible without a separate success alert', async () => {
     vi.useFakeTimers();
     const file = new File([], 'a.txt');
     select(file);
     succeed(file);
     fixture.detectChanges();
-    expect(element.querySelector('.p-toast-message-success')).not.toBeNull();
+    expect(element.querySelector('[role="alert"]')).toBeNull();
     expectStatus('1 of 1 file uploaded · 0 failed');
     const status = statusMessage();
 
-    await vi.advanceTimersByTimeAsync(3000);
-    fixture.detectChanges();
-    await vi.advanceTimersByTimeAsync(1000);
+    await vi.advanceTimersByTimeAsync(4000);
     fixture.detectChanges();
 
-    expect(element.querySelector('.p-toast-message')).toBeNull();
     expect(statusMessage()).toBe(status);
     expectStatus('1 of 1 file uploaded · 0 failed');
-    expect(messages.add).toHaveBeenCalledOnce();
   });
 
   it.each(['Close', 'Escape'] as const)(
@@ -171,7 +194,7 @@ describe('Upload', () => {
     async (action) => {
       const file = new File(['contents'], 'a.txt');
       select(file);
-      succeedRequest(http.expectOne({ method: 'POST', url: `/api/upload/${uuid}` }));
+      succeedRequest(http.expectOne({ method: 'POST', url: `/api/v2/upload/${uuid}` }));
       await fixture.whenStable();
 
       const trigger = shareButton();
@@ -204,10 +227,14 @@ describe('Upload', () => {
     return file instanceof File ? file.name : undefined;
   }
 
+  function tokenFor(file: File): string {
+    return btoa(file.name).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+  }
+
   function succeedRequest(request: TestRequest): void {
     const file = (request.request.body as FormData).get('file') as File;
     request.flush({
-      encFilename: btoa(file.name).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, ''),
+      encFilename: tokenFor(file),
       filename: file.name,
     });
   }
@@ -216,7 +243,7 @@ describe('Upload', () => {
     return http.expectOne(
       (request) =>
         request.method === 'POST' &&
-        request.url === '/api/upload/' + uuid &&
+        request.url === '/api/v2/upload/' + uuid &&
         uploadedName(request) === name,
     );
   }
@@ -264,10 +291,9 @@ describe('Upload', () => {
     return row!;
   }
 
-  function expectBadge(name: string, label: string, severity: 'danger' | 'success' | 'warn'): void {
-    const badge = fileRow(name).querySelector('.p-badge');
-    expect(badge?.textContent?.trim()).toBe(label);
-    expect(badge?.classList.contains(`p-badge-${severity}`)).toBe(true);
+  function expectFileStatus(name: string, label: string, color: string): void {
+    const status = fileRow(name).querySelector(`app-transfer-status p-badge.${color}`);
+    expect(status?.textContent?.trim()).toBe(label);
   }
 
   function displayedFileGroups(): string[][] {
@@ -360,7 +386,7 @@ describe('Upload', () => {
       expect(uploader.uploadedFiles).toEqual([...firstBatch, ...secondBatch, ...thirdBatch]);
       expect(displayedFileGroups()).toEqual([displayed]);
       expect(fileRow('z.txt')).toBe(firstRow);
-      expect(messages.add).toHaveBeenCalledExactlyOnceWith(successToast(7));
+      expectStatus('7 of 7 files uploaded · 0 failed');
     },
   );
 
@@ -439,7 +465,7 @@ describe('Upload', () => {
     expect(uploader.files).toEqual([]);
     expect(uploader.uploadedFiles).toEqual([waiting, ...retryOrder]);
     expect(displayedFileGroups()).toEqual([displayed]);
-    expect(messages.add).toHaveBeenLastCalledWith(successToast(5));
+    expectStatus('5 of 5 files uploaded · 0 failed');
   });
 
   it.each([
@@ -449,7 +475,7 @@ describe('Upload', () => {
   ])('shows a file icon for $name before and after upload', async ({ name, type }) => {
     const file = new File(['contents'], name, { type });
     select(file);
-    const request = http.expectOne(`/api/upload/${uuid}`);
+    const request = http.expectOne(`/api/v2/upload/${uuid}`);
     await fixture.whenStable();
 
     expect(fileRow(name).querySelector('img')).toBeNull();
@@ -468,15 +494,135 @@ describe('Upload', () => {
     );
   });
 
-  it('keeps uploaded files available when expiry times cannot be loaded', async () => {
-    vi.mocked(TestBed.inject(Api).listFiles).mockReturnValueOnce(throwError(() => new Error()));
+  it('checks expiration on success while the queue continues and skips failed uploads', async () => {
+    const listFiles = vi.mocked(TestBed.inject(TransferApi).listFiles);
+    const first = new File([], 'first.txt');
+    const last = new File([], 'last.txt');
+    select(first, last);
+    succeed(first);
+    expect(listFiles).toHaveBeenCalledExactlyOnceWith(uuid);
+
+    failUpload(last.name);
+    await fixture.whenStable();
+    expect(listFiles).toHaveBeenCalledExactlyOnceWith(uuid);
+    expectStatus('1 of 2 files uploaded · 1 failed');
+
+    retryButton().click();
+    failUpload(last.name);
+    await fixture.whenStable();
+    expect(listFiles).toHaveBeenCalledTimes(1);
+    expectUploadFailure(last.name);
+  });
+
+  it('keeps the last confirmed deadline after a rejected upload and retry', () => {
+    vi.useFakeTimers();
+    const first = new File([], 'a.txt');
+    const second = new File([], 'b.txt');
+    const initial = new Date(Date.now() + 1000).toISOString();
+    const later = new Date(Date.now() + 60_000).toISOString();
+    select(first, second);
+    uploadRequest(first.name).flush(
+      { filename: first.name, encFilename: 'YS50eHQ' },
+      { headers: { 'Transfer-Expires-At': initial } },
+    );
+    const pending = uploadRequest(second.name);
+    const headers = new HttpHeaders({ 'Transfer-Expires-At': later });
+    pending.event(new HttpHeaderResponse({ status: 200, headers }));
+    pending.error(new ProgressEvent('error'));
+    uploadRequest(second.name).flush(null, {
+      status: 415, statusText: 'Unsupported Media Type', headers,
+    });
+    fixture.detectChanges();
+    expectUploadErrors('Rejected b.txt · This upload format isn’t supported.');
+    expect(displayedFileGroups()).toEqual([[first.name]]);
+    expect(retryButton().disabled).toBe(true);
+    expect(shareButton().disabled).toBe(false);
+    vi.advanceTimersByTime(1000);
+    const status = http.expectOne({ method: 'HEAD', url: '/api/v2/transfer/' + uuid });
+    expect(status.request.headers.has('Authorization')).toBe(false);
+    status.flush(null, { status: 404, statusText: 'Expired' });
+    fixture.detectChanges();
+    expect(shareButton().disabled).toBe(true);
+  });
+
+  it('disables sharing expired files and starts a new Standard transfer after a 404', () => {
+    vi.useFakeTimers();
+    uuidv4.mockReturnValue(nextUuid);
+    const first = new File([], 'a.txt');
+    const expiresAt = new Date(Date.now() + 1000).toISOString();
+    const deadline = new Date(Date.now() + 2000).toISOString();
+    const item = {
+      filename: first.name, size: first.size, encFilename: 'YS50eHQ', expiresAt,
+      thumbnailUrl: null, thumbnailLargeUrl: null,
+    };
+    vi.mocked(TestBed.inject(TransferApi).listFiles).mockReturnValueOnce(of({ files: [item] }));
+    select(first);
+    uploadRequest(first.name).flush(item, { headers: { 'Transfer-Expires-At': deadline } });
+    fixture.detectChanges();
+    expect(shareButton().disabled).toBe(false);
+    vi.advanceTimersByTime(1000);
+    fixture.detectChanges();
+    expectFileStatus(first.name, 'Expired', 'text-surface-300');
+    expect(shareButton().disabled).toBe(true);
+    expectStatus('1 of 1 file uploaded · 0 failed · 1 expired');
+    vi.advanceTimersByTime(1000);
+    const status = http.expectOne({ method: 'HEAD', url: '/api/v2/transfer/' + uuid });
+    expect(status.request.headers.has('Authorization')).toBe(false);
+    status.flush(null, { status: 404, statusText: 'Expired' });
+    fixture.detectChanges();
+    expect(uploader.uploadedFiles).toEqual([]);
+    expect(displayedFileGroups()).toEqual([]);
+    select(first);
+    succeedRequest(http.expectOne({ method: 'POST', url: '/api/v2/upload/' + nextUuid }));
+    fixture.detectChanges();
+    expect(shareButton().disabled).toBe(false);
+  });
+
+  it('retries an unverified expiration without uploading the file again', async () => {
+    const listing = vi.mocked(TestBed.inject(TransferApi).listFiles);
+    const unavailable = throwError(() => new Error('Offline'));
+    listing.mockReturnValueOnce(unavailable).mockReturnValueOnce(unavailable);
     const file = new File([], 'empty.txt');
     select(file);
     succeed(file);
     await fixture.whenStable();
 
-    expect(fileRow(file.name).querySelector('app-file-metadata')?.textContent?.trim()).toBe('0 B');
-    expectBadge(file.name, 'Completed', 'success');
+    expect(listing).toHaveBeenCalledTimes(2);
+    expectFileStatus(file.name, 'Unable to verify', 'text-orange-400');
+    expectStatus('1 of 1 file uploaded · 0 failed');
+    expect(shareButton().disabled).toBe(true);
+    expect(retryButton().disabled).toBe(true);
+    const retryCheck = () => Array.from(element.querySelectorAll('button')).find(
+      (button) => button.textContent.trim() === 'Retry expiration check',
+    );
+    retryCheck()!.click();
+    await fixture.whenStable();
+
+    expect(listing).toHaveBeenCalledTimes(3);
+    expect(retryCheck()).toBeUndefined();
+    expectFileStatus(file.name, 'Completed', 'text-green-400');
+    expect(shareButton().disabled).toBe(false);
+    expect(fileRow(file.name).querySelector('time')).not.toBeNull();
+    http.expectNone(() => true);
+  });
+
+  it('clears Standard credentials and cancels pending uploads when the page is cached', async () => {
+    const create = vi.mocked(TestBed.inject(TransferApi).createTransfer);
+    uuidv4.mockReturnValue(nextUuid);
+    const first = new File([], 'first.txt');
+    select(first, new File([], 'second.txt'), new File([], 'third.txt'));
+    succeed(first);
+    const pending = uploadRequest('second.txt');
+    window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+    await fixture.whenStable();
+    expect(create).toHaveBeenCalledExactlyOnceWith(uuid);
+    expect(pending.cancelled).toBe(true);
+    expect(displayedFileGroups()).toEqual([]);
+    expect(shareButton().disabled).toBe(true);
+    select(first);
+    expect(create).toHaveBeenLastCalledWith(nextUuid);
+    succeedRequest(http.expectOne('/api/v2/upload/' + nextUuid));
+    await fixture.whenStable();
     expect(shareButton().disabled).toBe(false);
   });
 
@@ -528,9 +674,9 @@ describe('Upload', () => {
     expect(removeButton(image.name).disabled).toBe(true);
     expect(removeButton(document.name).disabled).toBe(true);
 
-    const listFiles = vi.mocked(TestBed.inject(Api).listFiles);
-    expect(listFiles).not.toHaveBeenCalled();
-    const expiresAt = new Date(2026, 11, 17, 16, 34).toISOString();
+    const listFiles = vi.mocked(TestBed.inject(TransferApi).listFiles);
+    expect(listFiles).toHaveBeenCalledExactlyOnceWith(uuid);
+    const expiresAt = new Date(new Date().getFullYear() + 1, 11, 17, 16, 34).toISOString();
     listFiles.mockReturnValueOnce(
       of({
         files: [
@@ -548,7 +694,7 @@ describe('Upload', () => {
     succeed(document);
     await fixture.whenStable();
 
-    expect(listFiles).toHaveBeenCalledExactlyOnceWith(uuid);
+    expect(listFiles).toHaveBeenCalledTimes(2);
     const details = /5 B\s+· Expires Dec 17, 4:34 PM/;
     expect(fileRow(image.name).textContent).toMatch(details);
     expect(fileRow(document.name).querySelector('time')).toBeNull();
@@ -563,7 +709,7 @@ describe('Upload', () => {
       'blob:image-preview',
     );
     expect(fileRow(document.name).querySelector('.pi-file')).not.toBeNull();
-    expect(fileRow(document.name).textContent).toContain('Completed');
+    expectFileStatus(document.name, 'Expired', 'text-surface-300');
     expect(removeButton(image.name).disabled).toBe(false);
     expect(removeButton(document.name).disabled).toBe(false);
     expect(createObjectUrl).toHaveBeenCalledOnce();
@@ -602,35 +748,30 @@ describe('Upload', () => {
     await fixture.whenStable();
     expect(revoke).toHaveBeenNthCalledWith(3, 'blob:preview-4');
     removeButton(first.name).click();
-    http.expectOne(`/api/upload/${uuid}/YS5wbmc`).error(new ProgressEvent('error'));
+    http.expectOne(`/api/v2/upload/${uuid}/YS5wbmc`).error(new ProgressEvent('error'));
     await fixture.whenStable();
     expect(revoke).toHaveBeenCalledTimes(3);
     expect(fileRow(first.name).querySelector('img')?.src).toBe('blob:preview-3');
 
     removeButton(first.name).click();
-    http.expectOne(`/api/upload/${uuid}/YS5wbmc`).flush(null);
+    http.expectOne(`/api/v2/upload/${uuid}/YS5wbmc`).flush(null);
     expect(revoke).toHaveBeenNthCalledWith(4, 'blob:preview-3');
     fixture.destroy();
     expect(revoke).toHaveBeenNthCalledWith(5, 'blob:preview-5');
     expect(revoke).toHaveBeenCalledTimes(5);
   });
 
-  it('counts successful uploads across overlapping selections and resets for the next run', async () => {
+  it('keeps cumulative upload totals across overlapping and later selections', async () => {
     select(new File([], 'first.txt'), new File([], 'second.txt'));
     succeedRequest(uploadRequest('first.txt'));
     select(new File([], 'third.txt'));
     succeedRequest(uploadRequest('second.txt'));
-    expect(messages.add).not.toHaveBeenCalled();
     await fixture.whenStable();
     expectStatus('2 of 3 files uploaded · 0 failed');
 
     succeedRequest(uploadRequest('third.txt'));
     await fixture.whenStable();
-    expect(messages.add).toHaveBeenCalledExactlyOnceWith(successToast(3));
     expectStatus('3 of 3 files uploaded · 0 failed');
-    expect(element.querySelector('.p-toast-message-success[role="alert"]')?.textContent).toContain(
-      '3 files uploaded.',
-    );
 
     select(new File([], 'fourth.txt'), new File([], 'fifth.txt'));
     await fixture.whenStable();
@@ -639,13 +780,11 @@ describe('Upload', () => {
     succeedRequest(uploadRequest('fifth.txt'));
     await fixture.whenStable();
     expect(uploader.uploadedFiles).toHaveLength(5);
-    expect(messages.add).toHaveBeenCalledTimes(2);
-    expect(messages.add).toHaveBeenNthCalledWith(2, successToast(2));
     expectStatus('5 of 5 files uploaded · 0 failed');
   });
 
   it.each([true, false])(
-    'counts only successful uploads when retrying (queue still active: %s)',
+    'updates the upload summary after retrying (queue still active: %s)',
     async (queueActive) => {
       select(new File([], 'failed.txt'), new File([], 'completed.txt'));
       failUpload('failed.txt');
@@ -655,20 +794,17 @@ describe('Upload', () => {
       }
       await fixture.whenStable();
 
-      if (!queueActive) {
-        expect(messages.add).toHaveBeenCalledExactlyOnceWith(failureToast);
-      }
+      expectUploadFailure('failed.txt');
       retryButton().click();
       if (queueActive) {
         http.expectNone(() => true);
         succeedRequest(active);
-        expect(messages.add).not.toHaveBeenCalled();
       }
       succeedRequest(uploadRequest('failed.txt'));
       await fixture.whenStable();
 
-      expect(messages.add).toHaveBeenCalledTimes(queueActive ? 1 : 2);
-      expect(messages.add).toHaveBeenLastCalledWith(successToast(queueActive ? 2 : 1));
+      expectStatus('2 of 2 files uploaded · 0 failed');
+      expect(statusMessage()?.classList).toContain('text-green-400');
     },
   );
 
@@ -709,13 +845,12 @@ describe('Upload', () => {
     await fixture.whenStable();
     expect(progressBar().getAttribute('aria-valuenow')).toBe('99');
     expect(uploader.uploadedFiles).toEqual([small, large]);
-    expect(messages.add).not.toHaveBeenCalled();
 
     succeedRequest(last);
     await fixture.whenStable();
     expect(uploader.files).toEqual([]);
     expect(element.querySelector('[aria-label="Overall upload progress"]')).toBeNull();
-    expect(messages.add).toHaveBeenCalledExactlyOnceWith(successToast(3));
+    expectStatus('3 of 3 files uploaded · 0 failed');
 
     const later = new File(['d'], 'later.txt');
     select(later);
@@ -724,8 +859,7 @@ describe('Upload', () => {
     succeed(later);
     await fixture.whenStable();
     expect(element.querySelector('[aria-label="Overall upload progress"]')).toBeNull();
-    expect(messages.add).toHaveBeenCalledTimes(2);
-    expect(messages.add).toHaveBeenNthCalledWith(2, successToast(1));
+    expectStatus('4 of 4 files uploaded · 0 failed');
   });
 
   it('moves the remove-button spinner as individual uploads complete', async () => {
@@ -759,7 +893,6 @@ describe('Upload', () => {
     expectRemoveButton(second.name, { loading: true, disabled: true });
     expect(retryButton().matches(':disabled')).toBe(true);
     expect(element.querySelector('section')?.getAttribute('aria-busy')).toBe('true');
-    expect(messages.add).not.toHaveBeenCalled();
 
     succeed(second);
     await fixture.whenStable();
@@ -773,14 +906,11 @@ describe('Upload', () => {
     expectRemoveButton(second.name, { loading: false, disabled: false });
     expect(element.querySelector('section')?.getAttribute('aria-busy')).toBe('false');
     expect(element.querySelector('section')?.getAttribute('aria-busy')).toBe('false');
-    expect(messages.add).toHaveBeenCalledExactlyOnceWith(successToast(2));
-    expect(element.querySelector('.p-toast-message-success[role="alert"]')?.textContent).toContain(
-      successToast(2).detail,
-    );
+    expectStatus('2 of 2 files uploaded · 0 failed');
     http.expectNone(() => true);
   });
 
-  it('completes an automatic retry without a failure toast or duplicate uploaded files', async () => {
+  it('completes an automatic retry without an error or duplicate uploaded files', async () => {
     const file = new File(['contents'], 'retry.txt');
     select(file);
     const request = uploadRequest(file.name);
@@ -788,24 +918,22 @@ describe('Upload', () => {
     request.error(new ProgressEvent('error'));
     await fixture.whenStable();
 
-    expect(messages.add).not.toHaveBeenCalled();
     expect(progressBar().getAttribute('aria-valuenow')).toBe('0');
     expect(retryButton().disabled).toBe(true);
     expect(uploader.uploadedFiles).toEqual([]);
     expect(uploader.files).toEqual([file]);
     expectRemoveButton(file.name, { loading: true, disabled: true });
-    expectBadge(file.name, 'Pending', 'warn');
-    expectStatus('0 of 1 file uploaded · 0 failed', 'success');
+    expectFileStatus(file.name, 'Pending', 'text-orange-400');
+    expectStatus('0 of 1 file uploaded · 0 failed');
 
     succeed(file);
     await fixture.whenStable();
 
     expect(uploader.files).toEqual([]);
     expect(uploader.uploadedFiles).toEqual([file]);
-    expect(shareButton().textContent?.trim()).toBe('Share');
-    expect(messages.add).toHaveBeenCalledExactlyOnceWith(successToast(1));
+    expect(shareButton().textContent?.trim()).toBe('Standard Share');
     expectStatus('1 of 1 file uploaded · 0 failed');
-    expectBadge(file.name, 'Completed', 'success');
+    expectFileStatus(file.name, 'Completed', 'text-green-400');
     expectRemoveButton(file.name, { loading: false, disabled: false });
     http.expectNone(() => true);
   });
@@ -821,98 +949,145 @@ describe('Upload', () => {
       );
     }
     await fixture.whenStable();
-    expect(messages.add).not.toHaveBeenCalled();
     expect(progressBar().getAttribute('aria-valuenow')).toBe('0');
     expectRemoveButton(failed.name, { loading: false, disabled: true });
     expectRemoveButton(completed.name, { loading: true, disabled: true });
-    expectBadge(failed.name, 'Failed', 'danger');
-    expectBadge(completed.name, 'Pending', 'warn');
-    expectStatus('0 of 2 files uploaded · 1 failed', 'error');
+    expectFileStatus(failed.name, 'Failed', 'text-red-400');
+    expectFileStatus(completed.name, 'Pending', 'text-orange-400');
+    expectStatus('0 of 2 files uploaded · 1 failed');
+    expect(statusMessage()?.classList).toContain('text-red-400');
 
     succeed(completed);
     await fixture.whenStable();
 
     expect(uploader.files).toEqual([failed]);
     expect(uploader.uploadedFiles).toEqual([completed]);
-    expectBadge(failed.name, 'Failed', 'danger');
-    expectBadge(completed.name, 'Completed', 'success');
+    expectFileStatus(failed.name, 'Failed', 'text-red-400');
+    expectFileStatus(completed.name, 'Completed', 'text-green-400');
     expectRemoveButton(failed.name, { loading: false, disabled: false });
     expectRemoveButton(completed.name, { loading: false, disabled: false });
-    expect(messages.add).toHaveBeenCalledExactlyOnceWith(failureToast);
+    expectUploadErrors('Failure failed.txt · The server can’t save files right now. Try again later.');
     expect(element.querySelector('[aria-label="Overall upload progress"]')).toBeNull();
-    expectStatus('1 of 2 files uploaded · 1 failed', 'error');
-    expect(element.querySelector('.p-toast-message-error[role="alert"]')?.textContent).toContain(
-      failureToast.detail,
-    );
+    expectStatus('1 of 2 files uploaded · 1 failed');
     expect(retryButton().matches(':disabled')).toBe(false);
     expect(element.querySelector('p-fileupload [role="progressbar"]')).toBeNull();
 
     retryButton().click();
-    const retry = http.expectOne(`/api/upload/${uuid}`);
+    const retry = http.expectOne(`/api/v2/upload/${uuid}`);
     expect(uploadedName(retry.request)).toBe('failed.txt');
     await fixture.whenStable();
+    expect(element.querySelector('app-transfer-message [role="alert"]')).toBeNull();
     expect(retryButton().matches(':disabled')).toBe(true);
     expect(progressBar().style.display).not.toBe('none');
     expect(progressBar().getAttribute('aria-valuenow')).toBe('0');
     expectRemoveButton(failed.name, { loading: true, disabled: true });
     expectRemoveButton(completed.name, { loading: false, disabled: true });
-    expectBadge(failed.name, 'Pending', 'warn');
-    expectBadge(completed.name, 'Completed', 'success');
-    expectStatus('1 of 2 files uploaded · 0 failed', 'success');
+    expectFileStatus(failed.name, 'Pending', 'text-orange-400');
+    expectFileStatus(completed.name, 'Completed', 'text-green-400');
+    expectStatus('1 of 2 files uploaded · 0 failed');
+    expect(statusMessage()?.classList).toContain('text-orange-400');
+    expect(statusMessage()?.classList).not.toContain('text-red-400');
     succeedRequest(retry);
     await fixture.whenStable();
 
     expect(uploader.files).toEqual([]);
     expect(uploader.uploadedFiles).toEqual([completed, failed]);
-    expectBadge(failed.name, 'Completed', 'success');
-    expectBadge(completed.name, 'Completed', 'success');
+    expectFileStatus(failed.name, 'Completed', 'text-green-400');
+    expectFileStatus(completed.name, 'Completed', 'text-green-400');
     expectRemoveButton(failed.name, { loading: false, disabled: false });
     expectRemoveButton(completed.name, { loading: false, disabled: false });
     expect(element.querySelector('[aria-label="Overall upload progress"]')).toBeNull();
-    expect(messages.add).toHaveBeenCalledTimes(2);
-    expect(messages.add).toHaveBeenNthCalledWith(2, successToast(1));
     expect(uuidv4).toHaveBeenCalledOnce();
-    expectStatus('2 of 2 files uploaded · 0 failed', 'success');
+    expectStatus('2 of 2 files uploaded · 0 failed');
+    expect(statusMessage()?.classList).toContain('text-green-400');
     http.expectNone(() => true);
   });
 
-  it('summarizes multiple failures once and reports another error if retry fails', async () => {
-    select(new File([], 'first.txt'), new File([], 'second.txt'));
-    failUpload('first.txt');
+  it('removes a failed file when a manual retry returns HTTP 413', async () => {
+    const file = new File([], 'archive.7z');
+    select(file);
+    failUpload(file.name);
     await fixture.whenStable();
-    expect(messages.add).not.toHaveBeenCalled();
-    expectBadge('first.txt', 'Failed', 'danger');
-    expectBadge('second.txt', 'Pending', 'warn');
-
-    failUpload('second.txt');
-    await fixture.whenStable();
-    expect(messages.add).toHaveBeenCalledExactlyOnceWith(failureToast);
-    expectRemoveButton('first.txt', { loading: false, disabled: false });
-    expectRemoveButton('second.txt', { loading: false, disabled: false });
-    expectBadge('first.txt', 'Failed', 'danger');
-    expectBadge('second.txt', 'Failed', 'danger');
-    expectStatus('0 of 2 files uploaded · 2 failed', 'error');
+    expectUploadFailure(file.name);
 
     retryButton().click();
+    uploadRequest(file.name).flush(null, { status: 413, statusText: 'Payload Too Large' });
     await fixture.whenStable();
-    expectBadge('first.txt', 'Pending', 'warn');
-    expectBadge('second.txt', 'Pending', 'warn');
-    failUpload('first.txt');
-    await fixture.whenStable();
-    expect(messages.add).toHaveBeenCalledOnce();
-    expectBadge('first.txt', 'Failed', 'danger');
-    expectBadge('second.txt', 'Pending', 'warn');
 
-    failUpload('second.txt');
+    expectUploadErrors('Rejected archive.7z · This upload exceeds a file, transfer, or storage limit.');
+    expect(uploader.files).toEqual([]);
+    expect(displayedFileGroups()).toEqual([]);
+    expect(statusMessage()).toBeNull();
+    expect(retryButton().disabled).toBe(true);
+    http.expectNone(() => true);
+  });
+
+  it('keeps rejection messages after removing every rejected file and allows reselection', async () => {
+    select(new File([], 'first.txt'), new File([], 'second.txt'));
+    uploadRequest('first.txt').flush(
+      { message: 'Payload Too Large' },
+      { status: 413, statusText: 'Payload Too Large' },
+    );
     await fixture.whenStable();
-    expect(messages.add).toHaveBeenCalledTimes(2);
-    expect(messages.add).toHaveBeenNthCalledWith(2, failureToast);
-    expect(element.querySelector('section')?.getAttribute('aria-busy')).toBe('false');
-    expectRemoveButton('first.txt', { loading: false, disabled: false });
-    expectRemoveButton('second.txt', { loading: false, disabled: false });
-    expectBadge('first.txt', 'Failed', 'danger');
-    expectBadge('second.txt', 'Failed', 'danger');
-    expectStatus('0 of 2 files uploaded · 2 failed', 'error');
+    expectUploadErrors('Rejected first.txt · This upload exceeds a file, transfer, or storage limit.');
+    expect(displayedFileGroups()).toEqual([['second.txt']]);
+    expectFileStatus('second.txt', 'Pending', 'text-orange-400');
+
+    uploadRequest('second.txt').flush(
+      { message: 'File limit reached' },
+      { status: 413, statusText: 'Payload Too Large' },
+    );
+    await fixture.whenStable();
+    expectUploadErrors(
+      'Rejected first.txt · This upload exceeds a file, transfer, or storage limit.',
+      'Rejected second.txt · This upload exceeds a file, transfer, or storage limit.',
+    );
+    expect(displayedFileGroups()).toEqual([]);
+    expect(uploader.files).toEqual([]);
+    expect(statusMessage()).toBeNull();
+    expect(retryButton().disabled).toBe(true);
+    expect(shareButton().disabled).toBe(true);
+    expect(element.textContent).toContain('Drag and drop your files here');
+
+    const replacement = new File(['replacement'], 'first.txt');
+    select(replacement);
+    succeed(replacement);
+    await fixture.whenStable();
+    expectUploadErrors();
+    expectStatus('1 of 1 file uploaded · 0 failed');
+    expectFileStatus('first.txt', 'Completed', 'text-green-400');
+  });
+
+  it('releases rejected previews and retries only temporary failures', async () => {
+    const revoke = vi.fn();
+    vi.stubGlobal('URL', class extends URL {
+      static override createObjectURL = () => 'blob:rejected';
+      static override revokeObjectURL = revoke;
+    });
+    const rejected = new File(['image'], 'photo.png', { type: 'image/png' });
+    const temporary = new File([], 'second.txt');
+    select(rejected, temporary);
+    uploadRequest(rejected.name).flush(
+      { message: 'Invalid image' },
+      { status: 422, statusText: 'Unprocessable Content' },
+    );
+    failUpload(temporary.name);
+    await fixture.whenStable();
+    expect(revoke).toHaveBeenCalledExactlyOnceWith('blob:rejected');
+    expectUploadErrors(
+      'Rejected photo.png · The server couldn’t process this file.',
+      'Failure second.txt · No response received. Check your connection and select Retry.',
+    );
+    expect(displayedFileGroups()).toEqual([[temporary.name]]);
+    expectFileStatus(temporary.name, 'Failed', 'text-red-400');
+    expectStatus('0 of 1 file uploaded · 1 failed');
+    retryButton().click();
+    succeed(temporary);
+    await fixture.whenStable();
+    expectUploadErrors('Rejected photo.png · The server couldn’t process this file.');
+    expectStatus('1 of 1 file uploaded · 0 failed');
+    expect(retryButton().disabled).toBe(true);
+    http.expectNone(() => true);
   });
 
   it('appends selections to the shared queue while selection stays available', async () => {
@@ -947,7 +1122,6 @@ describe('Upload', () => {
     expect(fileRow('0.txt').querySelector('button')?.disabled).toBe(true);
     expectRemoveButton(files[0].name, { loading: false, disabled: true });
     expectRemoveButton(files[4].name, { loading: true, disabled: true });
-    expect(messages.add).not.toHaveBeenCalled();
 
     succeed(files[4]);
     await fixture.whenStable();
@@ -956,7 +1130,7 @@ describe('Upload', () => {
     expect(fileRow('0.txt').querySelector('button')?.disabled).toBe(false);
     expect(fileRow('4.txt').querySelector('button')?.disabled).toBe(false);
     expect(element.querySelector('section')?.getAttribute('aria-busy')).toBe('false');
-    expect(messages.add).toHaveBeenCalledExactlyOnceWith(successToast(5));
+    expectStatus('5 of 5 files uploaded · 0 failed');
     expect(uuidv4).toHaveBeenCalledOnce();
   });
 
@@ -989,76 +1163,85 @@ describe('Upload', () => {
     expect(uploader.uploadedFiles).toEqual([active, waiting]);
     expect(uploader.files).toEqual([failed]);
     expect(element.querySelector('section')?.getAttribute('aria-busy')).toBe('true');
-    expect(messages.add).not.toHaveBeenCalled();
     succeedRequest(retry);
     await fixture.whenStable();
     expect(uploader.uploadedFiles).toEqual([active, waiting, failed]);
     expect(element.querySelector('section')?.getAttribute('aria-busy')).toBe('false');
-    expect(messages.add).toHaveBeenCalledExactlyOnceWith(successToast(3));
+    expectStatus('3 of 3 files uploaded · 0 failed');
   });
 
   it('reuses the UUID for later selections and creates a new one for another page visit', async () => {
     const first = new File(['a'], 'a.txt');
     const second = new File(['b'], 'b.txt');
     select(first);
-    succeedRequest(http.expectOne(`/api/upload/${uuid}`));
+    succeedRequest(http.expectOne(`/api/v2/upload/${uuid}`));
     await fixture.whenStable();
 
     select(second);
-    succeedRequest(http.expectOne(`/api/upload/${uuid}`));
+    succeedRequest(http.expectOne(`/api/v2/upload/${uuid}`));
     await fixture.whenStable();
     expect(uploader.uploadedFiles).toEqual([first, second]);
     expect(uuidv4).toHaveBeenCalledOnce();
-    expect(messages.add).toHaveBeenCalledTimes(2);
-    expect(messages.add).toHaveBeenNthCalledWith(1, successToast(1));
-    expect(messages.add).toHaveBeenNthCalledWith(2, successToast(1));
+    expectStatus('2 of 2 files uploaded · 0 failed');
 
     fixture.destroy();
     uuidv4.mockReturnValue(nextUuid);
     await createUpload();
-    expect(messages.add).not.toHaveBeenCalled();
+    expect(statusMessage()).toBeNull();
     select(first);
-    succeedRequest(http.expectOne(`/api/upload/${nextUuid}`));
+    succeedRequest(http.expectOne(`/api/v2/upload/${nextUuid}`));
     await fixture.whenStable();
 
     expect(uploader.uploadedFiles).toEqual([first]);
     expect(uuidv4).toHaveBeenCalledTimes(2);
-    expect(messages.add).toHaveBeenCalledExactlyOnceWith(successToast(1));
+    expectStatus('1 of 1 file uploaded · 0 failed');
   });
 
-  it('does not upload files rejected by the size limit or duplicate check', async () => {
+  it('submits long filenames and shows the API rejection above the list', async () => {
+    const tooLong = new File([], 'é'.repeat(94) + '.txt');
+    const accepted = new File([], 'é'.repeat(93) + '1.txt');
+    select(tooLong, accepted);
+    uploadRequest(tooLong.name).flush(
+      { message: 'Filenames must fit in 191 UTF-8 bytes' },
+      { status: 400, statusText: 'Bad Request' },
+    );
+    succeed(accepted);
+    await fixture.whenStable();
+    expectUploadErrors(`Rejected ${tooLong.name} · Check the file and its name, then try again.`);
+    expect(uploader.files).toEqual([]);
+    expect(displayedFileGroups()).toEqual([[accepted.name]]);
+    expect(uploader.uploadedFiles).toEqual([accepted]);
+  });
+
+  it('lets the API enforce size limits and continues with the other unique files', async () => {
     const accepted = new File(['a'], 'accepted.txt');
     const duplicate = new File(['a'], 'accepted.txt');
     const tooLarge = new File([], 'too-large.bin');
     Object.defineProperty(tooLarge, 'size', { value: 100_000_001 });
 
-    select(tooLarge);
-    await fixture.whenStable();
-    http.expectNone(() => true);
-    expect(messages.add).not.toHaveBeenCalled();
-    expect(statusMessage()).toBeNull();
-
     select(tooLarge, accepted, duplicate);
-    const request = http.expectOne(`/api/upload/${uuid}`);
+    uploadRequest(tooLarge.name).flush(
+      { message: 'Transfer limit reached' },
+      { status: 413, statusText: 'Payload Too Large' },
+    );
+    const request = http.expectOne(`/api/v2/upload/${uuid}`);
     expect(uploadedName(request.request)).toBe('accepted.txt');
     expect(uploader.files).toEqual([accepted]);
-    expect(messages.add).not.toHaveBeenCalled();
     succeedRequest(request);
     await fixture.whenStable();
 
     expect(uploader.uploadedFiles).toEqual([accepted]);
-    expect(element.textContent).toContain('too-large.bin');
+    expectUploadErrors('Rejected too-large.bin · This upload exceeds a file, transfer, or storage limit.');
     expectStatus('1 of 1 file uploaded · 0 failed');
-    expect(messages.add).toHaveBeenCalledExactlyOnceWith(successToast(1));
+    expect(displayedFileGroups()).toEqual([[accepted.name]]);
+    expect(retryButton().disabled).toBe(true);
     http.expectNone(() => true);
   });
 
   describe('filename deduplication', () => {
     it.each(['picker', 'drop'] as const)(
-      'keeps the first valid file per exact filename from the %s',
+      'keeps the first file per exact filename from the %s',
       async (source) => {
-        const tooLarge = new File([], 'report.txt');
-        Object.defineProperty(tooLarge, 'size', { value: 100_000_001 });
         const first = new File(['original'], 'report.txt', {
           type: 'text/plain',
           lastModified: 1,
@@ -1069,7 +1252,7 @@ describe('Upload', () => {
         });
         const other = new File(['original'], 'REPORT.txt');
 
-        (source === 'picker' ? select : drop)(tooLarge, first, duplicate, other);
+        (source === 'picker' ? select : drop)(first, duplicate, other);
         const request = uploadRequest(first.name);
         expectUploadFile(request, first);
         http.expectNone(() => true);
@@ -1083,8 +1266,8 @@ describe('Upload', () => {
         succeedRequest(next);
         await fixture.whenStable();
         expect(uploader.uploadedFiles).toEqual([first, other]);
-        expect(shareButton().textContent?.trim()).toBe('Share');
-        expect(messages.add).toHaveBeenCalledExactlyOnceWith(successToast(2));
+        expect(shareButton().textContent?.trim()).toBe('Standard Share');
+        expectStatus('2 of 2 files uploaded · 0 failed');
       },
     );
 
@@ -1107,7 +1290,6 @@ describe('Upload', () => {
       expect(element.querySelectorAll('.p-fileupload-file')).toHaveLength(4);
       expectStatus('0 of 4 files uploaded · 0 failed');
       expect(progressBar().getAttribute('aria-valuenow')).toBe(progress);
-      expect(messages.add).not.toHaveBeenCalled();
 
       const added = new File(['new'], 'e.txt');
       drop(new File(['another duplicate'], files[3].name), added);
@@ -1125,17 +1307,15 @@ describe('Upload', () => {
 
       expect(uploader.uploadedFiles).toEqual([...files, added]);
       expect(uploader.files).toEqual([]);
-      expect(shareButton().textContent?.trim()).toBe('Share');
-      expect(messages.add).toHaveBeenCalledExactlyOnceWith(successToast(5));
+      expect(shareButton().textContent?.trim()).toBe('Standard Share');
       expectStatus('5 of 5 files uploaded · 0 failed');
     });
 
-    it('ignores completed filenames without another row, upload, or notification', async () => {
+    it('ignores completed filenames without another row or upload', async () => {
       const original = new File(['original'], 'a.txt');
       select(original);
-      succeedRequest(http.expectOne(`/api/upload/${uuid}`));
+      succeedRequest(http.expectOne(`/api/v2/upload/${uuid}`));
       await fixture.whenStable();
-      vi.mocked(messages.add).mockClear();
 
       select(original, new File(['different contents'], original.name));
       await fixture.whenStable();
@@ -1144,18 +1324,18 @@ describe('Upload', () => {
       expect(uploader.uploadedFiles).toEqual([original]);
       expect(element.querySelectorAll('.p-fileupload-file')).toHaveLength(1);
       expect(element.querySelector('[aria-label="Overall upload progress"]')).toBeNull();
-      expect(shareButton().textContent?.trim()).toBe('Share');
-      expect(messages.add).not.toHaveBeenCalled();
+      expect(shareButton().textContent?.trim()).toBe('Standard Share');
+      expectStatus('1 of 1 file uploaded · 0 failed');
 
       const added = new File(['new'], 'b.txt');
       drop(new File(['another duplicate'], original.name), added);
-      const request = http.expectOne(`/api/upload/${uuid}`);
+      const request = http.expectOne(`/api/v2/upload/${uuid}`);
       expectUploadFile(request, added);
       succeedRequest(request);
       await fixture.whenStable();
       expect(uploader.uploadedFiles).toEqual([original, added]);
-      expect(shareButton().textContent?.trim()).toBe('Share');
-      expect(messages.add).toHaveBeenCalledExactlyOnceWith(successToast(1));
+      expect(shareButton().textContent?.trim()).toBe('Standard Share');
+      expectStatus('2 of 2 files uploaded · 0 failed');
     });
 
     it.each(['retry', 'remove'] as const)(
@@ -1166,7 +1346,6 @@ describe('Upload', () => {
         select(failed);
         failUpload(failed.name);
         await fixture.whenStable();
-        vi.mocked(messages.add).mockClear();
 
         select(failed, duplicate);
         await fixture.whenStable();
@@ -1174,7 +1353,6 @@ describe('Upload', () => {
         expect(uploader.files).toEqual([failed]);
         expect(element.querySelectorAll('.p-fileupload-file')).toHaveLength(1);
         expect(retryButton().disabled).toBe(false);
-        expect(messages.add).not.toHaveBeenCalled();
 
         if (action === 'retry') {
           retryButton().click();
@@ -1186,14 +1364,14 @@ describe('Upload', () => {
           select(duplicate);
         }
         const expected = action === 'retry' ? failed : duplicate;
-        const request = http.expectOne(`/api/upload/${uuid}`);
+        const request = http.expectOne(`/api/v2/upload/${uuid}`);
         expectUploadFile(request, expected);
         succeedRequest(request);
         await fixture.whenStable();
         expect(uploader.files).toEqual([]);
         expect(uploader.uploadedFiles).toEqual([expected]);
-        expect(shareButton().textContent?.trim()).toBe('Share');
-        expect(messages.add).toHaveBeenCalledExactlyOnceWith(successToast(1));
+        expect(shareButton().textContent?.trim()).toBe('Standard Share');
+        expectStatus('1 of 1 file uploaded · 0 failed');
       },
     );
 
@@ -1207,7 +1385,7 @@ describe('Upload', () => {
       );
       const image = new File(['image'], 'photo.png', { type: 'image/png' });
       select(image);
-      const request = http.expectOne(`/api/upload/${uuid}`);
+      const request = http.expectOne(`/api/v2/upload/${uuid}`);
       await fixture.whenStable();
       createObjectUrl.mockClear();
 
@@ -1228,28 +1406,27 @@ describe('Upload', () => {
     });
   });
 
-  it('reports earlier failures after a later selection succeeds without notifying on removal', async () => {
+  it('reports earlier failures after a later selection succeeds until removed', async () => {
     select(new File([], 'failed.txt'));
     failUpload('failed.txt');
     await fixture.whenStable();
-    expect(messages.add).toHaveBeenCalledExactlyOnceWith(failureToast);
+    expectUploadFailure('failed.txt');
 
     const later = new File([], 'later.txt');
     select(later);
-    succeedRequest(http.expectOne(`/api/upload/${uuid}`));
+    succeedRequest(http.expectOne(`/api/v2/upload/${uuid}`));
     await fixture.whenStable();
     expect(uploader.uploadedFiles).toEqual([later]);
-    expect(messages.add).toHaveBeenCalledTimes(2);
-    expect(messages.add).toHaveBeenNthCalledWith(2, failureToast);
-    expectStatus('1 of 2 files uploaded · 1 failed', 'error');
+    expectUploadFailure('failed.txt');
+    expectStatus('1 of 2 files uploaded · 1 failed');
 
     fileRow('failed.txt').querySelector<HTMLButtonElement>('button')!.click();
     await fixture.whenStable();
     expect(uploader.files).toEqual([]);
     expect(retryButton().disabled).toBe(true);
-    expect(messages.add).toHaveBeenCalledTimes(2);
+    expect(element.querySelector('app-transfer-message [role="alert"]')).toBeNull();
     expect(element.querySelector('section')?.getAttribute('aria-busy')).toBe('false');
-    expectStatus('1 of 1 file uploaded · 0 failed', 'success');
+    expectStatus('1 of 1 file uploaded · 0 failed');
   });
 
   it.each([
@@ -1265,16 +1442,16 @@ describe('Upload', () => {
       failUpload('first.txt');
       failUpload('second.txt');
       await fixture.whenStable();
-      expect(messages.add).toHaveBeenCalledExactlyOnceWith(failureToast);
+      expectUploadFailure('first.txt', 'second.txt');
       expect(displayedFileGroups()).toEqual([['first.txt', 'second.txt']]);
 
       fileRow(removed).querySelector<HTMLButtonElement>('button')!.click();
       await fixture.whenStable();
       expect(uploader.files.map((file) => file.name)).toEqual([remaining]);
       expect(displayedFileGroups()).toEqual([[remaining]]);
-      expect(messages.add).toHaveBeenCalledOnce();
+      expectUploadFailure(remaining);
       retryButton().click();
-      const retry = http.expectOne(`/api/upload/${uuid}`);
+      const retry = http.expectOne(`/api/v2/upload/${uuid}`);
       expect(uploadedName(retry.request)).toBe(remaining);
       succeedRequest(retry);
       await fixture.whenStable();
@@ -1283,8 +1460,7 @@ describe('Upload', () => {
       expect(uploader.uploadedFiles.map((file) => file.name)).toEqual([remaining]);
       expect(displayedFileGroups()).toEqual([[remaining]]);
       expect(element.querySelector('section')?.getAttribute('aria-busy')).toBe('false');
-      expect(messages.add).toHaveBeenCalledTimes(2);
-      expect(messages.add).toHaveBeenNthCalledWith(2, successToast(1));
+      expectStatus('1 of 1 file uploaded · 0 failed');
     },
   );
 
@@ -1292,7 +1468,7 @@ describe('Upload', () => {
     select(new File([], 'failed.txt'));
     failUpload('failed.txt');
     await fixture.whenStable();
-    expect(messages.add).toHaveBeenCalledExactlyOnceWith(failureToast);
+    expectUploadFailure('failed.txt');
 
     fileRow('failed.txt').querySelector<HTMLButtonElement>('button')!.click();
     await fixture.whenStable();
@@ -1301,7 +1477,7 @@ describe('Upload', () => {
     expect(uploader.uploadedFiles).toEqual([]);
     expect(retryButton().disabled).toBe(true);
     expect(element.querySelector('section')?.getAttribute('aria-busy')).toBe('false');
-    expect(messages.add).toHaveBeenCalledOnce();
+    expect(element.querySelector('app-transfer-message [role="alert"]')).toBeNull();
     http.expectNone(() => true);
     expect(statusMessage()).toBeNull();
   });
@@ -1314,13 +1490,14 @@ describe('Upload', () => {
     succeed(first, second);
     failUpload(failed.name);
     await fixture.whenStable();
-    vi.mocked(messages.add).mockClear();
 
     fileRow(first.name).querySelector<HTMLButtonElement>('button')!.click();
-    const deletion = http.expectOne({ method: 'DELETE', url: `/api/upload/${uuid}/YS50eHQ` });
+    const deletion = http.expectOne({ method: 'DELETE', url: `/api/v2/upload/${uuid}/YS50eHQ` });
     await fixture.whenStable();
 
-    expect(uploader.uploadedFiles).toEqual([second]);
+    expect(uploader.uploadedFiles).toEqual([first, second]);
+    expectRemoveButton(first.name, { loading: true, disabled: true });
+    expect(fileRow(first.name).getAttribute('aria-busy')).toBe('true');
     expect(uploader.disabled).toBe(true);
     expect(chooseButton().disabled).toBe(true);
     expect(retryButton().disabled).toBe(true);
@@ -1349,7 +1526,6 @@ describe('Upload', () => {
     expect(retryButton().disabled).toBe(false);
     expect(fileRow(second.name).querySelector('button')?.disabled).toBe(false);
     expect(element.querySelector('section')?.getAttribute('aria-busy')).toBe('false');
-    expect(messages.add).not.toHaveBeenCalled();
     expectStatus('1 of 2 files uploaded · 1 failed');
   });
 
@@ -1358,7 +1534,7 @@ describe('Upload', () => {
     { name: 'b.txt', encoded: 'Yi50eHQ', remaining: ['a.txt', 'c.txt'] },
     { name: 'c.txt', encoded: 'Yy50eHQ', remaining: ['a.txt', 'b.txt'] },
   ])(
-    'restores batch row order after deleting $name fails and allows retry',
+    'keeps batch row order while deleting $name and allows retry on failure',
     async ({ name, encoded, remaining }) => {
       const earlier = new File([], 'earlier.txt', { lastModified: 0 });
       select(earlier);
@@ -1373,15 +1549,15 @@ describe('Upload', () => {
       select(...files);
       succeed(...files);
       await fixture.whenStable();
-      vi.mocked(messages.add).mockClear();
       expect(displayedFileGroups()).toEqual([['a.txt', 'b.txt', 'c.txt', 'earlier.txt']]);
       expectStatus('4 of 4 files uploaded · 0 failed');
 
       fileRow(name).querySelector<HTMLButtonElement>('button')!.click();
-      expect(uploader.uploadedFiles).toEqual(remainingFiles);
-      const deletion = http.expectOne({ method: 'DELETE', url: `/api/upload/${uuid}/${encoded}` });
+      expect(uploader.uploadedFiles).toEqual(completed);
+      const deletion = http.expectOne({ method: 'DELETE', url: `/api/v2/upload/${uuid}/${encoded}` });
       await fixture.whenStable();
-      expect(displayedFileGroups()).toEqual([[...remaining, 'earlier.txt']]);
+      expect(displayedFileGroups()).toEqual([['a.txt', 'b.txt', 'c.txt', 'earlier.txt']]);
+      expectRemoveButton(name, { loading: true, disabled: true });
       expectStatus('4 of 4 files uploaded · 0 failed');
       deletion.error(new ProgressEvent('error'));
       await fixture.whenStable();
@@ -1391,21 +1567,18 @@ describe('Upload', () => {
       expect(displayedFileGroups()).toEqual([['a.txt', 'b.txt', 'c.txt', 'earlier.txt']]);
       expect(fileRow(name).querySelector('button')?.disabled).toBe(false);
       expect(chooseButton().disabled).toBe(false);
-      expect(messages.add).toHaveBeenCalledExactlyOnceWith({
-        severity: 'error',
-        summary: 'Delete failed',
-        detail: 'The file could not be deleted. Try removing it again.',
-      });
+      expect(element.querySelector('p-fileupload [role="alert"]')?.textContent).toContain(
+        'The file could not be deleted. Try removing it again.',
+      );
 
       select(new File(['duplicate'], name));
       await fixture.whenStable();
       http.expectNone(() => true);
       expect(uploader.files).toEqual([]);
       expect(uploader.uploadedFiles).toEqual(completed);
-      expect(messages.add).toHaveBeenCalledOnce();
 
       fileRow(name).querySelector<HTMLButtonElement>('button')!.click();
-      http.expectOne({ method: 'DELETE', url: `/api/upload/${uuid}/${encoded}` }).flush(null, {
+      http.expectOne({ method: 'DELETE', url: `/api/v2/upload/${uuid}/${encoded}` }).flush(null, {
         status: 204,
         statusText: 'No Content',
       });
@@ -1413,7 +1586,7 @@ describe('Upload', () => {
       expect(uploader.uploadedFiles).toEqual(remainingFiles);
       expect(displayedFileGroups()).toEqual([[...remaining, 'earlier.txt']]);
       expectStatus('3 of 3 files uploaded · 0 failed');
-      expect(messages.add).toHaveBeenCalledOnce();
+      expect(element.querySelector('app-transfer-message [role="alert"]')).toBeNull();
     },
   );
 
@@ -1428,23 +1601,23 @@ describe('Upload', () => {
       await fixture.whenStable();
 
       fileRow(original.name).querySelector<HTMLButtonElement>('button')!.click();
-      http.expectOne(`/api/upload/${uuid}/YS50eHQ`).flush(null, {
+      http.expectOne(`/api/v2/upload/${uuid}/YS50eHQ`).flush(null, {
         status,
         statusText: status === 204 ? 'No Content' : 'Not Found',
       });
       await fixture.whenStable();
       expect(uploader.uploadedFiles).toEqual([other]);
-      expect(shareButton().textContent?.trim()).toBe('Share');
+      expect(shareButton().textContent?.trim()).toBe('Standard Share');
 
       select(replacement, original);
-      const request = http.expectOne(`/api/upload/${uuid}`);
+      const request = http.expectOne(`/api/v2/upload/${uuid}`);
       expectUploadFile(request, replacement);
       succeedRequest(request);
       await fixture.whenStable();
       expect(uploader.files).toEqual([]);
       expect(uploader.uploadedFiles).toEqual([other, replacement]);
       expect(element.querySelectorAll('.p-fileupload-file')).toHaveLength(2);
-      expect(shareButton().textContent?.trim()).toBe('Share');
+      expect(shareButton().textContent?.trim()).toBe('Standard Share');
     },
   );
 
@@ -1466,7 +1639,7 @@ describe('Upload', () => {
 
       fileRow(original.name).querySelector<HTMLButtonElement>('button')!.click();
       if (status === 'uploaded') {
-        http.expectOne({ method: 'DELETE', url: `/api/upload/${uuid}/YS50eHQ` }).flush(null);
+        http.expectOne({ method: 'DELETE', url: `/api/v2/upload/${uuid}/YS50eHQ` }).flush(null);
       }
       await fixture.whenStable();
       expect(displayedFileGroups()).toEqual([['b.txt']]);
@@ -1484,38 +1657,74 @@ describe('Upload', () => {
     },
   );
 
+  it('skips dropped folders without starting a transfer and warns once per drop', async () => {
+    drop({ folder: 'Photos' }, { folder: 'Documents' });
+    await fixture.whenStable();
+
+    http.expectNone(() => true);
+    expect(uploader.files).toEqual([]);
+    expect(displayedFileGroups()).toEqual([]);
+    expect(statusMessage()).toBeNull();
+    const warnings = element.querySelectorAll('p-fileupload p-message[role="alert"]');
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0].textContent.trim()).toBe(
+      'Folders skipped. Drop individual files or zip the folder first.',
+    );
+    expect(warnings[0].classList.contains('bg-surface-800')).toBe(true);
+    expect(warnings[0].classList.contains('text-orange-400')).toBe(true);
+
+    select(new File([], 'next.txt'));
+    succeedRequest(uploadRequest('next.txt'));
+    await fixture.whenStable();
+    expect(element.querySelector('app-transfer-message [role="alert"]')).toBeNull();
+  });
+
+  it('keeps queued files and uploads empty files dropped alongside a folder', async () => {
+    const queued = new File(['first'], 'first.txt');
+    const empty = new File([], 'empty');
+    select(queued);
+    drop({ folder: 'Photos' }, empty);
+    await fixture.whenStable();
+
+    expect(uploader.files).toEqual([queued, empty]);
+    expect(displayedFileGroups()).toEqual([['empty', 'first.txt']]);
+    succeed(queued, empty);
+    await fixture.whenStable();
+    expect(uploader.uploadedFiles).toEqual([queued, empty]);
+    expectStatus('2 of 2 files uploaded · 0 failed');
+  });
+
   it('ignores an empty selection and uploads dropped files through onSelect', async () => {
     expect(element.querySelector('section')?.getAttribute('aria-label')).toBe('Uploads');
-    expect(messages.add).not.toHaveBeenCalled();
     select();
     await fixture.whenStable();
     http.expectNone(() => true);
-    expect(messages.add).not.toHaveBeenCalled();
+    expect(statusMessage()).toBeNull();
 
     const file = new File([], 'dropped.txt');
     const drop = new Event('drop', { bubbles: true, cancelable: true });
     Object.defineProperty(drop, 'dataTransfer', { value: { files: [file], types: ['Files'] } });
     element.querySelector('.p-fileupload-content')!.dispatchEvent(drop);
-    const request = http.expectOne(`/api/upload/${uuid}`);
+    const request = http.expectOne(`/api/v2/upload/${uuid}`);
     expect(uploadedName(request.request)).toBe('dropped.txt');
     succeedRequest(request);
     await fixture.whenStable();
 
     expect(uploader.uploadedFiles).toEqual([file]);
     expect(fileRow('dropped.txt').textContent).toContain('Completed');
-    expect(messages.add).toHaveBeenCalledExactlyOnceWith(successToast(1));
+    expectStatus('1 of 1 file uploaded · 0 failed');
 
     select();
     await fixture.whenStable();
-    expect(messages.add).toHaveBeenCalledOnce();
+    expectStatus('1 of 1 file uploaded · 0 failed');
     http.expectNone(() => true);
   });
 
   it.each(['pending', 'retrying', 'uploaded', 'failed'] as const)(
-    'cancels uploads on destruction without starting queued files or notifying (%s)',
+    'cancels uploads on destruction without starting queued files (%s)',
     async (outcome) => {
       select(...Array.from({ length: 5 }, (_, index) => new File([], `${index}.txt`)));
-      const active = http.match(`/api/upload/${uuid}`);
+      const active = http.match(`/api/v2/upload/${uuid}`);
       expect(active).toHaveLength(1);
       if (outcome !== 'pending') {
         const first = active.shift()!;
@@ -1527,15 +1736,13 @@ describe('Upload', () => {
             uploadRequest('0.txt').error(new ProgressEvent('error'));
           }
         }
-        active.push(http.expectOne(`/api/upload/${uuid}`));
+        active.push(http.expectOne(`/api/v2/upload/${uuid}`));
       }
       await fixture.whenStable();
-      expect(messages.add).not.toHaveBeenCalled();
 
       fixture.destroy();
 
       expect(active.every((request) => request.cancelled)).toBe(true);
-      expect(messages.add).not.toHaveBeenCalled();
       http.expectNone(() => true);
     },
   );

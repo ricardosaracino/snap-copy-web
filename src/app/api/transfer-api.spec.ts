@@ -2,9 +2,11 @@ import { HttpErrorResponse, HttpEvent, HttpEventType, provideHttpClient } from '
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { firstValueFrom, lastValueFrom } from 'rxjs';
-import { Api } from './api';
 import { API_BASE_URL } from './api-base-url';
-import { ListFilesResponse, SendSupportEmailRequest, UploadFileResponse } from './api.models';
+import { ListFilesResponse, UploadFileResponse } from './api.models';
+import { SecureApi } from './secure-api';
+import { StandardApi } from './standard-api';
+import { TransferApi } from './transfer-api';
 
 function readBytes(blob: Blob): Promise<Uint8Array> {
   return new Promise((resolve, reject) => {
@@ -15,14 +17,24 @@ function readBytes(blob: Blob): Promise<Uint8Array> {
   });
 }
 
-describe('Api', () => {
-  const uuid = 'team/北 100%?#';
-  const encodedUuid = 'team%2F%E5%8C%97%20100%25%3F%23';
+describe.each([
+  { client: StandardApi, prefix: '' },
+  { client: SecureApi, prefix: '/secure' },
+])('TransferApi /api/v2$prefix', ({ client, prefix }) => {
+  const base = '/api/v2' + prefix;
+  const uuid = '00000000-0000-4000-8000-000000000001';
+  const encodedUuid = uuid;
   const encFilename = 'cmVwb3J0LnBkZg';
+
+  const writeToken = 'a'.repeat(43);
 
   beforeEach(() => {
     TestBed.configureTestingModule({
-      providers: [provideHttpClient(), provideHttpClientTesting()],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: TransferApi, useClass: client },
+      ],
     });
   });
 
@@ -30,24 +42,70 @@ describe('Api', () => {
     TestBed.inject(HttpTestingController).verify();
   });
 
-  it('provides the build-time base URL and a singleton client', () => {
-    expect(TestBed.inject(API_BASE_URL)).toBe('/api');
-    expect(TestBed.inject(Api)).toBe(TestBed.inject(Api));
+  it('creates a transfer only on subscription and returns its grant', async () => {
+    const http = TestBed.inject(HttpTestingController);
+    const creation = TestBed.inject(TransferApi).createTransfer(uuid);
+    http.expectNone(() => true);
+    const result = firstValueFrom(creation);
+    const request = http.expectOne({ url: base + '/transfer/' + uuid, method: 'PUT' });
+    expect(request.request.body).toBeNull();
+    expect(request.request.headers.has('Authorization')).toBe(false);
+    const grant = { writeToken, expiresAt: new Date(Date.now() + 60_000).toISOString() };
+    request.flush(grant);
+    await expect(result).resolves.toEqual(grant);
+  });
+
+  it('keeps reads anonymous even after an authenticated write', async () => {
+    const http = TestBed.inject(HttpTestingController);
+    const api = TestBed.inject(TransferApi);
+    const url = base + '/transfer/' + uuid;
+    const deleted = firstValueFrom(api.deleteTransfer(uuid, writeToken));
+    const deletion = http.expectOne({ method: 'DELETE', url });
+    expect(deletion.request.headers.get('Authorization')).toBe('Bearer ' + writeToken);
+    deletion.flush(null, { status: 204, statusText: 'No Content' });
+    await expect(deleted).resolves.toBeUndefined();
+
+    const check = firstValueFrom(api.checkTransfer(uuid));
+    const head = http.expectOne({ method: 'HEAD', url });
+    expect(head.request.headers.has('Authorization')).toBe(false);
+    const deadline = Date.now() + 60_000;
+    head.flush(null, {
+      status: 204, statusText: 'No Content',
+      headers: { 'Transfer-Expires-At': new Date(deadline).toISOString() },
+    });
+    await expect(check).resolves.toMatchObject({ deadline });
+
+    const thumbnail = firstValueFrom(api.downloadThumbnail(uuid, encFilename));
+    const get = http.expectOne(base + '/thumbnail/' + uuid + '/' + encFilename);
+    expect(get.request.headers.has('Authorization')).toBe(false);
+    const blob = new Blob(['image']);
+    get.flush(blob);
+    await expect(thumbnail).resolves.toBe(blob);
+  });
+
+  it('cancels an upload when unsubscribed without issuing another request', () => {
+    const http = TestBed.inject(HttpTestingController);
+    const payload = { file: new Blob(), filename: encFilename };
+    const upload = TestBed.inject(TransferApi).uploadFileEvents(uuid, payload, writeToken).subscribe();
+    const pending = http.expectOne({ method: 'POST', url: base + '/upload/' + uuid });
+    upload.unsubscribe();
+    expect(pending.cancelled).toBe(true);
+    http.expectNone(() => true);
   });
 
   it.each([
     { name: 'résumé 北.pdf', token: 'csOpc3Vtw6kg5YyXLnBkZg', bytes: [0, 1, 128, 255] },
     { name: 'empty.txt', token: 'ZW1wdHkudHh0', bytes: [] },
   ])('uploads $name with its original name and bytes', async ({ name, token, bytes }) => {
-    const api = TestBed.inject(Api);
+    const api = TestBed.inject(TransferApi);
     const http = TestBed.inject(HttpTestingController);
     const file = new File([new Uint8Array(bytes)], name, { type: 'application/octet-stream' });
-    const result = lastValueFrom(api.uploadFileEvents(uuid, file));
+    const result = lastValueFrom(api.uploadFileEvents(uuid, { file, filename: file.name }, writeToken));
 
-    const request = http.expectOne(`/api/upload/${encodedUuid}`);
+    const request = http.expectOne(`${base}/upload/${encodedUuid}`);
     expect(request.request.method).toBe('POST');
     expect(request.request.headers.has('Content-Type')).toBe(false);
-    expect(request.request.headers.has('Authorization')).toBe(false);
+    expect(request.request.headers.get('Authorization')).toBe('Bearer ' + writeToken);
     expect(request.request.withCredentials).toBe(false);
 
     const body = request.request.body as FormData;
@@ -96,9 +154,9 @@ describe('Api', () => {
   ] satisfies ListFilesResponse[])(
     'returns the server file list unchanged: $files',
     async (response) => {
-      const result = firstValueFrom(TestBed.inject(Api).listFiles(uuid));
+      const result = firstValueFrom(TestBed.inject(TransferApi).listFiles(uuid));
       const request = TestBed.inject(HttpTestingController).expectOne(
-        `/api/download/${encodedUuid}`,
+        `${base}/download/${encodedUuid}`,
       );
 
       expect(request.request.method).toBe('GET');
@@ -109,17 +167,42 @@ describe('Api', () => {
     },
   );
 
+  it.each([
+    null,
+    {},
+    { files: 'invalid' },
+    { files: [null] },
+    { files: [{ filename: 'missing-token', size: 5 }] },
+    { files: [{ encFilename: '  ', filename: 'empty-token', size: 5 }] },
+    { files: [{ encFilename: '../other', filename: 'invalid-token', size: 5 }] },
+    { files: [{ encFilename, filename: 'invalid-size', size: -1 }] },
+    {
+      files: [{
+        encFilename,
+        filename: 'invalid-preview',
+        size: 5,
+        expiresAt: '2030-01-01T00:00:00Z',
+        thumbnailUrl: {},
+      }],
+    },
+  ])('rejects invalid listings before rendering them (%j)', async (response) => {
+    const result = firstValueFrom(TestBed.inject(TransferApi).listFiles(uuid));
+    const request = TestBed.inject(HttpTestingController).expectOne(`${base}/download/${encodedUuid}`);
+    request.flush(response);
+    await expect(result).rejects.toThrow(/file/i);
+  });
+
   it('reports upload events and the final response for the same multipart endpoint', async () => {
     const file = new File(['contents'], 'résumé 北.txt');
     const events: HttpEvent<UploadFileResponse>[] = [];
     const complete = vi.fn();
-    TestBed.inject(Api)
-      .uploadFileEvents(uuid, file)
+    TestBed.inject(TransferApi)
+      .uploadFileEvents(uuid, { file, filename: file.name }, writeToken)
       .subscribe({
         next: (event) => events.push(event),
         complete,
       });
-    const request = TestBed.inject(HttpTestingController).expectOne(`/api/upload/${encodedUuid}`);
+    const request = TestBed.inject(HttpTestingController).expectOne(`${base}/upload/${encodedUuid}`);
 
     expect(request.request.method).toBe('POST');
     expect(request.request.reportUploadProgress).toBe(true);
@@ -147,20 +230,20 @@ describe('Api', () => {
   });
 
   it('encodes a literal percent sequence in the original identifier exactly once', async () => {
-    const api = TestBed.inject(Api);
+    const api = TestBed.inject(TransferApi);
     const http = TestBed.inject(HttpTestingController);
     const result = firstValueFrom(api.listFiles('group%2Fname'));
-    http.expectOne('/api/download/group%252Fname').flush({ files: [] });
+    http.expectOne(base + '/download/group%252Fname').flush({ files: [] });
 
     await expect(result).resolves.toEqual({ files: [] });
 
     const download = lastValueFrom(api.downloadFileEvents('group%2Fname', encFilename));
-    http.expectOne(`/api/download/group%252Fname/${encFilename}`).flush(new Blob([]));
+    http.expectOne(`${base}/download/group%252Fname/${encFilename}`).flush(new Blob([]));
     await expect(download).resolves.toMatchObject({ type: HttpEventType.Response, status: 200 });
 
-    const deleted = firstValueFrom(api.deleteFile('group%2Fname', encFilename));
+    const deleted = firstValueFrom(api.deleteFile('group%2Fname', encFilename, writeToken));
     http
-      .expectOne(`/api/upload/group%252Fname/${encFilename}`)
+      .expectOne(`${base}/upload/group%252Fname/${encFilename}`)
       .flush(null, { status: 204, statusText: 'No Content' });
     await expect(deleted).resolves.toBeUndefined();
   });
@@ -171,11 +254,11 @@ describe('Api', () => {
   ])('reports progress and the final $label download with headers', async ({ bytes }) => {
     const events: HttpEvent<Blob>[] = [];
     const complete = vi.fn();
-    TestBed.inject(Api)
+    TestBed.inject(TransferApi)
       .downloadFileEvents(uuid, encFilename)
       .subscribe({ next: (event) => events.push(event), complete });
     const request = TestBed.inject(HttpTestingController).expectOne(
-      `/api/download/${encodedUuid}/${encFilename}`,
+      `${base}/download/${encodedUuid}/${encFilename}`,
     );
 
     expect(request.request.method).toBe('GET');
@@ -213,14 +296,14 @@ describe('Api', () => {
     { statusCode: 404, message: 'File not found', error: 'Not Found' },
     { statusCode: 500, message: 'Internal server error' },
   ])('preserves download event error Blobs with status $statusCode', async (error) => {
-    const result = lastValueFrom(TestBed.inject(Api).downloadFileEvents(uuid, encFilename));
+    const result = lastValueFrom(TestBed.inject(TransferApi).downloadFileEvents(uuid, encFilename));
     const blob = new Blob([JSON.stringify(error)], { type: 'application/json' });
     const rejected = expect(result).rejects.toMatchObject({
       status: error.statusCode,
       error: blob,
     });
     TestBed.inject(HttpTestingController)
-      .expectOne(`/api/download/${encodedUuid}/${encFilename}`)
+      .expectOne(`${base}/download/${encodedUuid}/${encFilename}`)
       .flush(blob, {
         status: error.statusCode,
         statusText: error.error ?? 'Internal Server Error',
@@ -230,11 +313,11 @@ describe('Api', () => {
   });
 
   it('propagates download event network failures', async () => {
-    const result = lastValueFrom(TestBed.inject(Api).downloadFileEvents(uuid, encFilename));
+    const result = lastValueFrom(TestBed.inject(TransferApi).downloadFileEvents(uuid, encFilename));
     const error = new ProgressEvent('error');
     const rejected = expect(result).rejects.toMatchObject({ status: 0, error });
     TestBed.inject(HttpTestingController)
-      .expectOne(`/api/download/${encodedUuid}/${encFilename}`)
+      .expectOne(`${base}/download/${encodedUuid}/${encFilename}`)
       .error(error);
 
     await rejected;
@@ -243,15 +326,15 @@ describe('Api', () => {
   it('deletes a file with no request body and emits undefined after HTTP 204', () => {
     const next = vi.fn();
     const complete = vi.fn();
-    TestBed.inject(Api).deleteFile(uuid, encFilename).subscribe({ next, complete });
+    TestBed.inject(TransferApi).deleteFile(uuid, encFilename, writeToken).subscribe({ next, complete });
     const request = TestBed.inject(HttpTestingController).expectOne(
-      `/api/upload/${encodedUuid}/${encFilename}`,
+      `${base}/upload/${encodedUuid}/${encFilename}`,
     );
 
     expect(request.request.method).toBe('DELETE');
     expect(request.request.body).toBeNull();
     expect(request.request.headers.has('Content-Type')).toBe(false);
-    expect(request.request.headers.has('Authorization')).toBe(false);
+    expect(request.request.headers.get('Authorization')).toBe('Bearer ' + writeToken);
     expect(request.request.withCredentials).toBe(false);
     expect(next).not.toHaveBeenCalled();
     expect(complete).not.toHaveBeenCalled();
@@ -266,8 +349,8 @@ describe('Api', () => {
     { statusCode: 404, message: 'File not found', error: 'Not Found' },
     { statusCode: 500, message: 'Internal server error' },
   ])('propagates delete errors with status $statusCode', async (error) => {
-    const result = firstValueFrom(TestBed.inject(Api).deleteFile(uuid, encFilename));
-    const url = `/api/upload/${encodedUuid}/${encFilename}`;
+    const result = firstValueFrom(TestBed.inject(TransferApi).deleteFile(uuid, encFilename, writeToken));
+    const url = `${base}/upload/${encodedUuid}/${encFilename}`;
     const rejected = expect(result).rejects.toMatchObject({ status: error.statusCode, error, url });
     TestBed.inject(HttpTestingController)
       .expectOne(url)
@@ -280,14 +363,14 @@ describe('Api', () => {
   });
 
   it('preserves HTTP 404 when the same file is deleted again', async () => {
-    const api = TestBed.inject(Api);
+    const api = TestBed.inject(TransferApi);
     const http = TestBed.inject(HttpTestingController);
-    const url = `/api/upload/${encodedUuid}/${encFilename}`;
-    const first = firstValueFrom(api.deleteFile(uuid, encFilename));
+    const url = `${base}/upload/${encodedUuid}/${encFilename}`;
+    const first = firstValueFrom(api.deleteFile(uuid, encFilename, writeToken));
     http.expectOne(url).flush(null, { status: 204, statusText: 'No Content' });
     await expect(first).resolves.toBeUndefined();
 
-    const repeated = firstValueFrom(api.deleteFile(uuid, encFilename));
+    const repeated = firstValueFrom(api.deleteFile(uuid, encFilename, writeToken));
     const error = { statusCode: 404, message: 'File not found', error: 'Not Found' };
     const rejected = expect(repeated).rejects.toMatchObject({ status: 404, error });
     http.expectOne(url).flush(error, { status: 404, statusText: 'Not Found' });
@@ -297,18 +380,19 @@ describe('Api', () => {
 
   it.each([
     { statusCode: 400, message: 'File is required', error: 'Bad Request' },
+    { statusCode: 413, message: 'Upload rejected', error: 'Payload Too Large' },
     { statusCode: 500, message: 'Internal server error' },
   ])('propagates upload errors with status $statusCode', async (error) => {
     const result = lastValueFrom(
-      TestBed.inject(Api).uploadFileEvents(uuid, new File([], 'file.txt')),
+      TestBed.inject(TransferApi).uploadFileEvents(uuid, { file: new Blob(), filename: 'file.txt' }, writeToken),
     );
     const rejected = expect(result).rejects.toMatchObject({
       status: error.statusCode,
       error,
-      url: `/api/upload/${encodedUuid}`,
+      url: `${base}/upload/${encodedUuid}`,
     });
     TestBed.inject(HttpTestingController)
-      .expectOne(`/api/upload/${encodedUuid}`)
+      .expectOne(`${base}/upload/${encodedUuid}`)
       .flush(error, {
         status: error.statusCode,
         statusText: error.error ?? 'Internal Server Error',
@@ -318,22 +402,22 @@ describe('Api', () => {
   });
 
   it('propagates list errors instead of returning an empty list', async () => {
-    const result = firstValueFrom(TestBed.inject(Api).listFiles(uuid));
+    const result = firstValueFrom(TestBed.inject(TransferApi).listFiles(uuid));
     const error = { statusCode: 500, message: 'Internal server error' };
     const rejected = expect(result).rejects.toMatchObject({ status: 500, error });
     TestBed.inject(HttpTestingController)
-      .expectOne(`/api/download/${encodedUuid}`)
+      .expectOne(`${base}/download/${encodedUuid}`)
       .flush(error, { status: 500, statusText: 'Internal Server Error' });
 
     await rejected;
   });
 
   it('propagates a network failure as an HttpErrorResponse', async () => {
-    const result = firstValueFrom(TestBed.inject(Api).listFiles(uuid));
+    const result = firstValueFrom(TestBed.inject(TransferApi).listFiles(uuid));
     const error = new ProgressEvent('error');
     const rejected = expect(result).rejects.toBeInstanceOf(HttpErrorResponse);
     const networkFailure = expect(result).rejects.toMatchObject({ status: 0, error });
-    TestBed.inject(HttpTestingController).expectOne(`/api/download/${encodedUuid}`).error(error);
+    TestBed.inject(HttpTestingController).expectOne(`${base}/download/${encodedUuid}`).error(error);
 
     await rejected;
     await networkFailure;
@@ -342,7 +426,7 @@ describe('Api', () => {
   it.each([
     { baseUrl: '', expected: '' },
     { baseUrl: '/', expected: '' },
-    { baseUrl: '/api/', expected: '/api' },
+    { baseUrl: '/api/v2/', expected: '/api/v2' },
     { baseUrl: '/gateway///', expected: '/gateway' },
     {
       baseUrl: 'https://files.example.test/',
@@ -354,83 +438,22 @@ describe('Api', () => {
     },
   ])('supports the configured base URL "$baseUrl"', async ({ baseUrl, expected }) => {
     TestBed.overrideProvider(API_BASE_URL, { useValue: baseUrl });
-    const api = TestBed.inject(Api);
+    expected += prefix;
+    const api = TestBed.inject(TransferApi);
     const http = TestBed.inject(HttpTestingController);
     const result = firstValueFrom(api.listFiles('group'));
     http.expectOne(`${expected}/download/group`).flush({ files: [] });
 
     await expect(result).resolves.toEqual({ files: [] });
 
-    expect(api.thumbnailUrl(`//thumbnail/${encodedUuid}/${encFilename}`)).toBe(
-      `${expected}/thumbnail/${encodedUuid}/${encFilename}`,
-    );
-
     const download = lastValueFrom(api.downloadFileEvents('group', encFilename));
     http.expectOne(`${expected}/download/group/${encFilename}`).flush(new Blob([]));
     await expect(download).resolves.toMatchObject({ type: HttpEventType.Response, status: 200 });
 
-    const deleted = firstValueFrom(api.deleteFile('group', encFilename));
+    const deleted = firstValueFrom(api.deleteFile('group', encFilename, writeToken));
     http
       .expectOne(`${expected}/upload/group/${encFilename}`)
       .flush(null, { status: 204, statusText: 'No Content' });
     await expect(deleted).resolves.toBeUndefined();
-  });
-
-  describe('support email', () => {
-    const message: SendSupportEmailRequest = {
-      from: 'user+support@example.com',
-      subject: 'Upload & download + café? #1',
-      body: '  Hello <support> & thanks.\r\nSecond line: café ☕\n\tLast line.  ',
-    };
-
-    it('sends raw JSON only after subscription', async () => {
-      const api = TestBed.inject(Api);
-      const http = TestBed.inject(HttpTestingController);
-      const send = api.sendSupportEmail(message);
-      http.expectNone(() => true);
-      const result = firstValueFrom(send);
-      const request = http.expectOne('/api/mail');
-
-      expect(request.request.method).toBe('POST');
-      expect(request.request.body).toEqual(message);
-      expect(request.request.serializeBody()).toBe(JSON.stringify(message));
-      expect(request.request.detectContentTypeHeader()).toBe('application/json');
-      expect(request.request.headers.has('Authorization')).toBe(false);
-      expect(request.request.withCredentials).toBe(false);
-      request.flush({ sent: true });
-      await expect(result).resolves.toEqual({ sent: true });
-    });
-
-    it.each([
-      ['/support-api/', '/support-api/mail'],
-      ['https://example.com/api///', 'https://example.com/api/mail'],
-      ['', '/mail'],
-      ['/', '/mail'],
-    ])('uses the configured base URL %j', async (baseUrl, url) => {
-      TestBed.overrideProvider(API_BASE_URL, { useValue: baseUrl });
-      const result = firstValueFrom(TestBed.inject(Api).sendSupportEmail(message));
-      TestBed.inject(HttpTestingController).expectOne(url).flush({ sent: true });
-      await expect(result).resolves.toEqual({ sent: true });
-    });
-
-    it.each([400, 500, 502])('propagates HTTP %i without retrying', async (status) => {
-      const http = TestBed.inject(HttpTestingController);
-      const result = firstValueFrom(TestBed.inject(Api).sendSupportEmail(message));
-      const error = { statusCode: status, message: 'Unable to send support email' };
-      const rejected = expect(result).rejects.toMatchObject({ status, error });
-
-      http.expectOne('/api/mail').flush(error, { status, statusText: 'Failure' });
-      await rejected;
-      http.expectNone('/api/mail');
-    });
-
-    it('propagates a network failure', async () => {
-      const result = firstValueFrom(TestBed.inject(Api).sendSupportEmail(message));
-      const rejected = expect(result).rejects.toBeInstanceOf(HttpErrorResponse);
-      TestBed.inject(HttpTestingController)
-        .expectOne('/api/mail')
-        .error(new ProgressEvent('error'));
-      await rejected;
-    });
   });
 });

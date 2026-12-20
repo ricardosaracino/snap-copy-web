@@ -1,0 +1,10 @@
+<app-transfer-message [counts]="{ completed: completed(), total: total(), failed: failed() }">
+  {{ completed() }} of {{ total() }} {{ total() === 1 ? 'file' : 'files' }} {{ action() }} ·
+  {{ failed() }} failed
+  @if (expired() > 0) {
+    · {{ expired() }} expired
+  }
+  @if (ignored() > 0) {
+    · {{ ignored() }} ignored
+  }
+</app-transfer-message>

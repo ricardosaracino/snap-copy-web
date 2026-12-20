@@ -1,17 +1,17 @@
 @layer theme, base, optimus, components, utilities;
 
-@import 'tailwindcss';
-
+@import 'tailwindcss' source('./app');
 @import '@fontsource/open-sans/400.css';
 @import '@fontsource/open-sans/500.css';
 @import '@fontsource/open-sans/600.css';
-@import '@fontsource/open-sans/700.css';
-
 @import '@openng/optimus-ui-tailwindcss';
 @import '@openng/icons/openng-icons.css' layer(components);
 
+@source not './app/**/*.spec.ts';
+
 @theme {
-  --font-sans: 'Open Sans', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-sans:
+    'Open Sans', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
 }
 
 @custom-variant dark (&:where(.app-dark, .app-dark *));

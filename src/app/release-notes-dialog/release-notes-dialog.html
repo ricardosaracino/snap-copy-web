@@ -1,0 +1,46 @@
+<p-dialog
+  (onHide)="hidden.emit()"
+  [(visible)]="visible"
+  [blockScroll]="true"
+  [dismissableMask]="true"
+  [draggable]="false"
+  [modal]="true"
+  [pt]="{
+    content: {
+      tabindex: '0',
+      class:
+        'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary',
+    },
+    footer: { class: 'flex-wrap items-center justify-between gap-3 pt-4' },
+  }"
+  [resizable]="false"
+  appendTo="body"
+  closeAriaLabel="Close Release Notes"
+  header="Release Notes"
+  styleClass="max-h-[calc(100dvh-2rem)] w-144 max-w-[calc(100vw-2rem)]"
+>
+  <ng-template #content>
+    @for (release of releases; track release.version) {
+      @let headingId = 'release-' + $index;
+      <section
+        [attr.aria-labelledby]="headingId"
+        class="not-first:mt-6 not-first:border-t not-first:border-surface-700 not-first:pt-6"
+      >
+        <h2 [id]="headingId" class="m-0 mb-3 text-base font-semibold">
+          Release {{ release.version }}
+        </h2>
+        <ul
+          class="m-0 list-disc space-y-2 pl-5 text-sm leading-relaxed text-muted-color marker:text-primary"
+        >
+          @for (note of release.notes; track $index) {
+            <li>{{ note }}</li>
+          }
+        </ul>
+      </section>
+    }
+  </ng-template>
+
+  <ng-template #footer>
+    <p-button (onClick)="visible.set(false)" [autofocus]="true" class="ms-auto" label="Close"/>
+  </ng-template>
+</p-dialog>

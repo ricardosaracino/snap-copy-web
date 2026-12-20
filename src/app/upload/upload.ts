@@ -2,130 +2,172 @@ import {
   Component,
   computed,
   DestroyRef,
+  effect,
   inject,
   SecurityContext,
   signal,
   viewChild,
 } from '@angular/core';
-import { toSignal } from '@angular/core/rxjs-interop';
 import { DomSanitizer, SafeUrl } from '@angular/platform-browser';
-import { MessageService } from '@openng/optimus-ui/api';
-import { Badge } from '@openng/optimus-ui/badge';
 import { Button } from '@openng/optimus-ui/button';
-import {
-  FileSelectEvent,
-  FileUpload,
-  FileUploadHandlerEvent,
-  RemoveUploadedFileEvent,
-} from '@openng/optimus-ui/fileupload';
-import { Message } from '@openng/optimus-ui/message';
-import { ProgressBar } from '@openng/optimus-ui/progressbar';
-import { Toast } from '@openng/optimus-ui/toast';
-import { catchError, EMPTY, map, Subject, switchMap } from 'rxjs';
+import { FileSelectEvent, FileUpload, FileUploadHandlerEvent } from '@openng/optimus-ui/fileupload';
+import { Observable } from 'rxjs';
 import { v4 as uuidv4 } from 'uuid';
-import { Api } from '../api/api';
-import { FileMetadata } from '../file-metadata/file-metadata';
-import { FilePreview } from '../file-preview/file-preview';
+import { FileDetails } from '../file-details/file-details';
+import { syncSecureTransferTitle } from '../page-seo';
+import { TransferKeyPrompt } from '../transfer-key-prompt/transfer-key-prompt';
+import { TransferMessage } from '../transfer-message/transfer-message';
+import { TransferProgressBar } from '../transfer-progress-bar/transfer-progress-bar';
+import { resetTransferScroll } from '../transfer-scroll';
+import { TransferStatus } from '../transfer-status/transfer-status';
+import { TransferSummary } from '../transfer-summary/transfer-summary';
 import { ShareDialog } from './share-dialog/share-dialog';
-import { uploadSignal } from './upload-signal';
+import { UploadOutcome, uploadSignal } from './upload-signal';
 
 interface PreviewFile extends File {
   readonly objectURL?: SafeUrl;
 }
 
+function droppedFolders({ originalEvent, files }: FileSelectEvent): Set<File> {
+
+  const folders = new Set<File>();
+
+  if (originalEvent.type !== 'drop') {
+    return folders;
+  }
+
+  const { dataTransfer } = originalEvent as DragEvent;
+
+  // Only file items have a corresponding entry in the drop's FileList.
+  let fileIndex = 0;
+
+  for (const item of dataTransfer?.items ?? []) {
+    if (item.kind !== 'file') {
+      continue;
+    }
+
+    const file = files[fileIndex++];
+
+    if (item.webkitGetAsEntry?.()?.isDirectory) {
+      folders.add(file);
+    }
+  }
+
+  return folders;
+}
+
 @Component({
   host: {
-    class: 'block',
+    class: 'flex min-h-full flex-col',
+    '(window:pagehide)': 'upload.lock()',
   },
   selector: 'app-upload',
   styleUrl: './upload.scss',
   templateUrl: './upload.html',
   imports: [
-    Badge,
     Button,
-    FileMetadata,
-    FilePreview,
+    FileDetails,
     FileUpload,
-    Message,
-    ProgressBar,
     ShareDialog,
-    Toast,
+    TransferKeyPrompt,
+    TransferMessage,
+    TransferProgressBar,
+    TransferStatus,
+    TransferSummary,
   ],
-  providers: [MessageService],
 })
 export class Upload {
 
-  protected readonly uuid = uuidv4();
+  protected readonly upload = uploadSignal(uuidv4());
 
-  protected readonly upload = uploadSignal(this.uuid);
+  protected readonly completedFiles = this.upload.completedFiles;
 
-  private readonly api = inject(Api);
+  protected readonly canShare = this.upload.canShare;
 
-  private readonly refreshExpiries = new Subject<void>();
-
-  // Only the listing includes expiry times. Match each one to the upload that requested it.
-  private readonly expiries = toSignal(
-    this.refreshExpiries.pipe(
-      switchMap(() => {
-
-        const results = this.upload.results();
-
-        return this.api.listFiles(this.uuid).pipe(
-          map(({ files }) => {
-
-            const byToken = new Map(files.map((file) => [file.encFilename, file.expiresAt]));
-
-            return new WeakMap(results.map((result) => [result, byToken.get(result.encFilename)]));
-          }),
-          catchError(() => EMPTY),
-        );
-      }),
-    ),
-  );
-
-  protected readonly completedFiles = computed(
-    () =>
-      new Map(this.upload.results().map((result) => [result.file, this.expiries()?.get(result)])),
-  );
-
-  protected readonly failedFiles = computed(
-    () => new Set(this.upload.failures().map((failure) => failure.file)),
-  );
+  protected readonly failedFiles = this.upload.failedFiles;
 
   // The widget keeps pending files in arrival order. Display newer selections first.
   protected readonly displayFiles = signal<readonly PreviewFile[]>([]);
 
   protected readonly shareDialogVisible = signal(false);
 
-  protected readonly retryButtonOptions = computed(() => ({
-    disabled: this.upload.deleting() || this.upload.failures().length === 0,
-  }));
+  protected readonly foldersSkipped = signal(false);
 
-  private readonly messages = inject(MessageService);
+  protected readonly rejections = signal<readonly { filename: string; message: string }[]>([]);
+
+  protected readonly deleteFailed = signal(false);
+
+  protected readonly retryButtonOptions = computed(() => ({
+    disabled: !this.upload.canRetry(),
+  }));
 
   private readonly sanitizer = inject(DomSanitizer);
 
   private readonly previews = new Map<File, string>();
 
-  private uploadedCount = 0;
-
   private readonly fileUpload = viewChild.required(FileUpload);
 
   constructor() {
 
-    inject(DestroyRef).onDestroy(() => {
+    resetTransferScroll(this.upload.uuid, this.upload.locked);
 
-      for (const url of this.previews.values()) {
-        URL.revokeObjectURL(url);
+    inject(DestroyRef).onDestroy(() => this.clearPreviews());
+
+    if (this.upload.secure) {
+      syncSecureTransferTitle(this.upload.locked);
+    }
+
+    effect(() => {
+
+      if (!this.canShare()) {
+        this.shareDialogVisible.set(false);
+      }
+    });
+
+    let uuid = this.upload.uuid();
+
+    effect(() => {
+
+      if (uuid === this.upload.uuid()) {
+        return;
       }
 
-      this.previews.clear();
+      uuid = this.upload.uuid();
+
+      this.foldersSkipped.set(false);
+
+      this.rejections.set([]);
+
+      this.deleteFailed.set(false);
+
+      this.displayFiles.set([]);
+
+      this.clearPreviews();
+
+      // Secure Share removes the widget when it returns to the key prompt.
+      if (!this.upload.secure) {
+        const uploader = this.fileUpload();
+
+        uploader.uploadedFiles = [];
+        uploader.clear();
+        uploader.cd.markForCheck();
+      }
     });
   }
 
-  protected onSelect({ currentFiles }: FileSelectEvent): void {
+  protected onSelect(event: FileSelectEvent): void {
 
-    const names = new Set(this.upload.results().map((result) => result.file.name));
+    const { currentFiles } = event;
+
+    const folders = droppedFolders(event);
+
+    this.foldersSkipped.set(folders.size > 0);
+
+    this.rejections.set([]);
+
+    this.deleteFailed.set(false);
+
+    const accepted = this.upload.filterSelection(currentFiles.filter((file) => !folders.has(file)));
 
     const known = new Set(this.displayFiles());
 
@@ -137,7 +179,7 @@ export class Upload {
     for (const file of currentFiles) {
       this.trackPreview(file);
 
-      if (names.has(file.name)) {
+      if (!accepted.delete(file)) {
         if (!known.has(file)) {
           this.releasePreview(file);
         }
@@ -145,7 +187,6 @@ export class Upload {
         continue;
       }
 
-      names.add(file.name);
       currentFiles[count++] = file;
 
       if (!known.has(file)) {
@@ -159,15 +200,13 @@ export class Upload {
 
     if (added.length > 0) {
       this.displayFiles.update((files) => [...added, ...files]);
-      this.uploadFiles(added);
+      this.trackUploads(this.upload.upload(added));
     }
   }
 
   protected onRetry(event: FileUploadHandlerEvent): void {
 
-    const failed = this.failedFiles();
-
-    this.uploadFiles(event.files.filter((file) => failed.has(file)));
+    this.trackUploads(this.upload.retryFailed(event.files));
   }
 
   protected remove(event: Event, file: File): void {
@@ -178,17 +217,15 @@ export class Upload {
 
     const uploader = this.fileUpload();
 
-    const completed = this.completedFiles().has(file);
+    if (this.completedFiles().has(file)) {
+      this.removeUploadedFile(file);
 
-    const index = (completed ? uploader.uploadedFiles : uploader.files).indexOf(file);
-
-    if (index < 0) {
       return;
     }
 
-    if (completed) {
-      uploader.removeUploadedFile(index);
-    } else {
+    const index = uploader.files.indexOf(file);
+
+    if (index >= 0) {
       uploader.remove(event, index);
     }
   }
@@ -202,13 +239,11 @@ export class Upload {
     this.releasePreview(file);
   }
 
-  protected onRemoveUploadedFile(event: RemoveUploadedFileEvent): void {
+  private removeUploadedFile(file: File): void {
 
-    const previous = this.displayFiles();
+    this.deleteFailed.set(false);
 
-    this.displayFiles.set(previous.filter((file) => file !== event.file));
-
-    this.upload.deleteUploadedFile(event.file).subscribe({
+    this.upload.deleteUploadedFile(file).subscribe({
       next: () => {
 
         this.syncUploadedFiles();
@@ -217,27 +252,15 @@ export class Upload {
 
         const remaining = new Set([...uploader.files, ...uploader.uploadedFiles]);
 
-        this.displayFiles.set(previous.filter((file) => remaining.has(file)));
+        this.displayFiles.update((files) => files.filter((item) => remaining.has(item)));
 
-        for (const file of this.previews.keys()) {
-          if (!remaining.has(file)) {
-            this.releasePreview(file);
+        for (const preview of this.previews.keys()) {
+          if (!remaining.has(preview)) {
+            this.releasePreview(preview);
           }
         }
       },
-
-      error: () => {
-
-        this.displayFiles.set(previous);
-
-        this.syncUploadedFiles();
-
-        this.messages.add({
-          severity: 'error',
-          summary: 'Delete failed',
-          detail: 'The file could not be deleted. Try removing it again.',
-        });
-      },
+      error: () => this.deleteFailed.set(true),
     });
   }
 
@@ -266,6 +289,15 @@ export class Upload {
     }
   }
 
+  private clearPreviews(): void {
+
+    for (const url of this.previews.values()) {
+      URL.revokeObjectURL(url);
+    }
+
+    this.previews.clear();
+  }
+
   private syncUploadedFiles(): void {
 
     const uploader = this.fileUpload();
@@ -275,51 +307,36 @@ export class Upload {
     uploader.cd.markForCheck();
   }
 
-  private uploadFiles(files: readonly File[]): void {
+  private trackUploads(outcomes: Observable<UploadOutcome>): void {
 
-    if (!this.upload.uploading()) {
-      this.uploadedCount = 0;
-    }
+    outcomes.subscribe((outcome) => {
 
-    this.upload.upload(files).subscribe((outcome) => {
-
-      if (outcome.status === 'uploaded') {
-        this.uploadedCount++;
-
-        const uploader = this.fileUpload();
-
-        uploader.uploadedFiles.push(outcome.file);
-
-        const index = uploader.files.indexOf(outcome.file);
-
-        if (index !== -1) {
-          uploader.files.splice(index, 1);
-        }
-
-        uploader.cd.markForCheck();
-      }
-
-      if (this.upload.uploading()) {
+      if (outcome.status === 'failed') {
         return;
       }
 
-      if (this.uploadedCount > 0) {
-        this.refreshExpiries.next();
+      const uploader = this.fileUpload();
+
+      const { file } = outcome;
+
+      const index = uploader.files.indexOf(file);
+
+      if (index !== -1) {
+        uploader.files.splice(index, 1);
       }
 
-      if (this.upload.uploaded()) {
-        this.messages.add({
-          severity: 'success',
-          summary: 'Upload complete',
-          detail: `${this.uploadedCount} ${this.uploadedCount === 1 ? 'file' : 'files'} uploaded.`,
-        });
-      } else if (this.upload.failures().length > 0) {
-        this.messages.add({
-          severity: 'error',
-          summary: 'Upload failed',
-          detail: 'Some files could not be uploaded. Select Retry to try again.',
-        });
+      if (outcome.status === 'rejected') {
+        this.displayFiles.update((items) => items.filter((item) => item !== file));
+        this.releasePreview(file);
+        this.rejections.update((items) => [
+          ...items,
+          { filename: file.name, message: outcome.message },
+        ]);
+      } else {
+        uploader.uploadedFiles.push(file);
       }
+
+      uploader.cd.markForCheck();
     });
   }
 }

@@ -1,0 +1,29 @@
+<input
+  #control
+  [id]="fieldId()"
+  (blur)="blurred.emit()"
+  [attr.aria-describedby]="description()"
+  [attr.aria-invalid]="invalid() || null"
+  [type]="visible() ? 'text' : 'password'"
+  [disabled]="disabled()"
+  autocomplete="off"
+  data-protonpass-ignore="true"
+  data-1p-ignore="true"
+  data-bwignore="true"
+  data-lpignore="true"
+  data-form-type="other"
+  autocapitalize="none"
+  spellcheck="false"
+  required
+  class="w-full rounded-lg border border-surface-600 bg-surface-950 p-3 pe-12 focus-visible:outline-2 focus-visible:outline-fuchsia-400"
+/>
+<button
+  type="button"
+  [attr.aria-controls]="fieldId()"
+  [attr.aria-label]="(visible() ? 'Hide ' : 'Show ') + (confirmation() ? 'confirmation' : 'key')"
+  class="absolute inset-y-0 end-0 grid w-12 place-items-center rounded-lg text-surface-400 hover:text-fuchsia-300 focus-visible:outline-2 focus-visible:outline-fuchsia-400"
+  [disabled]="disabled()"
+  (click)="visible.set(!visible())"
+>
+  <i aria-hidden="true" [class]="visible() ? 'pi pi-eye-slash' : 'pi pi-eye'"></i>
+</button>

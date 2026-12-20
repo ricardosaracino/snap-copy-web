@@ -29,11 +29,15 @@ const javascriptTypes = new Set([
   'text/x-javascript',
 ]);
 
-function elementsIn(root) {
+function* elementsIn(root) {
 
-  return [...root.querySelectorAll('*')].flatMap((element) =>
-    element.localName === 'template' ? [element, ...elementsIn(element.content)] : [element],
-  );
+  for (const element of root.querySelectorAll('*')) {
+    yield element;
+
+    if (element.localName === 'template' && element.content) {
+      yield* elementsIn(element.content);
+    }
+  }
 }
 
 function validateHtml(html, filename) {

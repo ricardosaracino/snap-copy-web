@@ -2,29 +2,30 @@
 
 > Snap Copy shares files between devices using a download link or QR code. No account is required.
 
-Choose or drop files on the homepage to start uploading. Each file can be up to 100 MB
-(100,000,000 bytes). After at least one file uploads successfully, open Share to get the group's
-download link and QR code. Open the link or scan the code on another device to access the files.
+For Standard Share, choose or drop files on the homepage. Once a file is available, select
+Standard Share to get a link and QR code. Anyone with either can view and download the available
+files. The server processes these files without end-to-end encryption.
 
-Recipients can preview supported images and download files individually or in a batch, with retry
-controls for failed transfers.
+For Secure Share, choose Secure Copy (closed lock) before adding files. Generate a six-word
+passphrase or enter and confirm your own key. The browser encrypts files, names and previews
+before upload. Select Secure Share and send the key separately from the link or QR code.
+Recipients need both to open files. Snap Copy can’t recover the key.
 
-Files and previews are stored temporarily and scheduled for cleanup after approximately one hour.
-Cleanup timing can vary, and files may disappear earlier. Keep your own copy of anything you need.
-You can remove uploaded files from your current upload session. Closing the page or browser does
-not delete files from the server.
+The server checks upload limits in both modes. Rejected files leave the queue. Failed uploads
+can be retried. Recipients can preview supported images and download checked files individually
+or in a batch.
 
-Anyone with the sharing link or QR code can view the file listing and previews and download the
-files while they are available. Files are processed on the server and are not end-to-end encrypted.
-Share links and QR codes only with intended recipients.
+Only the sender can add or remove files. Leaving or refreshing the upload page ends that access.
+Each file is available for up to one hour after its upload finishes unless removed earlier.
+Adding files does not extend earlier deadlines. Expired files are skipped during downloads.
 
-The homepage header opens the About, Privacy Policy, and Support dialogs. Use Support to send
-a message, or email support@snapcopy.cc for privacy questions or security reports.
+The header menu opens About, Release Notes, Privacy Policy, and Support. Use Support to send a
+message, or email support@snapcopy.cc for privacy questions or security reports.
 
 ## Website
 
-- [Snap Copy](https://snapcopy.cc/): Upload and share files, and open the About, Privacy Policy,
-  and Support dialogs.
+- [Snap Copy](https://snapcopy.cc/): Upload files and share a link or QR code.
+- [Secure Copy](https://snapcopy.cc/secure): Set a key before adding files.
 - [Privacy Policy](https://snapcopy.cc/privacy-policy): How Snap Copy handles shared files,
   temporary storage, support messages, and your information.
 

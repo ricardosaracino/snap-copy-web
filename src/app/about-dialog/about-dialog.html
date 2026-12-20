@@ -21,8 +21,8 @@
     @if (buildTimestamp) {
       <p class="m-0 mt-1 text-sm text-muted-color">
         Built
-        <time [attr.datetime]="buildTimestamp"
-        >{{ buildTimestamp | date: 'yyyyMMddHHmm' : 'UTC' }}
+        <time [attr.datetime]="buildTimestamp">
+          {{ buildTimestamp | date: 'yyyyMMddHHmm' : 'UTC' }}
         </time>
       </p>
     }
@@ -32,15 +32,20 @@
   <section aria-labelledby="about-sharing" class="mt-6">
     <h2 class="m-0 mb-2 text-base font-semibold" id="about-sharing">File sharing</h2>
     <ul class="m-0 list-disc space-y-2 pl-5 text-sm leading-relaxed text-muted-color">
-      <li>Choose or drop files up to 100 MB each.</li>
+      <li>Choose or drop files to start uploading. The server checks upload limits.</li>
       <li>
         Preview images and download files individually or in a batch, with retry controls for failed
         transfers.
       </li>
-      <li>Files are stored temporarily and scheduled for cleanup after approximately one hour.</li>
+      <li>Each file is available for up to one hour after its upload finishes.</li>
+      <li>Keep the upload page open to add or remove files. Refreshing it starts a new transfer.</li>
     </ul>
     <p class="m-0 mt-2 text-sm leading-relaxed text-muted-color">
-      Anyone with the sharing link can access the files while they're available.
+      With Standard Share, anyone with the link can access the files while they’re available.
+    </p>
+    <p class="m-0 mt-2 text-sm leading-relaxed text-muted-color">
+      With Secure Share, send the transfer key separately from the link. Your browser encrypts
+      files, filenames, and previews before upload. Snap Copy can’t recover your transfer key.
     </p>
   </section>
 
@@ -51,8 +56,7 @@
       <a
         class="rounded-sm text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary"
         href="mailto:support@snapcopy.cc"
-      >support&#64;snapcopy.cc</a
-      >.
+      >support&#64;snapcopy.cc</a>.
     </p>
     <p class="m-0 mt-2 text-sm leading-relaxed">
       <a
@@ -61,8 +65,9 @@
         href="/.well-known/security.txt"
         rel="noopener noreferrer"
         target="_blank"
-      >Security reporting details</a
       >
+        Security reporting details
+      </a>
     </p>
   </section>
 

@@ -8,3 +8,9 @@ declare module '*.md' {
   const markdown: string;
   export default markdown;
 }
+
+// Optimus UI 2.1 exports Aura's CSS string as the default, but declares a named export.
+declare module '@openng/optimus-ui-themes/aura/css' {
+  const css: string;
+  export default css;
+}

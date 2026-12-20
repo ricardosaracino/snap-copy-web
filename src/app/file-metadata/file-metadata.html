@@ -1,5 +1,5 @@
 <span class="whitespace-nowrap">{{ size() | fileSize }}</span>
 @if (expiresAt(); as expiry) {
-  · Expires
+  · {{ expired() ? 'Expired' : 'Expires' }}
   <time [attr.datetime]="expiry">{{ expiry | date: 'MMM d, h:mm a' }}</time>
 }

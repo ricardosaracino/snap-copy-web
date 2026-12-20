@@ -49,6 +49,21 @@ describe('ShareDialog', () => {
     expect(fixture.debugElement.query(By.directive(QrCodeStub))).toBeNull();
   });
 
+  it('shares a secure path without the transfer key in the link or QR code', async () => {
+    vi.spyOn(document, 'baseURI', 'get').mockReturnValue('https://snapcopy.example/');
+    fixture.componentRef.setInput('secure', true);
+    fixture.componentRef.setInput('uuid', 'shared-group');
+    fixture.componentRef.setInput('visible', true);
+    await fixture.whenStable();
+    const link = document.querySelector<HTMLAnchorElement>('[role="dialog"] a')!;
+    const qr = fixture.debugElement.query(By.directive(QrCodeStub)).componentInstance as QrCodeStub;
+    expect(link.href).toBe('https://snapcopy.example/secure/download/shared-group');
+    expect(qr.qrdata()).toBe(link.href);
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+      'Send the transfer key separately from the link.',
+    );
+  });
+
   it('uses the same absolute, encoded URL for the QR code and sharing link', async () => {
     vi.spyOn(document, 'baseURI', 'get').mockReturnValue('https://snapcopy.example/tools/');
     fixture.componentRef.setInput('visible', true);
@@ -60,6 +75,7 @@ describe('ShareDialog', () => {
     const qrCode = fixture.debugElement.query(By.directive(QrCodeStub))
       .componentInstance as QrCodeStub;
 
+    expect(dialog.textContent).not.toContain('transfer key');
     expect(link.href).toBe(url);
     expect(link.textContent?.trim()).toBe(url);
     expect(link.getAttribute('aria-label')).toBe('Open share link in a new tab');

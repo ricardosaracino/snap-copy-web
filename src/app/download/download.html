@@ -1,169 +1,186 @@
-<p-toast/>
+@if (downloads.locked()) {
+  @defer (on immediate) {
+    <app-transfer-key-prompt
+      [transferId]="uuid()"
+      [busy]="downloads.unlocking()"
+      [error]="downloads.error()"
+      (submitted)="downloads.load($event)"
+    />
+  } @placeholder {
+    <p class="p-5 text-center text-muted-color" role="status">Loading Secure Copy…</p>
+  } @error {
+    <app-transfer-message severity="error">
+      Couldn’t load Secure Copy. Reload the page to try again.
+    </app-transfer-message>
+  }
+} @else {
+  @if (downloads.loading()) {
+    <app-transfer-progress-bar label="Loading files"/>
+  } @else if (downloads.queuing()) {
+    <app-transfer-progress-bar [progress]="downloads.progress" label="Overall download progress"/>
+  }
 
-@if (downloads.loading() || downloads.queuing()) {
-  <div class="sticky top-0 z-10">
-    @if (downloads.loading()) {
-      <p-progressbar
-        [pt]="{ value: { class: 'transition-none' } }"
-        [showValue]="false"
-        aria-label="Loading files"
-        class="absolute inset-x-0 top-0 z-10 h-1 rounded-none"
-        mode="indeterminate"
-      />
-    } @else {
-      <p-progressbar
-        [pt]="{ value: { class: 'transition-none' } }"
-        [showValue]="false"
-        [value]="downloads.progress()"
-        aria-label="Overall download progress"
-        class="absolute inset-x-0 top-0 z-10 h-1 rounded-none"
-      />
-    }
-  </div>
-}
+  <section
+    [attr.aria-busy]="downloads.loading() || downloads.queuing()"
+    aria-label="Downloads"
+    class="mx-auto flex w-full max-w-6xl grow flex-col p-5 group-data-locked:hidden"
+  >
+    <header class="mb-6">
+      <h1 class="m-0 text-2xl font-semibold text-balance sm:text-3xl">
+        Files stay available for up to one hour.
+      </h1>
+      <p class="mt-3 mb-0 text-muted-color">
+        Uncheck files to ignore them. Download checked files individually or use the button above
+        the list to download them all.
+      </p>
+    </header>
 
-<section
-  [attr.aria-busy]="downloads.loading()"
-  aria-label="Downloads"
-  class="mx-auto w-full max-w-6xl p-5"
->
-  <header class="mb-6">
-    <h1 class="m-0 text-2xl font-semibold text-balance sm:text-3xl">
-      Files stay available for up to one hour.
-    </h1>
-    <p class="mt-3 mb-0 text-muted-color">
-      Uncheck files to ignore them. Download checked files individually or with the Download button.
-    </p>
-  </header>
-
-  <p-card class="rounded-lg border border-surface-700">
-    @let files = downloads.files();
-    @if (files.length === 0) {
-      <div class="p-4">
-        @if (downloads.loading()) {
-          <p class="m-0 text-muted-color" role="status">Loading files…</p>
-        } @else if (downloads.error(); as error) {
-          <p class="m-0 text-red-400" role="alert">{{ error }}</p>
-        } @else {
-          <p class="m-0 text-muted-color" role="status">
-            No files to download. They may have expired or been removed. Ask the sender to upload
-            them again and share a new link.
-          </p>
-        }
-      </div>
-    } @else {
-      <div class="flex flex-wrap items-center justify-end gap-2 p-4">
-        @if (downloads.failedCount() > 0) {
+    <p-card class="grow rounded-lg border border-surface-700">
+      @let files = downloads.files();
+      <div class="flex flex-wrap items-center justify-end gap-2 p-4 empty:hidden">
+        @if (downloads.secure) {
           <p-button
-            (onClick)="startDownloadBatch(true)"
-            [disabled]="downloads.queuing()"
+            (onClick)="downloads.lock()"
             [outlined]="true"
-            ariaLabel="Retry failed files"
-            class="shrink-0"
-            icon="pi pi-refresh"
-            label="Retry {{ downloads.failedCount() }} {{
-              downloads.failedCount() === 1 ? 'File' : 'Files'
-            }}"
+            ariaLabel="Relock files"
+            class="me-auto shrink-0"
+            icon="pi pi-lock"
+            label="Relock files"
           />
         }
-        <p-button
-          #downloadAllButton
-          (onClick)="onDownloadAll()"
-          [disabled]="downloads.queuing() || downloads.selectedCount() === 0"
-          [loading]="downloads.queuing()"
-          [pt]="{ root: { 'aria-haspopup': hasDownloadedAll() ? 'dialog' : null } }"
-          ariaLabel="Download selected files"
-          class="shrink-0"
-          icon="pi pi-download"
-          label="Download"
-        />
-      </div>
-
-      <div class="px-4 pb-4">
-        <p-message
-          [closable]="false"
-          [severity]="downloads.failedCount() > 0 ? 'error' : 'success'"
-          aria-atomic="true"
-          aria-live="polite"
-          class="w-full"
-          role="status"
-        >
-          {{ downloads.downloadedCount() }} of {{ downloads.selectedCount() }}
-          {{ downloads.selectedCount() === 1 ? 'file' : 'files' }} downloaded ·
-          {{ downloads.failedCount() }} failed
-          @if (downloads.selectedCount() < files.length) {
-            · {{ files.length - downloads.selectedCount() }} ignored
+        @if (files.length > 0) {
+          @if (downloads.failedCount() > 0) {
+            <p-button
+              (onClick)="startDownloadBatch(true)"
+              [disabled]="!downloads.canRetry()"
+              [outlined]="true"
+              ariaLabel="Retry failed files"
+              class="shrink-0"
+              icon="pi pi-refresh"
+              label="Retry {{ downloads.failedCount() }} {{
+                downloads.failedCount() === 1 ? 'File' : 'Files'
+              }}"
+            />
           }
-        </p-message>
+          <p-button
+            #downloadAllButton
+            (onClick)="onDownloadAll()"
+            [disabled]="!downloads.canDownloadAll()"
+            [loading]="downloads.queuing()"
+            [pt]="{ root: { 'aria-haspopup': hasStartedBatch() ? 'dialog' : null } }"
+            ariaLabel="Download selected files"
+            class="shrink-0"
+            icon="pi pi-download"
+            label="Download"
+            title="Download selected files"
+          />
+          <app-download-confirmation-dialog
+            (hidden)="downloadAllButton.el.nativeElement.querySelector('button')?.focus()"
+            class="absolute"
+          />
+        }
       </div>
 
-      <app-download-confirmation-dialog
-        (hidden)="downloadAllButton.el.nativeElement.querySelector('button')?.focus()"
-      />
+      @if (files.length === 0) {
+        <div class="p-4">
+          @if (downloads.loading()) {
+            <p class="m-0 text-muted-color" role="status">Loading files…</p>
+          } @else if (downloads.error(); as error) {
+            <app-transfer-message severity="error">{{ error }}</app-transfer-message>
+            <p-button
+              (onClick)="downloads.load()"
+              [outlined]="true"
+              [pt]="{ icon: { 'aria-hidden': 'true' } }"
+              class="mt-3"
+              icon="pi pi-refresh"
+              label="Try again"
+              type="button"
+            />
+          } @else {
+            <p class="m-0 text-muted-color" role="status">
+              No files to download. They may have expired or been removed. Ask the sender to upload
+              them again and share a new link.
+            </p>
+          }
+        </div>
+      } @else {
+        <div class="flex flex-col gap-4 pb-4">
+          @let total = downloads.selectedCount();
+          @let failed = downloads.failedCount();
+          @let expired = downloads.expiredCount();
+          <app-transfer-summary
+            [completed]="downloads.downloadedCount()"
+            [expired]="expired"
+            [failed]="failed"
+            [ignored]="files.length - total - expired"
+            [total]="total"
+            action="downloaded"
+          />
+          @if (!downloads.queuing() && failed > 0) {
+            <app-transfer-message severity="error">
+              Some files could not be downloaded. Select Retry to try again.
+            </app-transfer-message>
+          }
+        </div>
 
-      <ul aria-label="Downloadable files" class="@container m-0 list-none divide-y divide-surface-700 p-0">
-        @for (file of files; track file.encFilename) {
-          <li
-            [attr.aria-busy]="file.downloading"
-            class="flex flex-col gap-4 p-4 sm:flex-row sm:items-center"
-          >
-            <div class="flex min-w-0 flex-1 items-center gap-4">
-              <app-file-preview
+        <ul
+          aria-label="Downloadable files"
+          class="@container m-0 list-none divide-y divide-surface-700 p-0"
+        >
+          @for (file of files; track file.encFilename) {
+            <li
+              [attr.aria-busy]="file.downloading"
+              class="flex flex-col gap-4 p-4 sm:flex-row sm:items-center"
+            >
+              <app-file-details
+                [expired]="file.expired"
                 [expiresAt]="file.expiresAt"
                 [filename]="file.filename"
                 [largeSrc]="file.thumbnailLargeSrc"
                 [size]="file.size"
                 [src]="file.thumbnailSrc"
               />
-              <div class="min-w-0 flex-1">
-                <p class="m-0 font-medium wrap-anywhere">{{ file.filename }}</p>
-                <app-file-metadata [expiresAt]="file.expiresAt" [size]="file.size" class="mt-1"/>
-              </div>
-            </div>
 
-            <div class="flex shrink-0 items-center gap-4 self-end sm:self-auto">
-              <div class="flex w-28 justify-end">
-                @if (!file.selected) {
-                  <p-badge severity="secondary" value="Ignored"/>
-                } @else {
-                  <p-badge
-                    [severity]="file.failed ? 'danger' : file.downloaded ? 'success' : 'warn'"
-                    [value]="file.failed ? 'Failed' : file.downloaded ? 'Completed' : 'Pending'"
-                  />
-                }
-              </div>
-              <label
-                class="relative flex size-(--p-button-icon-only-width) shrink-0 items-center justify-center"
-              >
-                <input
-                  #selection
-                  (change)="downloads.setSelected(file, selection.checked)"
-                  [attr.aria-label]="'Include ' + file.filename + ' in downloads'"
-                  [checked]="file.selected"
-                  [disabled]="downloads.queuing()"
-                  class="peer size-full cursor-pointer appearance-none rounded-full transition-colors enabled:hover:bg-(--p-button-text-primary-hover-background) enabled:active:bg-(--p-button-text-primary-active-background) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed"
-                  type="checkbox"
+              <div class="flex shrink-0 items-center gap-2 self-end @3xs:gap-4 sm:self-auto">
+                <app-transfer-status
+                  [completed]="file.downloaded"
+                  [expired]="file.expired"
+                  [failed]="file.failed"
+                  [ignored]="!file.selected"
                 />
-                <i
-                  [class]="file.selected ? 'pi-check-circle' : 'pi-circle-off'"
-                  aria-hidden="true"
-                  class="pi pointer-events-none absolute text-primary peer-disabled:opacity-50"
-                ></i>
-              </label>
-              <p-button
-                (onClick)="downloads.download(file)"
-                [ariaLabel]="'Download ' + file.filename"
-                [disabled]="downloads.queuing() || !file.selected"
-                [loading]="file.downloading"
-                [rounded]="true"
-                [text]="true"
-                class="shrink-0"
-                icon="pi pi-download"
-              />
-            </div>
-          </li>
-        }
-      </ul>
-    }
-  </p-card>
-</section>
+                <label
+                  class="relative flex size-(--p-button-icon-only-width) shrink-0 items-center justify-center"
+                >
+                  <input
+                    #selection
+                    (change)="downloads.setSelected(file, selection.checked)"
+                    [attr.aria-label]="'Include ' + file.filename + ' in downloads'"
+                    [checked]="file.selected"
+                    [disabled]="file.expired || downloads.queuing()"
+                    class="peer size-full cursor-pointer appearance-none rounded-full transition-colors enabled:hover:bg-(--p-button-text-primary-hover-background) enabled:active:bg-(--p-button-text-primary-active-background) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed"
+                    type="checkbox"
+                  />
+                  <i
+                    [class]="file.selected ? 'pi-check-circle' : 'pi-circle-off'"
+                    aria-hidden="true"
+                    class="pi pointer-events-none absolute text-primary peer-disabled:opacity-50"
+                  ></i>
+                </label>
+                <p-button
+                  (onClick)="downloads.download(file)"
+                  [ariaLabel]="'Download ' + file.filename"
+                  [disabled]="file.expired || downloads.queuing() || !file.selected"
+                  [loading]="file.downloading"
+                  [rounded]="true"
+                  [text]="true"
+                  class="shrink-0"
+                  icon="pi pi-download"
+                />
+              </div>
+            </li>
+          }
+        </ul>
+      }
+    </p-card>
+  </section>
+}

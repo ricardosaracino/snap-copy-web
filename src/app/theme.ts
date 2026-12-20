@@ -1,7 +1,38 @@
 import { definePreset } from '@openng/optimus-ui-themes';
-import Aura from '@openng/optimus-ui-themes/aura';
+import badge from '@openng/optimus-ui-themes/aura/badge';
+import base from '@openng/optimus-ui-themes/aura/base';
+import button from '@openng/optimus-ui-themes/aura/button';
+import card from '@openng/optimus-ui-themes/aura/card';
+import confirmdialog from '@openng/optimus-ui-themes/aura/confirmdialog';
+import css from '@openng/optimus-ui-themes/aura/css';
+import dialog from '@openng/optimus-ui-themes/aura/dialog';
+import fileupload from '@openng/optimus-ui-themes/aura/fileupload';
+import inputtext from '@openng/optimus-ui-themes/aura/inputtext';
+import menu from '@openng/optimus-ui-themes/aura/menu';
+import message from '@openng/optimus-ui-themes/aura/message';
+import progressbar from '@openng/optimus-ui-themes/aura/progressbar';
+import ripple from '@openng/optimus-ui-themes/aura/ripple';
+import textarea from '@openng/optimus-ui-themes/aura/textarea';
+import tooltip from '@openng/optimus-ui-themes/aura/tooltip';
 
-export const appTheme = definePreset(Aura, {
+// Include tokens for the controls we render and their Optimus dependencies.
+export const appTheme = definePreset(base, {
+  css,
+  components: {
+    badge,
+    button,
+    card,
+    confirmdialog,
+    dialog,
+    fileupload,
+    inputtext,
+    menu,
+    message,
+    progressbar,
+    ripple,
+    textarea,
+    tooltip,
+  },
   semantic: {
     primary: {
       50: '{fuchsia.50}',

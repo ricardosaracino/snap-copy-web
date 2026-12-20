@@ -1,0 +1,16 @@
+<app-file-preview
+  [expiresAt]="expiresAt()"
+  [filename]="filename()"
+  [largeSrc]="expired() ? null : largeSrc()"
+  [size]="size()"
+  [src]="expired() ? null : src()"
+/>
+<div class="min-w-0 flex-1">
+  <p class="m-0 font-medium wrap-anywhere">{{ filename() }}</p>
+  <app-file-metadata
+    [expired]="expired()"
+    [expiresAt]="expiresAt()"
+    [size]="size()"
+    class="mt-1"
+  />
+</div>

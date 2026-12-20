@@ -1,0 +1,81 @@
+<section
+  aria-labelledby="secure-share-label"
+  class="rounded-2xl border border-surface-700 bg-surface-900 p-6 sm:p-8"
+>
+  <h1 id="secure-share-label" class="m-0 flex items-center gap-3 text-2xl font-semibold">
+    <i class="pi pi-lock text-xl text-fuchsia-300" aria-hidden="true"></i>
+    Secure Copy
+  </h1>
+  <div
+    class="mt-3 space-y-3 text-sm leading-relaxed text-pretty text-surface-300"
+    id="transfer-key-hint"
+  >
+    @if (creating()) {
+      <p>
+        Your key encrypts your files before upload. We recommend using at least 16 characters
+        and storing your key securely, as it cannot be recovered.
+      </p>
+      <p>For added security, share your key separately from the download link.</p>
+    } @else {
+      <p>Use the key the sender shared separately from the link.</p>
+    }
+  </div>
+  <form
+    #prompt
+    (input)="updateConfirmation(key.input.value, confirmation.input.value)"
+    (submit)="submit($event, key.input, confirmation.input)"
+    autocomplete="off"
+    data-protonpass-ignore="true"
+    class="mt-6 flex flex-col gap-4"
+    novalidate
+  >
+    <div>
+      <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <label class="font-medium" for="transfer-key">Key</label>
+        @if (creating()) {
+          <button
+            type="button"
+            class="text-sm text-fuchsia-300 hover:underline"
+            [disabled]="busy()"
+            (click)="generate(key.input)"
+          >
+            Generate passphrase
+          </button>
+        }
+      </div>
+      <app-key-field
+        #key
+        [disabled]="busy()"
+        [invalid]="validation()?.field === 'key'"
+        [(visible)]="visible"
+      />
+    </div>
+    <div [hidden]="!creating()">
+      <label class="mb-2 block font-medium" for="transfer-key-confirm">Confirm key</label>
+      <app-key-field
+        #confirmation
+        [confirmation]="true"
+        [disabled]="!creating() || busy()"
+        [invalid]="validation()?.field === 'confirmation'"
+        [(visible)]="confirmationVisible"
+        (blurred)="updateConfirmation(key.input.value, confirmation.input.value, true)"
+      />
+    </div>
+    @if (validation()?.message || error(); as message) {
+      <app-transfer-message id="transfer-key-error" severity="error">
+        {{ message }}
+      </app-transfer-message>
+    }
+    <button
+      type="submit"
+      [disabled]="busy() || (creating() && !confirmed())"
+      [attr.aria-busy]="busy()"
+      class="flex items-center justify-center gap-2 rounded-lg bg-fuchsia-400 p-3 font-semibold text-surface-950 enabled:hover:bg-fuchsia-300 disabled:opacity-60"
+    >
+      @if (busy()) {
+        <i class="pi pi-spinner pi-spin" aria-hidden="true"></i>
+      }
+      Continue
+    </button>
+  </form>
+</section>

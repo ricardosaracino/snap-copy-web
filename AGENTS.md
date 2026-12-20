@@ -3,6 +3,51 @@
 These instructions apply throughout this repository. Follow the project configuration for formatting
 and the Angular guidance below when adding or changing application code.
 
+## Project scope
+
+- Treat other projects as read-only, including when running scripts or tools. The only exception
+  is `../snap-copy-ops/README.md`.
+- When a change affects production setup or operation, update the relevant sections of that README
+  as part of the same task. This includes environment variables, Nginx and CORS settings, build
+  and runtime requirements, deployment, verification and rollback. Leave accurate guidance unchanged.
+- Follow the documentation and validation instructions in `../snap-copy-ops/AGENTS.md`. Preserve
+  existing edits and use placeholders for secrets.
+- Never stage, commit or push changes in `snap-copy-ops`. If you update its README, tell the user
+  in the final response what changed and that it needs manual review. If you cannot update it,
+  report what still needs to change and why.
+
+## Application responsibilities
+
+- Keep API clients focused on HTTP. Build URLs, headers and request bodies, preserve HTTP status
+  codes and return typed observables for callers to subscribe to. Keep transfer state out of clients.
+- Put core logic in feature signals such as `uploadSignal` and `downloadSignal`. They own session
+  setup and cleanup, queues, retries, cancellation and derived UI state. Use focused
+  helpers for shared logic and keep cryptographic work in the worker.
+- Keep components focused on the UI. Forward user actions to signals, render their state and manage
+  dialogs, widgets and DOM interactions. Expose decisions such as whether sharing is allowed as
+  computed signals so components do not repeat transfer rules.
+
+## Standard and Secure transfers
+
+- The API owns all request validation, transfer rules and configurable limits. Do not duplicate
+  server configuration, defaults or validation logic in the web app. Do not fetch limits or use
+  file sizes, `Content-Length` or progress events to enforce them. Use size data for display and
+  progress reporting.
+- Send the request and use the HTTP status to decide what to display and whether to retry.
+  For example, report an upload rejected with `413` and skip automatic retries. Do not parse
+  error messages or infer which limit was exceeded.
+- Keep Standard and Secure behavior consistent. Share status handling, feedback and retry logic.
+  Test the same outcomes in both modes, including failures and cancellation, using HTTP responses.
+- Preserve the local encryption, integrity checks and preview generation required by Secure Share.
+  Keep these operations separate from server validation and document intentional differences.
+
+## Answering questions
+
+When the user asks a question, answer it and stop. This includes questions such as
+“Can we mark files as expired?” Limit any investigation to read-only inspection needed to
+answer the question. Wait for an explicit instruction to proceed before editing files,
+running commands that change state, or carrying out the proposed action.
+
 # TypeScript changes
 
 Whenever you create or edit a `.ts`, `.tsx`, `.mts`, or `.cts` file, run the following steps before handing back the work. Include tests and declaration files. Run commands from the owning package directory.
@@ -39,6 +84,18 @@ Key locations:
 - `src/main.ts`: application bootstrap.
 - `src/app/app.config.ts`: application-wide providers.
 - `src/app/app.routes.ts`: route definitions.
+- `src/app/app.routes.server.ts` and `src/app/page-seo.ts`: prerendering and page metadata.
+- `src/app/api/transfer-api.ts`: shared HTTP methods and injection token. `app.config.ts` provides
+  `StandardApi` by default and `app.routes.ts` provides `SecureApi` on secure routes.
+- `src/app/api/email-api.ts`: support requests in both sharing modes.
+- `src/app/upload/upload-error.ts`: HTTP status mapping for upload feedback and retries.
+- `src/app/transfer/transfer-expiry-signal.ts`: transfer access checks and per-file deadlines.
+  `src/app/upload/upload-expiry-signal.ts` refreshes sender listings after uploads.
+- `src/app/upload/sender-signal.ts` and `src/app/secure/secure-session-signal.ts`: sender credentials,
+  manifest publication and the lifetime of each secure session.
+- `src/app/secure/secure.worker.ts`: Secure Share worker. The [v2 format](README.md#secure-share-v2-format)
+  and compatibility tests describe the current file format.
+- `PRIVACY.md` and `CHANGES_STORE.md`: text bundled into the application at build time.
 - `src/app/theme.ts`: Aura-derived theme with the fuchsia primary palette.
 - `src/tailwind.css`: Tailwind and Optimus utilities, CSS layer order, and Tailwind configuration.
 - `src/styles.scss`: global styles; use component SCSS files for component-specific styles.
@@ -51,10 +108,12 @@ Run these commands from the repository root using the locally installed tooling.
 | Task                          | Command                     |
 |-------------------------------|-----------------------------|
 | Install locked dependencies   | `npm ci`                    |
+| Run release checks and build  | `npm run check`             |
 | Start the development server  | `npm start`                 |
 | Build for production          | `npm run build`             |
 | Watch a development build     | `npm run watch`             |
 | Run unit tests once           | `npm test -- --watch=false` |
+| Run configuration tests       | `npm run test:config`       |
 | Run all lint checks           | `npm run lint`              |
 | Lint TypeScript and templates | `npm run lint:app`          |
 | Lint CSS and SCSS             | `npm run lint:styles`       |
@@ -62,13 +121,18 @@ Run these commands from the repository root using the locally installed tooling.
 | Format project files          | `npm run format`            |
 | Check project formatting      | `npm run format:check`      |
 
-ESLint checks application and test TypeScript files, external and inline Angular templates,
-template accessibility, and Tailwind class correctness. Stylelint checks CSS and SCSS using
-recommended SCSS rules with support for Tailwind directives and empty stylesheets. Generated output
-and caches are ignored. End-to-end test tooling is currently unconfigured.
+The `check` script runs formatting checks, lint, configuration tests, unit tests and the production
+build, including CSP validation. It stops at the first failure.
+
+ESLint checks application and test TypeScript files, build scripts, the ESLint configuration,
+external and inline Angular templates, template accessibility, and Tailwind class correctness.
+Stylelint checks CSS and SCSS using recommended SCSS rules with support for Tailwind directives
+and empty stylesheets. Generated output and caches are ignored. End-to-end test tooling is
+currently unconfigured.
 
 Use `npm run format` for an intentional project-wide formatting pass. For focused changes, pass
-the changed file paths to `npx --no-install prettier --write`.
+the changed file paths to `npm exec --no -- prettier --write`. In Windows PowerShell, use
+`npm.cmd` when the PowerShell launcher is unavailable.
 
 ## Formatting
 
@@ -81,16 +145,21 @@ inherits indentation from `.editorconfig` and uses Angular CLI defaults.
   `.editorconfig` disables trimming and sets no maximum line length.
 - Use semicolons in JavaScript and TypeScript, and single quotes for TypeScript strings.
 - Put spaces inside TypeScript named-import braces and object-literal braces.
+- Keep consecutive imports together without blank lines, including in tests and stylesheets.
+- Keep module and component metadata fields together without blank lines. Apply the same rule
+  between entries in their arrays and in application and route provider lists.
 - Use trailing commas in multiline TypeScript constructs where supported by the syntax.
 - Merge compatible imports from the same module. Sort named import members and import module names;
   preserve the execution order of side-effect imports.
 - Always use braces for TypeScript `if`, `else`, `for`, `while`, and `do...while` bodies.
-- Quote HTML attribute values and format HTML templates with Prettier's Angular parser.
+- Quote HTML attribute values and use Prettier's Angular parser when formatting templates.
+  The project formatter preserves HTML and test spacing through `.prettierignore`. Check those
+  files with ESLint and review their spacing and EditorConfig rules separately.
 - Use Prettier's 100-character print-width target. It is a formatting target, not a hard line-length
   limit. Preserve existing Markdown prose wrapping and meaningful hard line breaks.
-- Apply import sorting, import merging, and control-flow braces through the editor or manual
-  changes; Prettier and the recommended ESLint presets do not enforce these JetBrains-specific
-  `ij_*` settings in `.editorconfig`.
+- The Prettier plugins sort imports, enforce braces, and apply block spacing to non-test TypeScript.
+  Review import merging, ordering, braces, and the other JetBrains-specific `ij_*` settings
+  separately, including in tests.
 - Limit formatting changes to files and code relevant to the task.
 
 ## Styling
@@ -152,6 +221,7 @@ inherits indentation from `.editorconfig` and uses Angular CLI defaults.
 - For application changes, run the relevant tests during development, then
   `npm test -- --watch=false` and `npm run build` before handing off.
 - Run `npm run lint` when changing TypeScript, templates, stylesheets, or lint configuration.
+- Run `npm run test:config` when changing scripts, formatting rules, or build configuration.
 - Run `npm run format:check` before handing off.
 - For documentation-only changes, check the changed documents' formatting; application builds and
   tests are unnecessary.

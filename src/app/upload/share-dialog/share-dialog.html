@@ -12,6 +12,11 @@
 >
   @if (visible()) {
     <div class="flex flex-col items-center gap-4">
+      @if (secure()) {
+        <p class="text-center text-sm text-surface-300">
+          Send the transfer key separately from the link.
+        </p>
+      }
       <qrcode
         [qrdata]="downloadUrl()"
         [width]="256"
@@ -26,8 +31,9 @@
         class="w-full text-center text-primary underline underline-offset-4 wrap-anywhere"
         rel="noopener noreferrer"
         target="_blank"
-      >{{ downloadUrl() }}</a
       >
+        {{ downloadUrl() }}
+      </a>
     </div>
   }
 </p-dialog>

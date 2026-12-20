@@ -1,26 +1,22 @@
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { MessageService } from '@openng/optimus-ui/api';
 import { appConfig } from '../app.config';
 import { SupportDialog } from './support-dialog';
 
 describe('SupportDialog', () => {
   let fixture: ComponentFixture<SupportDialog>;
   let http: HttpTestingController;
-  let messages: MessageService;
   let opener: HTMLButtonElement;
 
   beforeEach(async () => {
     vi.spyOn(window, 'open').mockReturnValue(null);
     await TestBed.configureTestingModule({
       imports: [SupportDialog],
-      providers: [...appConfig.providers, provideHttpClientTesting(), MessageService],
+      providers: [...appConfig.providers, provideHttpClientTesting()],
     }).compileComponents();
 
     fixture = TestBed.createComponent(SupportDialog);
     http = TestBed.inject(HttpTestingController);
-    messages = TestBed.inject(MessageService);
-    vi.spyOn(messages, 'add');
     opener = document.createElement('button');
     opener.textContent = 'Support';
     document.body.appendChild(opener);
@@ -96,7 +92,7 @@ describe('SupportDialog', () => {
     await fixture.whenStable();
 
     expect(window.open).not.toHaveBeenCalled();
-    http.expectNone('/api/mail');
+    http.expectNone('/api/v2/mail');
     expect(supportDialog()).toBe(dialog);
     expect(document.activeElement).toBe(supportInput(subject.trim() ? 'body' : 'subject'));
     if (!subject.trim()) {
@@ -121,7 +117,7 @@ describe('SupportDialog', () => {
       dialogButton(dialog, 'Send email').click();
       await fixture.whenStable();
 
-      http.expectNone('/api/mail');
+      http.expectNone('/api/v2/mail');
       expect(supportDialog()).toBe(dialog);
       expect(document.activeElement).toBe(supportInput('from'));
       expect(dialog.querySelector('#support-from-error')?.textContent?.trim()).toBe(
@@ -137,7 +133,7 @@ describe('SupportDialog', () => {
     await fillSupport('A support subject', 'A support message');
     const send = dialogButton(dialog, 'Send email');
     send.click();
-    const request = http.expectOne('/api/mail');
+    const request = http.expectOne('/api/v2/mail');
     fixture.detectChanges();
 
     expect(send.disabled).toBe(true);
@@ -159,10 +155,10 @@ describe('SupportDialog', () => {
     fixture.detectChanges();
 
     expect(supportDialog()).toBe(dialog);
-    http.expectNone('/api/mail');
+    http.expectNone('/api/v2/mail');
     request.flush({ sent: true });
     await fixture.whenStable();
-    expect(messages.add).toHaveBeenCalledOnce();
+    expect(supportDialog()).toBeNull();
   });
 
   it.each([0, 400, 502])(
@@ -171,7 +167,7 @@ describe('SupportDialog', () => {
       const dialog = await openSupport();
       await fillSupport('A support subject', 'A support message');
       dialogButton(dialog, 'Send email').click();
-      const request = http.expectOne('/api/mail');
+      const request = http.expectOne('/api/v2/mail');
       if (status === 0) {
         request.error(new ProgressEvent('error'));
       } else {
@@ -179,7 +175,7 @@ describe('SupportDialog', () => {
       }
       await fixture.whenStable();
 
-      http.expectNone('/api/mail');
+      http.expectNone('/api/v2/mail');
       expect(supportDialog()).toBe(dialog);
       expect(supportInput('from').value).toBe('user@example.com');
       expect(supportInput('subject').value).toBe('A support subject');
@@ -195,18 +191,16 @@ describe('SupportDialog', () => {
       for (const field of ['from', 'subject', 'body'] as const) {
         expect(supportInput(field).disabled).toBe(false);
       }
-      expect(messages.add).not.toHaveBeenCalled();
 
       dialogButton(dialog, 'Send email').click();
       fixture.detectChanges();
       expect(dialog.querySelector('#support-send-error')).toBeNull();
-      const retry = http.expectOne('/api/mail');
+      const retry = http.expectOne('/api/v2/mail');
       expect(retry.request.body).toEqual(request.request.body);
       retry.flush({ sent: true });
       await fixture.whenStable();
 
       expect(supportDialog()).toBeNull();
-      expect(messages.add).toHaveBeenCalledOnce();
     },
   );
 
@@ -214,7 +208,7 @@ describe('SupportDialog', () => {
     const dialog = await openSupport();
     await fillSupport('A support subject', 'A support message');
     dialogButton(dialog, 'Send email').click();
-    http.expectOne('/api/mail').error(new ProgressEvent('error'));
+    http.expectOne('/api/v2/mail').error(new ProgressEvent('error'));
     await fixture.whenStable();
 
     dialogButton(dialog, 'Close').click();
@@ -226,16 +220,15 @@ describe('SupportDialog', () => {
     expect(supportInput('body').value).toBe('');
   });
 
-  it('cancels an active send when destroyed without reporting success', async () => {
+  it('cancels an active send when destroyed', async () => {
     const dialog = await openSupport();
     await fillSupport('A support subject', 'A support message');
     dialogButton(dialog, 'Send email').click();
-    const request = http.expectOne('/api/mail');
+    const request = http.expectOne('/api/v2/mail');
     fixture.destroy();
     await fixture.whenStable();
 
     expect(request.cancelled).toBe(true);
-    expect(messages.add).not.toHaveBeenCalled();
     expect(supportDialog()).toBeNull();
   });
 

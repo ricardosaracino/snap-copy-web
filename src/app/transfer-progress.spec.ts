@@ -1,8 +1,24 @@
 import { HttpEvent, HttpEventType, HttpResponse } from '@angular/common/http';
 import { Subject } from 'rxjs';
-import { Transfer, transferProgress } from './transfer-progress';
+import { appendTransferBatch, Transfer, transferProgress } from './transfer-progress';
 
 describe('transferProgress', () => {
+  it('replaces only a retried failure during a run and drops the old batch when idle', () => {
+    const active = new Transfer({ size: 3, id: 'active' });
+    const failed = new Transfer({ size: 4, id: 'retry' });
+    const other = new Transfer({ size: 2, id: 'other' });
+    const retry = new Transfer({ ...failed.file });
+    active.status.set('active');
+    failed.status.set('failed');
+    other.status.set('failed');
+    const current = [active, failed, other];
+    const matches = (file: typeof failed.file) => file.id === retry.file.id;
+
+    expect(appendTransferBatch(current, [retry], matches)).toEqual([active, other, retry]);
+    active.status.set('complete');
+    expect(appendTransferBatch(current, [retry], matches)).toEqual([retry]);
+  });
+
   it('balances a 90 MB file with ten 1 MB files throughout the run', () => {
     const large = new Transfer({ size: 90_000_000 });
     const small = Array.from({ length: 10 }, () => new Transfer({ size: 1_000_000 }));

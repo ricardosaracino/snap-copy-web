@@ -2,8 +2,10 @@ import { HttpErrorResponse, HttpEventType, HttpRequest, HttpResponse, provideHtt
 import { HttpTestingController, provideHttpClientTesting, TestRequest } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { EMPTY, Observable, of, take } from 'rxjs';
-import { Api } from '../api/api';
 import { UploadFileResponse } from '../api/api.models';
+import { StandardApi } from '../api/standard-api';
+import { mockSender } from '../api/test/sender';
+import { TransferApi } from '../api/transfer-api';
 import { UploadOutcome, UploadSignal, uploadSignal } from './upload-signal';
 
 describe('uploadSignal', () => {
@@ -13,15 +15,22 @@ describe('uploadSignal', () => {
   const second = new File(['b'], 'b.txt');
 
   beforeEach(() => {
+    mockSender();
     TestBed.configureTestingModule({
-      providers: [provideHttpClient(), provideHttpClientTesting()],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: TransferApi, useExisting: StandardApi },
+      ],
     });
     http = TestBed.inject(HttpTestingController);
+    vi.spyOn(TestBed.inject(TransferApi), 'listFiles').mockReturnValue(of({ files: [] }));
     uploads = TestBed.runInInjectionContext(() => uploadSignal('group/one'));
   });
 
   afterEach(() => {
     http.verify();
+    vi.restoreAllMocks();
   });
 
   function isUploadOf(name: string): (request: HttpRequest<unknown>) => boolean {
@@ -30,7 +39,7 @@ describe('uploadSignal', () => {
       const file = body instanceof FormData ? body.get('file') : null;
       return (
         request.method === 'POST' &&
-        request.url === '/api/upload/group%2Fone' &&
+        request.url === '/api/v2/upload/group%2Fone' &&
         file instanceof File &&
         file.name === name
       );
@@ -58,25 +67,78 @@ describe('uploadSignal', () => {
     expect(uploads.uploading()).toBe(false);
     expect(uploads.uploadingFile()).toBeNull();
     expect(uploads.deleting()).toBe(false);
-    expect(uploads.uploaded()).toBe(false);
+    expect(uploads.completedFiles().size).toBe(0);
     expect(uploads.progress()).toBe(0);
     expect(uploads.results()).toEqual([]);
     expect(uploads.failures()).toEqual([]);
     http.expectNone(() => true);
   });
 
-  it('uploads a readonly array and marks it uploaded only after every file succeeds', () => {
+  it('keeps the same sender grant when one upload is cancelled during creation', () => {
+    vi.mocked(TestBed.inject(TransferApi).createTransfer).mockRestore();
+    const initial = uploads.upload([first]).subscribe();
+    const creation = http.expectOne({ method: 'PUT', url: '/api/v2/transfer/group%2Fone' });
+    initial.unsubscribe();
+    expect(creation.cancelled).toBe(false);
+    const writeToken = 'a'.repeat(43);
+    creation.flush({ writeToken, expiresAt: new Date(Date.now() + 60_000).toISOString() });
+    uploads.upload([first]).subscribe();
+    const upload = http.expectOne(isUploadOf(first.name));
+    expect(upload.request.headers.get('Authorization')).toBe('Bearer ' + writeToken);
+    succeedRequest(upload);
+    uploads.lock();
+    expect(uploads.results()).toEqual([]);
+    uploads.upload([first]).subscribe();
+    const next = http.expectOne({ method: 'PUT', url: '/api/v2/transfer/' + uploads.uuid() });
+    uploads.lock();
+    expect(next.cancelled).toBe(true);
+  });
+
+  it('ends a pending creation without retrying or reporting a failure on page exit', () => {
+    vi.mocked(TestBed.inject(TransferApi).createTransfer).mockRestore();
+    const outcome = vi.fn();
+    const complete = vi.fn();
+    uploads.upload([first, second]).subscribe({ next: outcome, complete });
+    const creation = http.expectOne({ method: 'PUT', url: '/api/v2/transfer/group%2Fone' });
+    TestBed.resetTestingModule();
+    expect(creation.cancelled).toBe(true);
+    expect(outcome).not.toHaveBeenCalled();
+    expect(complete).toHaveBeenCalledOnce();
+    expect(uploads.failures()).toEqual([]);
+    expect(uploads.uploading()).toBe(false);
+  });
+
+  it('only enables sharing for confirmed files outside a pending deletion', () => {
+    vi.mocked(TestBed.inject(TransferApi).listFiles).mockRestore();
+    uploads.upload([first]).subscribe();
+    succeed(first.name);
+    expect(uploads.canShare()).toBe(false);
+    const expiresAt = new Date(Date.now() + 60_000).toISOString();
+    http.expectOne('/api/v2/download/group%2Fone').flush({
+      files: [{ encFilename: 'YS50eHQ', filename: first.name, size: first.size, expiresAt }],
+    });
+    expect(uploads.canShare()).toBe(true);
+    uploads.deleteUploadedFile(first).subscribe();
+    expect(uploads.canShare()).toBe(false);
+    http.expectOne('/api/v2/upload/group%2Fone/YS50eHQ').flush(null, {
+      status: 404, statusText: 'Already gone',
+    });
+    expect(uploads.results()).toEqual([]);
+    expect(uploads.canShare()).toBe(false);
+  });
+
+  it('reports each completed file in a readonly selection as soon as it succeeds', () => {
     const outcomes: UploadOutcome[] = [];
     uploads.upload([first, second] as const).subscribe((outcome) => outcomes.push(outcome));
 
     expect(uploads.uploading()).toBe(true);
     expect(uploads.uploadingFile()).toBe(first);
-    expect(uploads.uploaded()).toBe(false);
+    expect(uploads.results()).toEqual([]);
     http.expectNone(isUploadOf(second.name));
     succeed(first.name);
     expect(uploads.uploading()).toBe(true);
     expect(uploads.uploadingFile()).toBe(second);
-    expect(uploads.uploaded()).toBe(false);
+    expect(uploads.completedFiles().has(second)).toBe(false);
     expect(uploads.results()).toEqual([
       { status: 'uploaded', file: first, encFilename: 'YS50eHQ' },
     ]);
@@ -84,12 +146,108 @@ describe('uploadSignal', () => {
     succeed(second.name);
     expect(uploads.uploading()).toBe(false);
     expect(uploads.uploadingFile()).toBeNull();
-    expect(uploads.uploaded()).toBe(true);
+    expect(uploads.results()).toEqual(outcomes);
     expect(uploads.failures()).toEqual([]);
     expect(outcomes).toEqual([
       { status: 'uploaded', file: first, encFilename: 'YS50eHQ' },
       { status: 'uploaded', file: second, encFilename: 'Yi50eHQ' },
     ]);
+  });
+
+  it.each([123, ' ', 'token/other', '..'])('retries invalid token %j before sharing', (token) => {
+    uploads.upload([first]).subscribe();
+    http.expectOne(isUploadOf(first.name)).flush({ encFilename: token, filename: first.name });
+    expect(uploads.results()).toHaveLength(0);
+    expect(uploads.uploading()).toBe(true);
+    succeed(first.name);
+    expect(uploads.results()).toHaveLength(1);
+  });
+
+  it('keeps the completed file map stable while unrelated queue state changes', () => {
+    uploads.upload([first]).subscribe();
+    succeed(first.name);
+    const completed = uploads.completedFiles();
+
+    uploads.upload([second]).subscribe();
+    expect(uploads.completedFiles()).toBe(completed);
+    failUpload(second.name);
+    expect(uploads.completedFiles()).toBe(completed);
+    uploads.dismissFailure(second);
+    expect(uploads.completedFiles()).toBe(completed);
+
+    uploads.deleteUploadedFile(first).subscribe();
+    expect(uploads.completedFiles()).toBe(completed);
+    http.expectOne('/api/v2/upload/group%2Fone/YS50eHQ').flush(null);
+    expect(uploads.completedFiles().size).toBe(0);
+  });
+
+  it('keeps expiry refreshes usable after a synchronous error', () => {
+    const list = vi.mocked(TestBed.inject(TransferApi).listFiles).mockImplementation(() => {
+      throw new Error('Transfer unavailable');
+    });
+    uploads.upload([first]).subscribe();
+    succeed(first.name);
+    expect(uploads.completedFiles().has(first)).toBe(true);
+    expect(uploads.completedFiles().get(first)).toBeUndefined();
+    expect(uploads.expiredFiles().has(first)).toBe(false);
+    expect(uploads.unverifiedFiles().has(first)).toBe(true);
+    expect(uploads.checkingExpiries()).toBe(false);
+
+    list.mockRestore();
+    uploads.refreshExpiries();
+    expect(uploads.checkingExpiries()).toBe(true);
+    const expiresAt = '2030-01-01T00:00:00Z';
+    http.expectOne('/api/v2/download/group%2Fone').flush({
+      files: [{ encFilename: 'YS50eHQ', filename: first.name, size: first.size, expiresAt }],
+    });
+    expect(uploads.completedFiles().get(first)).toBe(expiresAt);
+    expect(uploads.expiredFiles().has(first)).toBe(false);
+    expect(uploads.unverifiedFiles().size).toBe(0);
+    expect(uploads.checkingExpiries()).toBe(false);
+  });
+
+  it('preserves confirmed deadlines and distinguishes unavailable checks from missing dates', () => {
+    const path = '/api/v2/download/group%2Fone';
+    const expiresAt = new Date(Date.now() + 60_000).toISOString();
+    const entry = { encFilename: 'YS50eHQ', filename: first.name, size: first.size, expiresAt };
+    vi.mocked(TestBed.inject(TransferApi).listFiles).mockRestore();
+    uploads.upload([first, second]).subscribe();
+    succeed(first.name);
+    http.expectOne(path).flush({ files: [entry] });
+    succeed(second.name);
+    http.expectOne(path).error(new ProgressEvent('error'));
+    http.expectOne(path).error(new ProgressEvent('error'));
+    expect(uploads.completedFiles().get(first)).toBe(expiresAt);
+    expect(uploads.unverifiedFiles()).toEqual(new Set([second]));
+    expect(uploads.expiredFiles().size).toBe(0);
+
+    uploads.refreshExpiries();
+    http.expectOne(path).flush({ files: [entry] });
+    expect(uploads.unverifiedFiles().size).toBe(0);
+    expect(uploads.expiredFiles()).toEqual(new Set([second]));
+  });
+
+  it('combines overlapping expiry lookups and cancels the pending queue on page exit', () => {
+    const third = new File([], 'c.txt');
+    const path = '/api/v2/download/group%2Fone';
+    vi.mocked(TestBed.inject(TransferApi).listFiles).mockRestore();
+    uploads.upload([first, second, third]).subscribe();
+    succeed(first.name);
+    const initial = http.expectOne(path);
+    succeed(second.name);
+    succeed(third.name);
+    http.expectNone(path);
+    const expiresAt = new Date(Date.now() + 60_000).toISOString();
+    initial.flush({ files: [{ encFilename: 'YS50eHQ', filename: first.name, size: 1, expiresAt }] });
+    expect(uploads.completedFiles().get(first)).toBe(expiresAt);
+    const next = http.expectOne(path);
+    expect(uploads.checkingExpiries()).toBe(true);
+    uploads.lock();
+    expect(uploads.checkingExpiries()).toBe(false);
+    expect(next.cancelled).toBe(true);
+    expect(uploads.results()).toEqual([]);
+    expect(uploads.locked()).toBe(false);
+    expect(uploads.uuid()).not.toBe('group/one');
   });
 
   it('uploads from index zero forward without reordering or mutating the supplied array', () => {
@@ -110,7 +268,7 @@ describe('uploadSignal', () => {
 
     expect(outcomes.map((outcome) => outcome.file)).toEqual(files);
     expect(uploads.uploadingFile()).toBeNull();
-    expect(uploads.uploaded()).toBe(true);
+    expect(uploads.results().map((result) => result.file)).toEqual(files);
   });
 
   it('accepts the FileList contract and snapshots it before subscription', () => {
@@ -128,7 +286,7 @@ describe('uploadSignal', () => {
     succeed('b.txt');
 
     expect(uploads.results().map((result) => result.file)).toEqual([first, second]);
-    expect(uploads.uploaded()).toBe(true);
+    expect(uploads.uploading()).toBe(false);
   });
 
   it('blends file count and size and waits for responses before reporting 100%', () => {
@@ -161,7 +319,7 @@ describe('uploadSignal', () => {
 
     succeedRequest(largeRequest);
     expect(uploads.progress()).toBe(100);
-    expect(uploads.uploaded()).toBe(true);
+    expect(uploads.results()).toEqual(outcomes);
     expect(outcomes).toHaveLength(2);
     expect(complete).toHaveBeenCalledOnce();
   });
@@ -267,7 +425,7 @@ describe('uploadSignal', () => {
     succeed(second.name);
 
     expect(uploads.progress()).toBe(100);
-    expect(uploads.uploaded()).toBe(true);
+    expect(uploads.results()).toEqual(outcomes);
     expect(uploads.failures()).toEqual([]);
     expect(outcomes.map((outcome) => outcome.file)).toEqual([first, second]);
     expect(uploads.uploadingFile()).toBeNull();
@@ -301,7 +459,11 @@ describe('uploadSignal', () => {
     http.expectOne(isUploadOf(first.name)).error(new ProgressEvent('error'));
     expect(uploads.progress()).toBe(50);
     expect(uploads.uploadingFile()).toBeNull();
-    expect(uploads.uploaded()).toBe(false);
+    expect(uploads.failures()).toEqual([{
+      status: 'failed',
+      file: first,
+      message: 'No response received. Check your connection and select Retry.',
+    }]);
 
     uploads.upload([first]).subscribe();
     expect(uploads.progress()).toBe(0);
@@ -347,8 +509,41 @@ describe('uploadSignal', () => {
 
     expect(uploadingAtOutcome).toEqual([true, true, true, true, false]);
     expect(uploads.uploading()).toBe(false);
-    expect(uploads.uploaded()).toBe(true);
+    expect(uploads.failures()).toEqual([]);
     expect(uploads.results().map((result) => result.file)).toEqual(files);
+  });
+
+  it.each([
+    { body: null },
+    { body: { message: 'Storage limit reached' } },
+    { body: { statusCode: 500, message: ['Internal error', 'Private server details'] } },
+  ])('uses HTTP 413 regardless of the response body ($body)', ({ body }) => {
+    const outcomes: UploadOutcome[] = [];
+    uploads.upload([first]).subscribe((outcome) => outcomes.push(outcome));
+    http.expectOne(isUploadOf(first.name)).flush(body, {
+      status: 413, statusText: 'Payload Too Large',
+    });
+    expect(outcomes).toEqual([{
+      status: 'rejected',
+      file: first,
+      message: 'This upload exceeds a file, transfer, or storage limit.',
+    }]);
+    expect(uploads.failures()).toHaveLength(0);
+  });
+
+  it.each([429, 503])('retries HTTP %i once and ignores conflicting response text', (status) => {
+    uploads.upload([first]).subscribe();
+    for (let attempt = 0; attempt < 2; attempt++) {
+      http.expectOne(isUploadOf(first.name)).flush(
+        { message: 'Invalid image', statusCode: 422 },
+        { status, statusText: 'Unavailable' },
+      );
+    }
+    expect(uploads.failures()).toEqual([{
+      status: 'failed',
+      file: first,
+      message: 'The server is busy. Try again in a moment.',
+    }]);
   });
 
   it('continues queued uploads after a failure and retains their outcomes', () => {
@@ -373,14 +568,16 @@ describe('uploadSignal', () => {
     }
     expect(uploads.uploading()).toBe(true);
     expect(uploads.failures()).toHaveLength(1);
-    expect(uploads.failures()[0]).toEqual({ status: 'failed', file: first });
+    expect(uploads.failures()[0]).toEqual({
+      status: 'failed', file: first, message: 'The server can’t save files right now. Try again later.',
+    });
 
     succeed('b.txt');
     succeed('c.txt');
     succeed('d.txt');
 
     expect(uploads.uploading()).toBe(false);
-    expect(uploads.uploaded()).toBe(false);
+    expect(uploads.failures()).toHaveLength(1);
     expect(uploads.results().map((result) => result.file)).toEqual([second, third, fourth]);
     expect(outcomes).toHaveLength(4);
     expect(complete).toHaveBeenCalledOnce();
@@ -390,7 +587,7 @@ describe('uploadSignal', () => {
   it.each(['empty body', 'empty token', 'no response', 'thrown error'] as const)(
     'continues uploading after an invalid response or request error (%s)',
     (failure) => {
-      const uploadFile = vi.spyOn(TestBed.inject(Api), 'uploadFileEvents');
+      const uploadFile = vi.spyOn(TestBed.inject(TransferApi), 'uploadFileEvents');
       for (let attempt = 0; attempt < 2; attempt++) {
         uploadFile.mockImplementationOnce(() => {
           if (failure === 'thrown error') {
@@ -414,7 +611,7 @@ describe('uploadSignal', () => {
       expect(outcomes.map((outcome) => outcome.status)).toEqual(['failed', 'uploaded']);
       expect(uploads.results().map((outcome) => outcome.file)).toEqual([second]);
       expect(uploads.uploading()).toBe(false);
-      expect(uploads.uploaded()).toBe(false);
+      expect(uploads.failures()).toEqual([{ status: 'failed', file: first }]);
     },
   );
 
@@ -427,21 +624,21 @@ describe('uploadSignal', () => {
 
     expect(uploads.failures()).toHaveLength(2);
     expect(uploads.results()).toHaveLength(1);
-    expect(uploads.uploaded()).toBe(false);
+    expect(uploads.completedFiles().size).toBe(1);
 
     uploads.upload([second]).subscribe();
     expect(uploads.uploading()).toBe(true);
-    expect(uploads.uploaded()).toBe(false);
+    expect(uploads.uploadingFile()).toBe(second);
     expect(uploads.results().map((result) => result.file)).toEqual([first]);
     expect(uploads.failures().map((failure) => failure.file)).toEqual([third]);
     http.expectNone(isUploadOf('a.txt'));
     succeed('b.txt');
 
-    expect(uploads.uploaded()).toBe(false);
+    expect(uploads.failures().map((failure) => failure.file)).toEqual([third]);
     expect(uploads.results().map((result) => result.file)).toEqual([first, second]);
     uploads.upload([third]).subscribe();
     succeed('c.txt');
-    expect(uploads.uploaded()).toBe(true);
+    expect(uploads.uploading()).toBe(false);
     expect(uploads.failures()).toEqual([]);
     expect(uploads.results().map((result) => result.file)).toEqual([first, second, third]);
   });
@@ -449,7 +646,7 @@ describe('uploadSignal', () => {
   it('ignores empty selections without changing idle or completed state', () => {
     uploads.upload([]).subscribe();
     expect(uploads.uploading()).toBe(false);
-    expect(uploads.uploaded()).toBe(false);
+    expect(uploads.results()).toEqual([]);
     http.expectNone(() => true);
 
     uploads.upload([first]).subscribe();
@@ -457,7 +654,7 @@ describe('uploadSignal', () => {
     const results = uploads.results();
     uploads.upload([]).subscribe();
 
-    expect(uploads.uploaded()).toBe(true);
+    expect(uploads.progress()).toBe(100);
     expect(uploads.results()).toBe(results);
     http.expectNone(() => true);
   });
@@ -490,7 +687,7 @@ describe('uploadSignal', () => {
     expect(firstOutcomes.map((outcome) => outcome.file)).toEqual(files.slice(0, 4));
     expect(secondOutcomes).toEqual([]);
     expect(uploads.uploading()).toBe(true);
-    expect(uploads.uploaded()).toBe(false);
+    expect(uploads.results()).toHaveLength(4);
     for (const file of files.slice(4)) {
       const request = http.expectOne(isUploadOf(file.name));
       expect(uploads.uploadingFile()).toBe(file);
@@ -503,7 +700,7 @@ describe('uploadSignal', () => {
     expect(uploads.results()).toHaveLength(6);
     expect(uploads.uploading()).toBe(false);
     expect(uploads.uploadingFile()).toBeNull();
-    expect(uploads.uploaded()).toBe(true);
+    expect(uploads.failures()).toEqual([]);
   });
 
   it('retains previous outcomes when adding a later selection', () => {
@@ -517,7 +714,7 @@ describe('uploadSignal', () => {
     expect(uploads.failures().map((failure) => failure.file)).toEqual([second]);
     succeed('c.txt');
     expect(uploads.results().map((result) => result.file)).toEqual([first, third]);
-    expect(uploads.uploaded()).toBe(false);
+    expect(uploads.failures().map((failure) => failure.file)).toEqual([second]);
   });
 
   it('preserves selection order for different files sharing a filename', () => {
@@ -540,7 +737,7 @@ describe('uploadSignal', () => {
       second,
       lastReplacement,
     ]);
-    expect(uploads.uploaded()).toBe(true);
+    expect(uploads.failures()).toEqual([]);
   });
 
   it('deduplicates the same File object within a selection and while it is active or queued', () => {
@@ -563,7 +760,7 @@ describe('uploadSignal', () => {
     succeed('c.txt');
     succeed('d.txt');
     expect(uploads.results()).toHaveLength(4);
-    expect(uploads.uploaded()).toBe(true);
+    expect(uploads.failures()).toEqual([]);
   });
 
   it('cancels an automatic retry and queued work before completing callers on destruction', () => {
@@ -582,7 +779,7 @@ describe('uploadSignal', () => {
         cancelled: active.cancelled,
         uploading: uploads.uploading(),
         uploadingFile: uploads.uploadingFile(),
-        uploaded: uploads.uploaded(),
+        completedFiles: uploads.completedFiles().size,
         progress: uploads.progress(),
       };
     }
@@ -596,7 +793,7 @@ describe('uploadSignal', () => {
       cancelled: true,
       uploading: false,
       uploadingFile: null,
-      uploaded: false,
+      completedFiles: 1,
       progress: 0,
     };
     expect(firstComplete).toHaveReturnedWith(expectedCompletionState);
@@ -615,11 +812,11 @@ describe('uploadSignal', () => {
     expect(request.cancelled).toBe(true);
     expect(uploads.uploading()).toBe(false);
     expect(uploads.uploadingFile()).toBeNull();
-    expect(uploads.uploaded()).toBe(false);
+    expect(uploads.results()).toEqual([]);
     uploads.upload([second]).subscribe();
     expect(uploads.uploadingFile()).toBe(second);
     succeed('b.txt');
-    expect(uploads.uploaded()).toBe(true);
+    expect(uploads.results().map((result) => result.file)).toEqual([second]);
   });
 
   it('cancels only one subscription and immediately starts waiting work from other selections', () => {
@@ -641,7 +838,7 @@ describe('uploadSignal', () => {
     succeed('b.txt');
     expect(uploads.uploadingFile()).toBeNull();
     expect(uploads.results().map((result) => result.file)).toEqual([first, second]);
-    expect(uploads.uploaded()).toBe(true);
+    expect(uploads.failures()).toEqual([]);
   });
 
   it('withdraws a queued selection without affecting active uploads', () => {
@@ -658,7 +855,7 @@ describe('uploadSignal', () => {
     succeed(second.name);
     succeed('c.txt');
     http.expectNone(() => true);
-    expect(uploads.uploaded()).toBe(true);
+    expect(uploads.failures()).toEqual([]);
     expect(uploads.results()).toHaveLength(3);
   });
 
@@ -674,12 +871,12 @@ describe('uploadSignal', () => {
     uploads.dismissFailure(first);
     expect(uploads.failures().map((failure) => failure.file)).toEqual([second]);
     expect(uploads.progress()).toBe(50);
-    expect(uploads.uploaded()).toBe(false);
+    expect(uploads.completedFiles().has(second)).toBe(false);
     uploads.dismissFailure(second);
     expect(uploads.failures()).toEqual([]);
     expect(uploads.results().map((result) => result.file)).toEqual([third]);
     expect(uploads.progress()).toBe(100);
-    expect(uploads.uploaded()).toBe(true);
+    expect(uploads.completedFiles().has(third)).toBe(true);
   });
 
   it('does not report completion when every failed file was removed without any success', () => {
@@ -689,7 +886,7 @@ describe('uploadSignal', () => {
 
     expect(uploads.failures()).toEqual([]);
     expect(uploads.uploading()).toBe(false);
-    expect(uploads.uploaded()).toBe(false);
+    expect(uploads.results()).toEqual([]);
   });
 
   it.each([204, 404])('removes an uploaded file using its server token after HTTP %s', (status) => {
@@ -705,10 +902,11 @@ describe('uploadSignal', () => {
     http.expectNone(() => true);
     deletion.subscribe(next);
     expect(uploads.deleting()).toBe(true);
+    expect(uploads.deletingFile()).toBe(file);
     expect(uploads.results()).toHaveLength(1);
     const request = http.expectOne({
       method: 'DELETE',
-      url: `/api/upload/group%2Fone/${encFilename}`,
+      url: `/api/v2/upload/group%2Fone/${encFilename}`,
     });
     expect(request.request.body).toBeNull();
 
@@ -716,9 +914,10 @@ describe('uploadSignal', () => {
 
     expect(next).toHaveBeenCalledExactlyOnceWith(undefined);
     expect(uploads.deleting()).toBe(false);
+    expect(uploads.deletingFile()).toBeNull();
     expect(uploads.results()).toEqual([]);
     expect(uploads.progress()).toBe(0);
-    expect(uploads.uploaded()).toBe(false);
+    expect(uploads.completedFiles().size).toBe(0);
   });
 
   it('retains uploaded files after a delete error and permits retry', () => {
@@ -729,7 +928,7 @@ describe('uploadSignal', () => {
     const error = vi.fn();
     uploads.deleteUploadedFile(first).subscribe({ error });
     http
-      .expectOne('/api/upload/group%2Fone/YS50eHQ')
+      .expectOne('/api/v2/upload/group%2Fone/YS50eHQ')
       .flush(
         { statusCode: 500, message: 'Storage unavailable' },
         { status: 500, statusText: 'Internal Server Error' },
@@ -738,11 +937,11 @@ describe('uploadSignal', () => {
     expect(error).toHaveBeenCalledExactlyOnceWith(expect.any(HttpErrorResponse));
     expect(uploads.results()).toBe(results);
     expect(uploads.deleting()).toBe(false);
-    expect(uploads.uploaded()).toBe(true);
+    expect(uploads.completedFiles().has(first)).toBe(true);
     expect(uploads.progress()).toBe(100);
 
     uploads.deleteUploadedFile(first).subscribe();
-    http.expectOne('/api/upload/group%2Fone/YS50eHQ').flush(null, {
+    http.expectOne('/api/v2/upload/group%2Fone/YS50eHQ').flush(null, {
       status: 204,
       statusText: 'No Content',
     });
@@ -757,13 +956,13 @@ describe('uploadSignal', () => {
     succeed(replacement.name);
 
     uploads.deleteUploadedFile(first).subscribe();
-    http.expectOne('/api/upload/group%2Fone/YS50eHQ').flush(null, {
+    http.expectOne('/api/v2/upload/group%2Fone/YS50eHQ').flush(null, {
       status: 204,
       statusText: 'No Content',
     });
 
     expect(uploads.results().map((result) => result.file)).toEqual([second]);
-    expect(uploads.uploaded()).toBe(true);
+    expect(uploads.completedFiles().size).toBe(1);
     expect(uploads.progress()).toBe(100);
   });
 
@@ -771,7 +970,7 @@ describe('uploadSignal', () => {
     uploads.upload([first]).subscribe();
     succeed(first.name);
     uploads.deleteUploadedFile(first).subscribe();
-    const deletion = http.expectOne('/api/upload/group%2Fone/YS50eHQ');
+    const deletion = http.expectOne('/api/v2/upload/group%2Fone/YS50eHQ');
     const replacement = new File(['replacement'], first.name);
     uploads.upload([replacement]).subscribe();
     http.expectNone(isUploadOf(first.name));
@@ -785,7 +984,7 @@ describe('uploadSignal', () => {
     expect(uploads.uploadingFile()).toBeNull();
 
     expect(uploads.results().map((result) => result.file)).toEqual([replacement]);
-    expect(uploads.uploaded()).toBe(true);
+    expect(uploads.completedFiles().has(first)).toBe(false);
   });
 
   it.each(['failure', 'unsubscribe'] as const)(
@@ -795,7 +994,7 @@ describe('uploadSignal', () => {
       succeed(first.name);
       const error = vi.fn();
       const subscription = uploads.deleteUploadedFile(first).subscribe({ error });
-      const deletion = http.expectOne('/api/upload/group%2Fone/YS50eHQ');
+      const deletion = http.expectOne('/api/v2/upload/group%2Fone/YS50eHQ');
       uploads.upload([second]).subscribe();
       http.expectNone(isUploadOf(second.name));
 
@@ -813,7 +1012,7 @@ describe('uploadSignal', () => {
       succeed(second.name);
       expect(uploads.results().map((result) => result.file)).toEqual([first, second]);
       expect(uploads.uploading()).toBe(false);
-      expect(uploads.uploaded()).toBe(true);
+      expect(uploads.failures()).toEqual([]);
     },
   );
 
@@ -828,7 +1027,7 @@ describe('uploadSignal', () => {
     succeed(second.name);
 
     uploads.deleteUploadedFile(first).subscribe();
-    const deletion = http.expectOne('/api/upload/group%2Fone/YS50eHQ');
+    const deletion = http.expectOne('/api/v2/upload/group%2Fone/YS50eHQ');
     uploads.deleteUploadedFile(second).subscribe({ error });
     expect(error).toHaveBeenCalledTimes(3);
     expect(uploads.deleting()).toBe(true);
@@ -845,7 +1044,7 @@ describe('uploadSignal', () => {
     const next = vi.fn();
     const error = vi.fn();
     uploads.deleteUploadedFile(first).subscribe({ next, error });
-    const deletion = http.expectOne('/api/upload/group%2Fone/YS50eHQ');
+    const deletion = http.expectOne('/api/v2/upload/group%2Fone/YS50eHQ');
     uploads.upload([second]).subscribe();
     http.expectNone(isUploadOf(second.name));
 
@@ -884,7 +1083,7 @@ describe('uploadSignal', () => {
       expect(uploads.failures()).toBe(failures);
       expect(uploads.uploading()).toBe(false);
       expect(uploads.deleting()).toBe(false);
-      expect(uploads.uploaded()).toBe(false);
+      expect(uploads.uploadingFile()).toBeNull();
       expect(uploads.progress()).toBe(0);
       http.expectNone(() => true);
     },
@@ -892,13 +1091,15 @@ describe('uploadSignal', () => {
 
   it('honors early unsubscribe even when a request completes synchronously', () => {
     const uploadFile = vi
-      .spyOn(TestBed.inject(Api), 'uploadFileEvents')
+      .spyOn(TestBed.inject(TransferApi), 'uploadFileEvents')
       .mockReturnValue(
         of(new HttpResponse({ body: { encFilename: 'YS50eHQ', filename: 'a.txt' } })),
       );
     uploads.upload([first, second]).pipe(take(1)).subscribe();
 
-    expect(uploadFile).toHaveBeenCalledExactlyOnceWith('group/one', first);
+    expect(uploadFile).toHaveBeenCalledExactlyOnceWith(
+      'group/one', { file: first, filename: first.name }, 'a'.repeat(43),
+    );
     expect(uploads.uploading()).toBe(false);
     expect(uploads.uploadingFile()).toBeNull();
     expect(uploads.results().map((result) => result.file)).toEqual([first]);
@@ -912,10 +1113,10 @@ describe('uploadSignal', () => {
 
     expect(uploads.uploading()).toBe(true);
     expect(uploads.uploadingFile()).toBe(second);
-    expect(uploads.uploaded()).toBe(false);
+    expect(uploads.results()).toHaveLength(1);
     succeed('b.txt');
     expect(uploads.uploading()).toBe(false);
     expect(uploads.uploadingFile()).toBeNull();
-    expect(uploads.uploaded()).toBe(true);
+    expect(uploads.results()).toHaveLength(2);
   });
 });

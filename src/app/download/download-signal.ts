@@ -1,16 +1,39 @@
-import { HttpResponse } from '@angular/common/http';
-import { computed, DestroyRef, DOCUMENT, inject, Signal, signal } from '@angular/core';
+import { computed, DestroyRef, inject, Signal, signal, WritableSignal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { catchError, concatMap, EMPTY, from, Observable, retry, tap, timer } from 'rxjs';
-import { Api } from '../api/api';
+import {
+  catchError,
+  concatMap,
+  defer,
+  EMPTY,
+  filter,
+  finalize,
+  from,
+  mergeMap,
+  Observable,
+  of,
+  retry,
+  Subject,
+  takeUntil,
+  tap,
+  timer,
+} from 'rxjs';
 import { FileListItem } from '../api/api.models';
-import { Transfer, transferProgress } from '../transfer-progress';
+import { SecureApi } from '../api/secure-api';
+import { StandardApi } from '../api/standard-api';
+import { TransferApi } from '../api/transfer-api';
+import { SecureSessionSignal, secureSessionSignal } from '../secure/secure-session-signal';
+import { SecureFile } from '../secure/secure-types';
+import { appendTransferBatch, Transfer, transferProgress } from '../transfer-progress';
+import { TransferExpirySignal } from '../transfer/transfer-expiry-signal';
+import { browserDownload } from './browser-download';
 
 interface DownloadItem extends Omit<FileListItem, 'thumbnailUrl' | 'thumbnailLargeUrl'> {
-  readonly thumbnailSrc: string | null;
+  readonly hasPreview: boolean;
+  readonly thumbnailSrc: Signal<string | null>;
   readonly thumbnailLargeSrc: string | null;
   readonly selected: boolean;
   readonly downloaded: boolean;
+  readonly expired: boolean;
 
   /** Selected for download and waiting or running. */
   readonly queued: boolean;
@@ -19,15 +42,26 @@ interface DownloadItem extends Omit<FileListItem, 'thumbnailUrl' | 'thumbnailLar
 }
 
 export interface DownloadSignal {
-  readonly files: Signal<DownloadItem[]>;
+  readonly secure: boolean;
+  readonly locked: Signal<boolean>;
+  readonly unlocking: Signal<boolean>;
+  readonly files: Signal<readonly DownloadItem[]>;
   readonly selectedCount: Signal<number>;
   readonly downloadedCount: Signal<number>;
-  readonly savedCount: Signal<number>;
   readonly failedCount: Signal<number>;
+  readonly expiredCount: Signal<number>;
   readonly loading: Signal<boolean>;
   readonly queuing: Signal<boolean>;
+  readonly canDownloadAll: Signal<boolean>;
+  readonly canRetry: Signal<boolean>;
   readonly progress: Signal<number>;
   readonly error: Signal<string | null>;
+
+  load(userSecret?: string): void;
+
+  lock(): void;
+
+  changeUuid(uuid: string): void;
 
   setSelected(file: DownloadItem, selected: boolean): void;
 
@@ -39,41 +73,64 @@ export interface DownloadSignal {
 }
 
 interface DownloadState {
-  readonly files: DownloadItem[];
+  readonly files: readonly DownloadItem[];
   readonly transfers: readonly Transfer<DownloadItem>[];
   readonly loading: boolean;
   readonly error: string | null;
 }
 
-/** Create in a component injection context. Loads once for the page's fixed UUID. */
+/** Create in a component injection context. Reset when the router reuses this page for a new link. */
 export function downloadSignal(uuid: string): DownloadSignal {
 
-  const api = inject(Api);
+  const api = inject(TransferApi);
 
-  const document = inject(DOCUMENT);
+  const secure = api instanceof SecureApi ? secureSessionSignal(api, () => uuid) : null;
+
+  const locked = computed(() => secure?.locked() ?? false);
+
+  const cancel = new Subject<void>();
+
+  const browser = browserDownload();
 
   const destroyRef = inject(DestroyRef);
 
   const state = signal<DownloadState>({
     files: [],
     transfers: [],
-    loading: true,
+    loading: false,
     error: null,
   });
 
-  const files = computed(() => state().files);
+  const expiry = new TransferExpirySignal(
+    () => uuid,
+    (reason) =>
+      reset(
+        reason === 'expired'
+          ? 'This transfer has expired.'
+          : 'Could not verify access to this transfer. Try again.',
+      ),
+  );
+
+  const files = computed(() =>
+    state().files.map((file) =>
+      expiry.isExpired(file.expiresAt) ? { ...file, expired: true, selected: false } : file,
+    ),
+  );
 
   const transfers = computed(() => state().transfers);
-
-  const queuing = computed(() => files().some((file) => file.queued));
 
   const counts = computed(() => {
 
     let selected = 0;
     let downloaded = 0;
     let failed = 0;
+    let expired = 0;
+    let queued = false;
 
     for (const file of files()) {
+      queued ||= file.queued;
+      expired += Number(file.expired);
+
       if (file.selected) {
         selected++;
         downloaded += Number(file.downloaded);
@@ -81,19 +138,37 @@ export function downloadSignal(uuid: string): DownloadSignal {
       }
     }
 
-    return { selected, downloaded, failed };
+    return { selected, downloaded, failed, expired, queued };
   });
 
-  const objectUrls = new Map<string, ReturnType<typeof setTimeout>>();
+  const queuing = computed(() => counts().queued);
+
+  const canDownloadAll = computed(() => !state().loading && !queuing() && counts().selected > 0);
+
+  const canRetry = computed(() => canDownloadAll() && counts().failed > 0);
+
+  function reset(message: string | null = null): void {
+
+    expiry.reset();
+
+    cancel.next();
+
+    secure?.lock();
+
+    browser.releaseUrls();
+
+    state.set({ files: [], transfers: [], loading: false, error: message });
+  }
 
   destroyRef.onDestroy(() => {
 
-    for (const [url, timer] of objectUrls) {
-      clearTimeout(timer);
-      URL.revokeObjectURL(url);
+    if (secure) {
+      reset();
+
+      return;
     }
 
-    objectUrls.clear();
+    browser.releaseUrls();
 
     state.update((current) => ({
       ...current,
@@ -102,37 +177,181 @@ export function downloadSignal(uuid: string): DownloadSignal {
     }));
   });
 
-  api
-    .listFiles(uuid)
-    .pipe(takeUntilDestroyed(destroyRef))
-    .subscribe({
-      next: ({ files }) =>
-        state.update((current) => ({
-          ...current,
-          files: files.map(({ thumbnailUrl, thumbnailLargeUrl, ...file }) => ({
-            ...file,
-            thumbnailSrc: thumbnailUrl ? api.thumbnailUrl(thumbnailUrl) : null,
-            thumbnailLargeSrc: thumbnailLargeUrl ? api.thumbnailUrl(thumbnailLargeUrl) : null,
-            selected: true,
-            downloaded: false,
-            queued: false,
-            downloading: false,
-            failed: false,
-          })),
-          loading: false,
-        })),
+  function secureEntry(file: DownloadItem): SecureFile {
 
-      error: () =>
+    return {
+      encFilename: file.encFilename,
+      name: file.filename,
+      size: file.size,
+      preview: file.hasPreview,
+    };
+  }
+
+  function showPreview(
+    thumbnail: WritableSignal<string | null>,
+    image: Blob,
+    expiresAt: string,
+  ): void {
+
+    const url = URL.createObjectURL(image);
+
+    thumbnail.set(url);
+
+    expiry
+      .whenExpired(expiresAt)
+      .pipe(
+        takeUntil(cancel),
+        takeUntilDestroyed(destroyRef),
+        finalize(() => {
+
+          thumbnail.set(null);
+
+          URL.revokeObjectURL(url);
+        }),
+      )
+      .subscribe();
+  }
+
+  function loadPreviews(
+    session: SecureSessionSignal,
+    rows: readonly (DownloadItem & { thumbnailSrc: WritableSignal<string | null> })[],
+  ): void {
+
+    // Hold the row's signal so reordering or selecting rows cannot redirect a preview.
+    from(rows)
+      .pipe(
+        filter((row) => row.hasPreview),
+        mergeMap(
+          (row) =>
+            defer(() => {
+
+              const { expiresAt, thumbnailSrc } = row;
+
+              if (!expiresAt || !expiry.canDownload(expiresAt)) {
+                return EMPTY;
+              }
+
+              return api.downloadThumbnail(uuid, row.encFilename).pipe(
+                concatMap((bytes) => {
+
+                  if (!bytes || !expiry.canDownload(expiresAt)) {
+                    return EMPTY;
+                  }
+
+                  return session.decrypt({
+                    entry: secureEntry(row),
+                    preview: true,
+                    deadline: expiry.localDeadline(expiresAt),
+                    bytes,
+                  });
+                }),
+                filter(() => expiry.canDownload(expiresAt)),
+                takeUntil(expiry.whenExpired(expiresAt)),
+                tap((image) => showPreview(thumbnailSrc, image, expiresAt)),
+              );
+            }).pipe(catchError(() => EMPTY)),
+          2,
+        ),
+        takeUntil(cancel),
+        takeUntilDestroyed(destroyRef),
+      )
+      .subscribe();
+  }
+
+  function thumbnail(path: string | null): string | null {
+
+    return path && api instanceof StandardApi ? api.thumbnailUrl(path) : null;
+  }
+
+  function load(userSecret = ''): void {
+
+    if (
+      destroyRef.destroyed ||
+      state().loading ||
+      files().length > 0 ||
+      (locked() && !userSecret)
+    ) {
+      return;
+    }
+
+    state.update((current) => ({ ...current, loading: true, error: null }));
+
+    const list = defer(() => api.listFiles(uuid)).pipe(
+      concatMap(({ files }) => (secure ? secure.decodeFiles(files) : of(files))),
+    );
+
+    const listing =
+      secure && locked() ? secure.unlock(userSecret).pipe(concatMap(() => list)) : list;
+
+    listing.pipe(takeUntil(cancel), takeUntilDestroyed(destroyRef)).subscribe({
+      next: (files) => {
+
+        const rows = files.map(({ thumbnailUrl, thumbnailLargeUrl, ...file }) => ({
+          ...file,
+          hasPreview: !!thumbnailUrl,
+          thumbnailSrc: signal(thumbnail(thumbnailUrl)),
+          thumbnailLargeSrc: thumbnail(thumbnailLargeUrl),
+          selected: true,
+          downloaded: false,
+          expired: false,
+          queued: false,
+          downloading: false,
+          failed: false,
+        }));
+
+        expiry.watchFiles(rows.map((row) => row.expiresAt));
+
+        state.update((current) => ({ ...current, files: rows, loading: false }));
+
+        if (secure) {
+          loadPreviews(secure, rows);
+        }
+      },
+      error: () => {
+
+        if (locked()) {
+          reset(
+            'Could not unlock these files. Check your transfer key and whether the link has expired.',
+          );
+
+          return;
+        }
+
+        // Retry a failed listing with the accepted key until the user relocks or access ends.
         state.update((current) => ({
           ...current,
           loading: false,
-          error: 'Could not load files. Reload this page to try again.',
-        })),
+          error: 'Could not load the file list.',
+        }));
+      },
     });
+  }
 
-  function settleTransfer(transfer: Transfer<DownloadItem>, status: 'complete' | 'failed'): void {
+  function changeUuid(next: string): void {
 
-    transfer.status.set(status);
+    if (next === uuid || destroyRef.destroyed) {
+      return;
+    }
+
+    reset();
+
+    uuid = next;
+
+    if (!secure) {
+      load();
+    }
+  }
+
+  if (!secure) {
+    load();
+  }
+
+  function settleTransfer(
+    transfer: Transfer<DownloadItem>,
+    status: 'complete' | 'failed' | 'expired',
+  ): void {
+
+    transfer.status.set(status === 'expired' ? 'failed' : status);
 
     const filename = transfer.file.encFilename;
 
@@ -146,7 +365,7 @@ export function downloadSignal(uuid: string): DownloadSignal {
 
       files[index] = {
         ...files[index],
-        downloaded: !failed,
+        downloaded: status === 'complete',
         queued: false,
         downloading: false,
         failed,
@@ -156,50 +375,13 @@ export function downloadSignal(uuid: string): DownloadSignal {
         files.unshift(...files.splice(index, 1));
       }
 
-      return { ...current, files };
+      const transfers =
+        status === 'expired'
+          ? current.transfers.filter((item) => item !== transfer)
+          : current.transfers;
+
+      return { ...current, files, transfers };
     });
-  }
-
-  function saveFile(response: HttpResponse<Blob>, file: DownloadItem): void {
-
-    if (response.body === null) {
-      throw new Error('The download response has no body.');
-    }
-
-    const link = document.createElement('a');
-
-    link.download = attachmentFilename(response.headers.get('Content-Disposition'), file.filename);
-    link.hidden = true;
-
-    const url = URL.createObjectURL(response.body);
-
-    try {
-
-      link.href = url;
-      document.body.append(link);
-      link.click();
-
-    } catch (error) {
-
-      URL.revokeObjectURL(url);
-
-      throw error;
-
-    } finally {
-
-      link.remove();
-    }
-
-    // Give the browser time to consume the Blob before releasing the download URL.
-    objectUrls.set(
-      url,
-      setTimeout(() => {
-
-        URL.revokeObjectURL(url);
-
-        objectUrls.delete(url);
-      }, 60_000),
-    );
   }
 
   function startDownloads(matches: (file: DownloadItem) => boolean): void {
@@ -212,7 +394,10 @@ export function downloadSignal(uuid: string): DownloadSignal {
 
     // Snapshot the displayed top-to-bottom order before failed rows can move.
     const batch = current.files
-      .filter((file) => file.selected && !file.queued && matches(file))
+      .filter(
+        (file) =>
+          file.selected && !file.queued && matches(file) && expiry.canDownload(file.expiresAt),
+      )
       .map((file) => new Transfer(file));
 
     if (batch.length === 0) {
@@ -229,30 +414,32 @@ export function downloadSignal(uuid: string): DownloadSignal {
           ? { ...file, downloaded: false, queued: true, downloading: false, failed: false }
           : file,
       ),
-      transfers: [
-        ...(queuing()
-          ? current.transfers.filter(
-            (transfer) =>
-              transfer.status() !== 'failed' || !accepted.has(transfer.file.encFilename),
-          )
-          : []),
-        ...batch,
-      ],
+      transfers: appendTransferBatch(current.transfers, batch, (file) =>
+        accepted.has(file.encFilename),
+      ),
     });
 
     from(batch)
       .pipe(
-        concatMap((transfer, index) =>
-          index === 0
+        concatMap((transfer, index) => {
+
+          if (!expiry.canDownload(transfer.file.expiresAt)) {
+            settleTransfer(transfer, 'expired');
+
+            return EMPTY;
+          }
+
+          return index === 0
             ? downloadFile(transfer)
-            : timer(250).pipe(concatMap(() => downloadFile(transfer))),
-        ),
+            : timer(250).pipe(concatMap(() => downloadFile(transfer)));
+        }),
+        takeUntil(cancel),
         takeUntilDestroyed(destroyRef),
       )
       .subscribe();
   }
 
-  function downloadFile(transfer: Transfer<DownloadItem>): Observable<HttpResponse<Blob>> {
+  function downloadFile(transfer: Transfer<DownloadItem>): Observable<Blob> {
 
     state.update((current) => ({
       ...current,
@@ -262,18 +449,44 @@ export function downloadSignal(uuid: string): DownloadSignal {
     }));
 
     return transfer
-      .request((file) => api.downloadFileEvents(uuid, file.encFilename))
-      .pipe(
-        tap((response) => {
+      .request((file) => {
 
-          saveFile(response, transfer.file);
+        // The file can expire while queued or between download attempts.
+        if (!expiry.canDownload(file.expiresAt)) {
+          throw new Error('File expired.');
+        }
+
+        return api.downloadFileEvents(uuid, file.encFilename);
+      })
+      .pipe(
+        concatMap(({ body, headers }) => {
+
+          if (!body) {
+            throw new Error('The download response has no body.');
+          }
+
+          const file = transfer.file;
+
+          // The encrypted attachment name must never replace the decrypted display name.
+          const disposition = secure ? null : headers.get('Content-Disposition');
+
+          const bytes = secure
+            ? secure.decrypt({ entry: secureEntry(file), preview: false, bytes: body })
+            : of(body);
+
+          return bytes.pipe(tap((blob) => browser.save(blob, file.filename, disposition)));
+        }),
+        tap(() => {
 
           settleTransfer(transfer, 'complete');
         }),
         retry(1),
         catchError(() => {
 
-          settleTransfer(transfer, 'failed');
+          settleTransfer(
+            transfer,
+            expiry.canDownload(transfer.file.expiresAt) ? 'failed' : 'expired',
+          );
 
           return EMPTY;
         }),
@@ -282,7 +495,7 @@ export function downloadSignal(uuid: string): DownloadSignal {
 
   function setSelected(file: DownloadItem, selected: boolean): void {
 
-    if (destroyRef.destroyed || queuing()) {
+    if (destroyRef.destroyed || queuing() || !expiry.canDownload(file.expiresAt)) {
       return;
     }
 
@@ -301,30 +514,32 @@ export function downloadSignal(uuid: string): DownloadSignal {
 
   function downloadAll(): void {
 
-    if (queuing()) {
-      return;
+    if (canDownloadAll()) {
+      startDownloads(() => true);
     }
-
-    startDownloads(() => true);
   }
 
   function retryFailed(): void {
 
-    if (queuing()) {
-      return;
+    if (canRetry()) {
+      startDownloads((file) => file.failed);
     }
-
-    startDownloads((file) => file.failed);
   }
 
   return {
+    secure: !!secure,
+    locked,
+    unlocking: computed(() => secure?.unlocking() ?? false),
+    canDownloadAll,
+    canRetry,
+    load,
+    changeUuid,
+    lock: () => reset(),
     files,
     selectedCount: computed(() => counts().selected),
     downloadedCount: computed(() => counts().downloaded),
-    savedCount: computed(
-      () => transfers().filter((transfer) => transfer.status() === 'complete').length,
-    ),
     failedCount: computed(() => counts().failed),
+    expiredCount: computed(() => counts().expired),
     loading: computed(() => state().loading),
     queuing,
     progress: transferProgress(transfers),
@@ -334,47 +549,4 @@ export function downloadSignal(uuid: string): DownloadSignal {
     downloadAll,
     retryFailed,
   };
-}
-
-function attachmentFilename(disposition: string | null, fallback: string): string {
-
-  if (!disposition) {
-    return fallback;
-  }
-
-  let plain: string | undefined;
-  let encoded: string | undefined;
-
-  const parameters = disposition.matchAll(
-    /(?:^|;)\s*([^=;\s]+)\s*=\s*(?:"((?:[^"\\]|\\.)*)"|([^;]*))/g,
-  );
-
-  for (const parameter of parameters) {
-    const name = parameter[1].toLowerCase();
-
-    const value =
-      parameter[2] !== undefined ? parameter[2].replace(/\\(.)/g, '$1') : parameter[3].trim();
-
-    if (name === 'filename') {
-      plain = value;
-    } else if (name === 'filename*') {
-      encoded = /^UTF-8'[^']*'(.*)$/i.exec(value)?.[1];
-    }
-  }
-
-  if (encoded) {
-    try {
-
-      const filename = decodeURIComponent(encoded);
-
-      if (filename) {
-        return filename;
-      }
-
-    } catch {
-      // A malformed extended filename can still have a usable plain filename.
-    }
-  }
-
-  return plain || fallback;
 }

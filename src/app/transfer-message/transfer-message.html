@@ -1,0 +1,12 @@
+<p-message
+  [attr.aria-live]="severity() === 'error' ? 'assertive' : 'polite'"
+  [attr.role]="severity() === 'secondary' ? 'status' : 'alert'"
+  [severity]="severity()"
+  [class.text-red-400]="textSeverity() === 'error'"
+  [class.text-orange-400]="textSeverity() === 'warn'"
+  [class.text-green-400]="textSeverity() === 'success'"
+  aria-atomic="true"
+  class="w-full bg-surface-800 wrap-anywhere shadow-none outline-none"
+>
+  <ng-content/>
+</p-message>

@@ -3,9 +3,7 @@
   "version": 1,
   "cli": {
     "packageManager": "npm",
-    "schematicCollections": [
-      "angular-eslint"
-    ]
+    "schematicCollections": ["angular-eslint"]
   },
   "newProjectRoot": "projects",
   "projects": {
@@ -28,12 +26,9 @@
             "outputMode": "static",
             "tsConfig": "tsconfig.app.json",
             "inlineStyleLanguage": "scss",
-            "allowedCommonJsDependencies": [
-              "no-sleep-app",
-              "qrcode"
-            ],
+            "allowedCommonJsDependencies": ["no-sleep-app", "qrcode"],
             "define": {
-              "__SNAP_COPY_API_BASE_URL__": "\"/api\"",
+              "__SNAP_COPY_API_BASE_URL__": "\"/api/v2\"",
               "__SNAP_COPY_BUILD_TIMESTAMP__": "null"
             },
             "assets": [
@@ -46,10 +41,7 @@
                 "input": "public"
               }
             ],
-            "styles": [
-              "src/tailwind.css",
-              "src/styles.scss"
-            ]
+            "styles": ["src/tailwind.css", "src/styles.scss"]
           },
           "configurations": {
             "production": {

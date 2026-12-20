@@ -1,9 +1,9 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { computed, DestroyRef, inject, Signal, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { finalize, firstValueFrom } from 'rxjs';
-import { Api } from '../api/api';
+import { firstValueFrom } from 'rxjs';
 import { SendSupportEmailRequest } from '../api/api.models';
+import { EmailApi } from '../api/email-api';
 
 export interface EmailSignal {
   readonly sending: Signal<boolean>;
@@ -24,7 +24,7 @@ interface EmailState {
 /** Create in a component injection context. Sends once per attempt, without automatic retries. */
 export function emailSignal(): EmailSignal {
 
-  const api = inject(Api);
+  const api = inject(EmailApi);
 
   const destroyRef = inject(DestroyRef);
 
@@ -45,15 +45,14 @@ export function emailSignal(): EmailSignal {
     try {
 
       const response = await firstValueFrom(
-        api.sendSupportEmail({ ...request }).pipe(
-          takeUntilDestroyed(destroyRef),
-          finalize(() => state.set(initialState)),
-        ),
+        api.sendSupportEmail(request).pipe(takeUntilDestroyed(destroyRef)),
       );
 
       if (response?.sent !== true) {
         throw new Error('The email response did not confirm acceptance.');
       }
+
+      state.set(initialState);
 
       return !destroyRef.destroyed;
 

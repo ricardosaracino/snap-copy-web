@@ -14,7 +14,7 @@ try {
 
 const cliUrl = new URL('../node_modules/@angular/cli/bin/ng.js', import.meta.url);
 
-const apiBaseUrl = process.env.API_BASE_URL ?? '/api';
+const apiBaseUrl = process.env.API_BASE_URL ?? '/api/v2';
 
 const buildTimestamp = new Date().toISOString();
 

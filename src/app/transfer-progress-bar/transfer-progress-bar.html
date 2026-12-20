@@ -1,0 +1,17 @@
+@if (progress(); as percent) {
+  <p-progressbar
+    [attr.aria-label]="label()"
+    [pt]="{ value: { class: 'transition-none' } }"
+    [showValue]="false"
+    [value]="percent()"
+    class="absolute inset-x-0 top-0 h-1 rounded-none"
+  />
+} @else {
+  <!-- Optimus coerces a bound undefined value to NaN, including in aria-valuenow. -->
+  <p-progressbar
+    [attr.aria-label]="label()"
+    [showValue]="false"
+    class="absolute inset-x-0 top-0 h-1 rounded-none"
+    mode="indeterminate"
+  />
+}

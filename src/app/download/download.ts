@@ -1,93 +1,108 @@
 import { Component, DestroyRef, effect, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute } from '@angular/router';
-import { ConfirmationService, MessageService } from '@openng/optimus-ui/api';
-import { Badge } from '@openng/optimus-ui/badge';
+import { ConfirmationService } from '@openng/optimus-ui/api';
 import { Button } from '@openng/optimus-ui/button';
 import { Card } from '@openng/optimus-ui/card';
-import { Message } from '@openng/optimus-ui/message';
-import { ProgressBar } from '@openng/optimus-ui/progressbar';
-import { Toast } from '@openng/optimus-ui/toast';
 import NoSleepApp from 'no-sleep-app';
-import { FileMetadata } from '../file-metadata/file-metadata';
-import { FilePreview } from '../file-preview/file-preview';
+import { FileDetails } from '../file-details/file-details';
+import { syncSecureTransferTitle } from '../page-seo';
+import { TransferKeyPrompt } from '../transfer-key-prompt/transfer-key-prompt';
+import { TransferMessage } from '../transfer-message/transfer-message';
+import { TransferProgressBar } from '../transfer-progress-bar/transfer-progress-bar';
+import { resetTransferScroll } from '../transfer-scroll';
+import { TransferStatus } from '../transfer-status/transfer-status';
+import { TransferSummary } from '../transfer-summary/transfer-summary';
 import { DownloadConfirmationDialog } from './download-confirmation-dialog/download-confirmation-dialog';
 import { downloadSignal } from './download-signal';
 
 @Component({
   host: {
-    class: 'block',
+    class: 'group flex min-h-full flex-col',
+    // Hide the outgoing gallery immediately while its child components finish animating.
+    '[attr.data-locked]': 'downloads.locked() || null',
+    '(window:pagehide)': 'downloads.secure && downloads.lock()',
   },
   imports: [
-    Badge,
     Button,
     Card,
     DownloadConfirmationDialog,
-    FileMetadata,
-    FilePreview,
-    Message,
-    ProgressBar,
-    Toast,
+    FileDetails,
+    TransferKeyPrompt,
+    TransferMessage,
+    TransferProgressBar,
+    TransferStatus,
+    TransferSummary,
   ],
-  providers: [ConfirmationService, MessageService],
+  providers: [ConfirmationService],
   selector: 'app-download',
   styleUrl: './download.scss',
   templateUrl: './download.html',
 })
 export class Download {
 
-  protected readonly downloads = downloadSignal(
-    inject(ActivatedRoute).snapshot.paramMap.get('uuid')!,
-  );
+  private readonly route = inject(ActivatedRoute);
 
-  protected readonly hasDownloadedAll = signal(false);
+  protected readonly uuid = signal(this.route.snapshot.paramMap.get('uuid')!);
+
+  protected readonly downloads = downloadSignal(this.uuid());
+
+  protected readonly hasStartedBatch = signal(false);
 
   private readonly confirmation = inject(ConfirmationService);
 
-  private readonly messages = inject(MessageService);
-
   private readonly destroyRef = inject(DestroyRef);
 
-  private readonly bulkActive = signal(false);
-
-  private noSleep: NoSleepApp | undefined;
+  private readonly noSleep = signal<NoSleepApp | null>(null);
 
   constructor() {
 
+    resetTransferScroll(this.uuid, this.downloads.locked);
+
+    if (this.downloads.secure) {
+      syncSecureTransferTitle(this.downloads.locked);
+    }
+
     this.destroyRef.onDestroy(() => this.stopNoSleep());
+
+    this.route.paramMap.pipe(takeUntilDestroyed()).subscribe((params) => {
+
+      const uuid = params.get('uuid')!;
+
+      if (this.uuid() !== uuid) {
+        this.resetBatch();
+        this.uuid.set(uuid);
+        this.downloads.changeUuid(uuid);
+      }
+    });
 
     effect(() => {
 
-      if (this.bulkActive() && !this.downloads.queuing()) {
-        this.bulkActive.set(false);
-        this.stopNoSleep();
+      if (this.downloads.locked()) {
+        this.resetBatch();
 
-        this.messages.add({
-          severity: this.downloads.failedCount() === 0 ? 'success' : 'error',
-          summary: 'Downloads finished',
-          detail: `${this.downloads.savedCount()} downloaded · ${this.downloads.failedCount()} failed`,
-        });
+        return;
+      }
+
+      if (this.noSleep() && !this.downloads.queuing()) {
+        this.stopNoSleep();
       }
     });
   }
 
   protected onDownloadAll(): void {
 
-    if (
-      this.downloads.loading() ||
-      this.downloads.queuing() ||
-      this.downloads.selectedCount() === 0
-    ) {
-      return;
-    }
-
-    if (!this.hasDownloadedAll()) {
-      this.hasDownloadedAll.set(true);
+    if (!this.hasStartedBatch()) {
       this.startDownloadBatch();
 
       return;
     }
 
     const count = this.downloads.selectedCount();
+
+    if (!this.downloads.canDownloadAll()) {
+      return;
+    }
 
     this.confirmation.confirm({
       header: 'Download selected files again?',
@@ -103,44 +118,58 @@ export class Download {
 
     if (
       this.destroyRef.destroyed ||
-      this.downloads.loading() ||
-      this.downloads.queuing() ||
-      (retryFailed ? this.downloads.failedCount() === 0 : this.downloads.selectedCount() === 0)
+      !(retryFailed ? this.downloads.canRetry() : this.downloads.canDownloadAll())
     ) {
       return;
     }
 
-    this.bulkActive.set(true);
-
     this.stopNoSleep();
 
-    const noSleep = new NoSleepApp({ strategy: 'wakeLock' in navigator ? 'wakeLock' : 'video' });
-
-    this.noSleep = noSleep;
-
-    void noSleep
-      .enable()
-      .catch(() => {
-        // Sleep prevention is best effort; downloads can continue if the browser refuses it.
-      })
-      .finally(() => {
-
-        if (this.noSleep !== noSleep) {
-          noSleep.disable();
-        }
-      });
+    void this.preventSleep();
 
     if (retryFailed) {
       this.downloads.retryFailed();
     } else {
+      this.hasStartedBatch.set(true);
       this.downloads.downloadAll();
+    }
+  }
+
+  private resetBatch(): void {
+
+    this.confirmation.close();
+
+    this.hasStartedBatch.set(false);
+
+    this.stopNoSleep();
+  }
+
+  private async preventSleep(): Promise<void> {
+
+    try {
+
+      const noSleep = new NoSleepApp({ strategy: 'wakeLock' in navigator ? 'wakeLock' : 'video' });
+
+      this.noSleep.set(noSleep);
+
+      await noSleep.enable();
+
+      // A pending wake lock can resolve after navigation or after a shorter batch.
+      if (this.noSleep() !== noSleep) {
+        noSleep.disable();
+      }
+
+    } catch {
+      // Downloads still work if the browser cannot start the video or acquire the lock.
     }
   }
 
   private stopNoSleep(): void {
 
-    this.noSleep?.disable();
+    const active = this.noSleep();
 
-    this.noSleep = undefined;
+    this.noSleep.set(null);
+
+    active?.disable();
   }
 }

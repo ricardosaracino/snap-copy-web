@@ -28,6 +28,10 @@ describe('AboutDialog', () => {
     );
     expect(dialog.textContent).toContain('Share files between devices using a link or QR code.');
     expect(dialog.textContent).toContain('No account required.');
+    expect(dialog.textContent).toContain('Keep the upload page open to add or remove files.');
+    expect(dialog.textContent).toContain('With Standard Share, anyone with the link');
+    expect(dialog.textContent).toContain('With Secure Share, send the transfer key separately');
+    expect(dialog.textContent).toContain('Your browser encrypts files, filenames, and previews');
     expect(dialog.querySelector('small')?.textContent?.trim()).toBe('© 2031 Ricardo Saracino');
     expect(
       Array.from(dialog.querySelectorAll('h2'), (heading) => heading.textContent?.trim()),
@@ -49,6 +53,8 @@ describe('AboutDialog', () => {
       'Tailwind CSS 4',
       'Optimus UI',
       'angularx-qrcode',
+      'libsodium',
+      '@scure/bip39',
       'NestJS',
       'Cloudflare',
       'DigitalOcean',

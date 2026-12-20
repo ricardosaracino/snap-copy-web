@@ -51,7 +51,7 @@ export class AboutDialog {
     {
       id: 'libraries',
       title: 'Supporting libraries',
-      technologies: ['angularx-qrcode', 'uuid', 'no-sleep-app'],
+      technologies: ['angularx-qrcode', 'uuid', 'no-sleep-app', 'libsodium', '@scure/bip39'],
     },
 
     {

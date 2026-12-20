@@ -1,11 +1,10 @@
-import { Component, inject, model, output } from '@angular/core';
+import { Component, inject, model, output, PendingTasks } from '@angular/core';
 import {
   FormGroupDirective,
   NonNullableFormBuilder,
   ReactiveFormsModule,
   Validators,
 } from '@angular/forms';
-import { MessageService } from '@openng/optimus-ui/api';
 import { Button } from '@openng/optimus-ui/button';
 import { Dialog } from '@openng/optimus-ui/dialog';
 import { InputText } from '@openng/optimus-ui/inputtext';
@@ -24,6 +23,8 @@ export class SupportDialog {
 
   readonly hidden = output<void>();
 
+  private readonly tasks = inject(PendingTasks);
+
   protected readonly supportMail = emailSignal();
 
   protected readonly supportForm = inject(NonNullableFormBuilder).group({
@@ -31,8 +32,6 @@ export class SupportDialog {
     subject: ['', [Validators.required, Validators.pattern(/\S/)]],
     body: ['', [Validators.required, Validators.pattern(/\S/)]],
   });
-
-  private readonly messages = inject(MessageService);
 
   protected async onSupportSubmit(element: HTMLFormElement): Promise<void> {
 
@@ -52,6 +51,8 @@ export class SupportDialog {
 
     this.supportForm.disable({ emitEvent: false });
 
+    const finish = this.tasks.add();
+
     try {
 
       const sent = await this.supportMail.send({
@@ -62,17 +63,13 @@ export class SupportDialog {
 
       if (sent) {
         this.visible.set(false);
-
-        this.messages.add({
-          severity: 'success',
-          summary: 'Message sent',
-          detail: 'Your support request has been submitted.',
-        });
       }
 
     } finally {
 
       this.supportForm.enable({ emitEvent: false });
+
+      finish();
     }
   }
 

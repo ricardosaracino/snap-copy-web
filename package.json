@@ -1,11 +1,12 @@
 {
   "name": "snap-copy-web",
-  "version": "1.2.0",
+  "version": "2.0.0",
   "scripts": {
     "ng": "ng",
     "start": "node scripts/ng-with-env.mjs serve",
     "build": "node scripts/ng-with-env.mjs build",
     "postbuild": "node scripts/validate-csp.mjs",
+    "check": "npm run format:check && npm run lint && npm run test:config && npm test -- --watch=false && npm run build",
     "watch": "node scripts/ng-with-env.mjs build --watch --configuration development",
     "test": "ng test",
     "test:config": "node --test \"scripts/*.spec.mjs\"",
@@ -33,7 +34,9 @@
     "@openng/icons": "^1.0.0",
     "@openng/optimus-ui": "^2.1.0",
     "@openng/optimus-ui-themes": "^2.1.0",
+    "@scure/bip39": "2.5.0",
     "angularx-qrcode": "^22.0.1",
+    "libsodium-wrappers-sumo": "0.8.4",
     "no-sleep-app": "1.1.2",
     "rxjs": "~7.8.0",
     "tslib": "^2.3.0",

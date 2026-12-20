@@ -12,6 +12,8 @@ export class ShareDialog {
 
   readonly uuid = input.required<string>();
 
+  readonly secure = input(false);
+
   readonly visible = model(false);
 
   readonly hidden = output<void>();
@@ -20,6 +22,10 @@ export class ShareDialog {
 
   // Only evaluated when the browser opens the QR dialog, never during prerendering.
   protected readonly downloadUrl = computed(
-    () => new URL(`download/${encodeURIComponent(this.uuid())}`, this.document.baseURI).href,
+    () =>
+      new URL(
+        `${this.secure() ? 'secure/' : ''}download/${encodeURIComponent(this.uuid())}`,
+        this.document.baseURI,
+      ).href,
   );
 }

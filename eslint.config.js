@@ -14,6 +14,19 @@ module.exports = defineConfig([
 
   {
     files: ['**/*.{ts,js,mjs,cjs}'],
+    rules: {
+      'padding-line-between-statements': [
+        'error',
+        { blankLine: 'never', prev: ['import', 'cjs-import'], next: ['import', 'cjs-import'] },
+        // ESLint also matches expressions starting with import(), which run at call time.
+        { blankLine: 'any', prev: 'expression', next: '*' },
+        { blankLine: 'any', prev: '*', next: 'expression' },
+      ],
+    },
+  },
+
+  {
+    files: ['**/*.{ts,js,mjs,cjs}'],
     ignores: testFiles,
     plugins: { prettier },
     rules: { 'prettier/prettier': 'error' },

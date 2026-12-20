@@ -1,3 +1,4 @@
+import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { FilePreview } from './file-preview';
 
@@ -42,6 +43,24 @@ describe('FilePreview', () => {
     pointer('pointerenter', pointerType);
     advance(100);
   }
+
+  it('updates only the preview as a secure thumbnail arrives and falls back to it on hover', () => {
+    const source = signal<string | null>(null);
+    fixture.componentRef.setInput('src', source.asReadonly());
+    fixture.componentRef.setInput('largeSrc', null);
+    fixture.detectChanges();
+    expect(host.querySelector('img')).toBeNull();
+
+    source.set('blob:decoded');
+    fixture.detectChanges();
+    thumbnail = host.querySelector('img')!;
+    expect(thumbnail.getAttribute('src')).toBe('blob:decoded');
+    hover();
+    expect(preview()?.getAttribute('src')).toBe('blob:decoded');
+    source.set(null);
+    fixture.detectChanges();
+    expect(host.querySelector('img')).toBeNull();
+  });
 
   it('allows portrait thumbnails to shrink into the square without cropping', () => {
     // The default grid minimum lets a tall image stretch the row beyond the thumbnail.

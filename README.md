@@ -1,22 +1,30 @@
 # Snap Copy Web
 
 **[Open Snap Copy](https://snapcopy.cc/)** · [Setup](#getting-started) ·
-[Checks](#commands-and-checks) · [File transfers](#application-behavior) ·
-[API configuration](#api-configuration) · [Deployment](#build-and-deployment) ·
+[Checks](#commands-and-checks) · [Architecture](#architecture) · [File transfers](#application-behavior) ·
+[API configuration](#api-configuration) · [Deployment](#build-and-deployment) · [Changelog](CHANGES.md) ·
 [Privacy Policy](#privacy-policy) · [License](#license)
 
-Snap Copy lets you share files between devices with a download link or QR code. Choose your files
-or drop them onto the page. Once a file uploads successfully, open **Share** and scan the code
-or open the link on another device. You don't need an account. Anyone with the sharing link can
-access the files while they're available.
+Share files between devices with a link or QR code. You don't need an account.
+
+| Mode                                | Start a transfer                                              | What recipients need                                        |
+|-------------------------------------|---------------------------------------------------------------|-------------------------------------------------------------|
+| [Standard Share](#upload-and-share) | Choose or drop files on the homepage.                         | The link or QR code gives anyone access to available files. |
+| [Secure Share](#secure-share)       | Select **Secure Copy**, set a key, then choose or drop files. | The link or QR code and the key, sent separately.           |
+
+Once the app confirms a file is available, select **Standard Share** or **Secure Share** to get
+the link and QR code. Keep the upload page open to add or remove files. Refreshing the page,
+selecting the logo or switching modes starts a new transfer. Files you leave behind stay
+available through the original link until they expire.
 
 `snap-copy-web` is the Angular 22 frontend for Snap Copy. It uses TypeScript 6, RxJS, Tailwind CSS 4,
-SCSS, and Optimus UI.
-The separate [Snap Copy API](https://github.com/ricardosaracino/snap-copy-api) handles storage,
-previews, support email, and cleanup. Its default cleanup window is about an hour.
+SCSS, and Optimus UI. The [Snap Copy API](https://github.com/ricardosaracino/snap-copy-api)
+handles storage, Standard Share previews, support email and cleanup. Each file expires
+independently, one hour after its upload finishes on `snapcopy.cc`.
 
-The footer links to the [Android APK](https://github.com/ricardosaracino/snapcopy-android/tree/main/releases/latest/download)
-and [Snap Copy for Windows on the Microsoft Store](https://apps.microsoft.com/detail/9n5r51nhg5rn?hl=en-US&gl=CA).
+The footer links to the [Android APK](https://github.com/ricardosaracino/snapcopy-android/raw/refs/heads/main/releases/latest/download/snapcopy.apk),
+[Snap Copy for Windows](https://apps.microsoft.com/detail/9n5r51nhg5rn?hl=en-US&gl=CA), and
+[Snap Scrape for Chrome](https://chromewebstore.google.com/detail/snap-scrape/phjhhaebghiidafogammhkgmnodakgfa).
 
 ## Getting started
 
@@ -24,7 +32,9 @@ Check your local tool versions with `node --version` and `npm --version`.
 
 - Use a Node.js version that matches `^22.22.3 || ^24.15.0 || >=26.0.0`.
 - Use npm 11.16.0, as specified by `packageManager` in [package.json](package.json).
-- To upload, download, or send support messages locally, run the API at `http://localhost:3000`.
+- To upload, download, or send support messages locally, run the
+  [matching API](https://github.com/ricardosaracino/snap-copy-api#local-development) at
+  `http://localhost:3000`. Sending support messages requires working mail credentials on the API.
   Builds and automated tests can run without a live API.
 
 Install the locked dependencies and start the frontend from the repository root.
@@ -35,7 +45,7 @@ npm start
 ```
 
 Open `http://localhost:4200/`. The development server reloads when you change source files and
-proxies `/api/**` to the local API. You don't need a local environment file for the default API
+proxies `/api/v2/**` to the local API. You don't need a local environment file for the default API
 address. To use a different one, copy [.env.example](.env.example) to `.env` and follow
 [API configuration](#api-configuration).
 
@@ -46,8 +56,8 @@ Check that your terminal and IDE use a supported Node version. In Windows PowerS
 
 The repository's `allowScripts` policy approves `@parcel/watcher`, `esbuild`, `lmdb`, and
 `msgpackr-extract` by package name, including future versions. npm 11.16.0 warns about unreviewed
-install scripts but still runs them by default. To see which packages need review without
-changing the policy, run:
+install scripts but still runs them by default. The following command lists packages that
+need review without changing the policy.
 
 ```bash
 npm approve-scripts --allow-scripts-pending
@@ -64,27 +74,28 @@ These commands use the tools installed in the project.
 | Task                                             | Command                     |
 |--------------------------------------------------|-----------------------------|
 | Development server                               | `npm start`                 |
+| Release checks and production build              | `npm run check`             |
 | Production build, including postbuild processing | `npm run build`             |
 | Watch a development build                        | `npm run watch`             |
 | Unit tests once                                  | `npm test -- --watch=false` |
 | Unit tests in watch mode                         | `npm test`                  |
-| Environment launcher and CSP validation tests    | `npm run test:config`       |
+| Build, formatting, and configuration tests       | `npm run test:config`       |
 | All lint checks                                  | `npm run lint`              |
-| TypeScript and template lint                     | `npm run lint:app`          |
+| TypeScript, template, and script lint            | `npm run lint:app`          |
 | CSS and SCSS lint                                | `npm run lint:styles`       |
 | Apply supported lint fixes                       | `npm run lint:fix`          |
 | Format the project                               | `npm run format`            |
 | Check project formatting                         | `npm run format:check`      |
 
-Before submitting an application change, run the following checks from the repository root.
+Before submitting an application change, run the release checks from the repository root.
 
 ```bash
-npm test -- --watch=false
-npm run test:config
-npm run lint
-npm run format:check
-npm run build
+npm run check
 ```
+
+This checks formatting, runs both linters, runs configuration and unit tests, then builds the
+production site and validates its CSP placeholders. It stops at the first failure. The table
+lists the individual commands for rerunning a failed step.
 
 `npm start`, `npm run build`, and `npm run watch` embed their startup time in the application.
 About displays it beneath the version in UTC as `Built yyyyMMddHHmm`, for example,
@@ -94,35 +105,201 @@ Direct Angular CLI commands and unit tests omit the timestamp by default.
 
 App tests run through the Angular CLI unit-test builder with Vitest and jsdom. The `.spec.ts`
 files sit alongside the components and state helpers they test. `test:config` uses Node's test
-runner to check environment loading and the CSP postbuild script. End-to-end testing isn't set up.
+runner to check the build launcher, CSP validation, crawler metadata, formatting, and lint rules.
+End-to-end testing isn't set up.
 
 To format just the file you're working on, use
-`npx --no-install prettier --write path/to/changed-file`. ESLint checks TypeScript, templates,
-accessibility, and Tailwind classes. Stylelint checks CSS and SCSS. Prettier uses
+`npm exec --no -- prettier --write "path/to/changed-file"`. ESLint checks TypeScript, scripts,
+templates, accessibility, and Tailwind classes. Stylelint checks CSS and SCSS. Prettier preserves
+the spacing in tests and HTML templates. The project formatting rules live in
 [.editorconfig](.editorconfig), [.prettierrc](.prettierrc), and [.prettierignore](.prettierignore).
+[.gitattributes](.gitattributes) keeps text files on LF line endings across platforms.
 You'll find the repository conventions and required checks in [AGENTS.md](AGENTS.md).
 
 To generate a component with the local CLI, run
 `npm run ng -- generate component component-name`.
 
+## Architecture
+
+The upload and download components handle the file picker, dialogs and other browser interactions.
+The [upload](src/app/upload/upload-signal.ts) and [download](src/app/download/download-signal.ts)
+signals manage queues, retries, cancellation and which actions are available. Both use the
+[`TransferApi`](src/app/api/transfer-api.ts) HTTP contract. The dashed arrows show when the
+signals use a Secure Share session.
+
+```mermaid
+flowchart TD
+  Upload --> send[uploadSignal]
+  Download --> receive[downloadSignal]
+  SupportDialog --> mail[emailSignal]
+  send --> sender[senderSignal]
+  sender -.-> session[secureSessionSignal]
+  receive -.-> session
+  session --> worker["Secure Share worker"]
+  sender --> transfer[TransferApi]
+  receive --> transfer
+  transfer -->|Default| standard[StandardApi]
+  transfer -->|Secure routes| secure[SecureApi]
+  mail --> email[EmailApi]
+  standard -->|/api/v2| backend[Snap Copy API]
+  secure -->|/api/v2/secure| backend
+  email -->|/api/v2/mail| backend
+```
+
+[App configuration](src/app/app.config.ts) provides `StandardApi` by default. The
+[secure routes](src/app/app.routes.ts) provide `SecureApi` to the same components.
+[`EmailApi`](src/app/api/email-api.ts) uses the same [public API base](#api-configuration) on
+every route. The server enforces upload limits. The browser uses sizes to display file details
+and progress, and HTTP status codes to decide how to handle errors.
+
+The [sender signal](src/app/upload/sender-signal.ts) keeps the write token in memory and retries
+manifest publication independently of file uploads. Each
+[secure session](src/app/secure/secure-session-signal.ts) owns a
+[worker](src/app/secure/secure.worker.ts) for encryption, decryption and preview generation.
+Locking the session terminates the worker and discards its keys.
+
 ## Application behavior
+
+### Secure Share
+
+1. Select **Secure Copy** (closed lock) or open `/secure` over HTTPS or localhost. On narrow
+   screens, only the lock icon appears. **Standard Copy** (open lock) switches back.
+2. Choose **Generate passphrase** for six random words or enter a unique key. We recommend at
+   least 16 characters. The minimum is four. Use the eye icons to check each entry and save
+   the key somewhere safe. Snap Copy can’t recover it.
+3. Confirm the key and select **Continue**. This step stays on your device. Choose or drop
+   files. The transfer clock starts when the first encrypted file is ready to upload.
+4. Select **Secure Share** once the browser has saved the encryption details and confirmed at
+   least one file is available. If saving those details fails, **Retry Secure Share** sends
+   them again without uploading the files a second time.
+5. Send the key separately from the link or QR code. Both point to `/secure/download/:uuid`.
+   Recipients enter the key and select **Continue** to see the files. **Download** saves the
+   checked files. **Relock files** hides the list and requires the key again.
+
+The server receives encrypted names, files and optional previews. It can see encrypted sizes,
+file counts, preview availability and request times. Encrypted originals, previews and the
+manifest count toward the transfer size limit. Use a strong key because anyone who obtains
+the manifest can try guesses offline.
+
+#### Secure upload and download requests
+
+When the first encrypted file is ready, the sender calls `PUT /api/v2/secure/transfer/:uuid`.
+With the returned token, the browser sends `PUT /api/v2/secure/manifest/:uuid` and the first
+`POST /api/v2/secure/upload/:uuid` in parallel. The upload queue continues while the manifest
+is pending. The browser retries a failed manifest request once automatically.
+Each multipart upload sends an encrypted file and optional encrypted preview with the same
+encrypted filename. Retrying a file reuses the encrypted bytes and filename.
+The sender deletes a file and its preview with one `DELETE /api/v2/secure/upload/:uuid/:encFilename`.
+
+Recipients fetch `GET /api/v2/secure/manifest/:uuid` first. The browser checks for a future
+`Transfer-Expires-At` deadline before sending the manifest to the worker. Once it unlocks the key,
+`GET /api/v2/secure/download/:uuid` returns the same listing fields as Standard Share, with
+encrypted names and stored byte counts. The worker uses [libsodium](https://github.com/jedisct1/libsodium.js) to
+decrypt names, previews and downloads. See the [v2 wire format](#secure-share-v2-format)
+and [compatibility tests](src/app/secure/secure-crypto.spec.ts).
+
+Earlier binary manifests, encrypted file lists and object IDs are incompatible with this format.
+Without a matching API, secure operations fail without sending plaintext. Switching to Secure
+Share keeps the original document and its security policy. Review the
+[deployment requirements](https://github.com/ricardosaracino/snap-copy-ops#production-layout)
+and [CSP for all entry points](https://github.com/ricardosaracino/snap-copy-ops#csp-compatibility)
+before releasing a new build.
+
+#### Secure Share v2 format
+
+Both manifest requests use `application/json`. The API stores the same fields in `manifest.json`.
+The following values come from the [compatibility fixture](src/app/api/test/manifest.ts).
+
+```json
+{
+  "version": 2,
+  "kdf": {
+    "algorithm": "Argon2id",
+    "iterations": 2,
+    "memoryMiB": 64
+  },
+  "salt": "CAgICAgICAgICAgICAgICA",
+  "nonce": "CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJ",
+  "wrappedTransferKey": "BWv69VQUnOmGa3ZGn3Uff4O-tWMJ91Xdmk8rA0uPNmN-Y0E72FVupmNeh0yXWHsw"
+}
+```
+
+- Generate a fresh 16-byte salt and 24-byte nonce per transfer. Encode each of these and the
+  48-byte wrapped transfer key as unpadded Base64URL. Only the fields and parameters shown
+  above are accepted. The manifest excludes filenames, file lists and sender credentials.
+- Normalize the typed key (`userSecret`) to NFC, encode it as UTF-8 and derive a 32-byte
+  wrapping key using Argon2id13 with two operations and 64 MiB. XChaCha20-Poly1305-IETF wraps
+  a random 32-byte `transferKey`. The authenticated data is `snap-copy/v2/<uuid>/wrap` followed by
+  ASCII `SCP2`, the two parameter bytes (`02 40` in hex), the decoded salt and the decoded nonce.
+  JSON whitespace and field order do not affect authentication.
+- Derive two 32-byte libsodium subkeys with context `SnapCopy`. ID 1 protects filenames and
+  ID 2 protects streams. Encrypt each UTF-8 filename with XChaCha20-Poly1305-IETF and a new
+  24-byte nonce. Authenticate `snap-copy/v2/<uuid>/name` followed by the same `SCP2` prefix,
+  parameter bytes, decoded salt and decoded wrapping nonce, then the decoded wrapped key.
+  Encode the nonce, ciphertext and tag together as unpadded Base64URL. Pass the resulting
+  `encFilename` unchanged on every request for that file.
+- Each original and preview uses an independent XChaCha20-Poly1305 secretstream. Authenticate
+  `snap-copy/v2/<uuid>/file/<encFilename>` or `snap-copy/v2/<uuid>/preview/<encFilename>`
+  on every record. The 24-byte header precedes 1 MiB plaintext chunks with 17 bytes of
+  overhead per chunk. Use `TAG_MESSAGE` until the last record, which uses `TAG_FINAL`.
+  Empty files use one empty final record. Check framing and tags before releasing the bytes.
+- The browser creates optional WebP previews up to 640 pixels on the longest side and 1 MiB
+  before encryption. The API stores the preview with the same token under `.thumbs`.
+  Each transfer has an `access.json` with the sender token digest and expiry. The API lists
+  encrypted files directly from the group directory, excluding the access record and manifest.
+
+### File and transfer expiration
+
+In Standard Share and Secure Share, each file is available for up to one hour after its upload
+finishes. For example, if you upload a file at 2:00 PM and another at 2:45 PM, the first expires
+at 3:00 PM and the second at 3:45 PM. The sender can remove either file earlier.
+
+Both pages display the API's `expiresAt` in local time. After each successful upload, the
+browser checks the listing. Uploads that finish during a check share one follow-up request.
+Only files with a confirmed future deadline can enable the Share button and QR code.
+
+- **Unable to verify** means both attempts to fetch the listing failed and this file has
+  no previously confirmed deadline. Select **Retry expiration check** to check again without
+  resending files. Previously confirmed times remain in effect.
+- **Expired** means the deadline has passed or the listing returned a missing or invalid
+  expiration time. The row stays visible, its preview disappears and downloads and retries
+  skip it. Secure Share also cancels pending preview requests and releases decrypted preview
+  URLs for that file. A fresh listing omits files the API no longer serves.
+
+Only successful sender operations can extend transfer access. A completed upload, a saved
+Secure Share manifest or a successful file deletion can move the deadline. A rejected upload,
+a failed deletion or a recipient download leaves the deadline unchanged. An upload must finish
+while the transfer is still active. When access ends, the upload page starts fresh. Secure Share
+clears its keys and returns to the key prompt. Refresh the download page to see files added later.
 
 ### Upload and share
 
-- Choose or drop files up to 100,000,000 bytes each. Uploads start automatically and run one
+- Choose or drop files. Uploads start automatically and run one
   file at a time. New selections appear at the top of the list and join the end of the queue.
-  Within a selection, files keep the order supplied by the picker or drop.
-- The app keeps the first valid file for each exact filename, including failed files. A failed
-  upload gets one automatic retry. **Retry** queues the remaining failures in their original
-  order after pending uploads. To replace a file with another of the same name, remove it first.
-- **Share** becomes available once at least one file uploads successfully. It shows an SVG QR code
-  and a download link for the current group.
-- Removing a completed upload asks the API to delete it. An already missing file counts as removed.
-  Other errors restore the row and its preview so you can try again. You can't remove files while
-  an upload or deletion is in progress.
-- Each new instance of the upload page creates a new group identifier. Reloading starts a new
-  session, so previous uploads won't appear in the UI. Closing the page doesn't delete files from
-  the server. Links you've already shared keep working until the files expire or are removed.
+  Within a selection, files keep the order supplied by the picker or drop. A mixed drop uploads
+  individual files and skips folders. Zip a folder to send it as one file.
+- The app keeps the first file for each exact filename, including files with temporary failures.
+  To replace a file with another of the same name, remove it first.
+- The API checks file size, filename length, file count, transfer size and available storage.
+  Both modes show the filename and the reason for a rejection or failure above the file list.
+- **Standard Share** becomes available once the API confirms at least one file is available.
+  It shows an SVG QR code and a download link for the current group.
+- Removing a completed upload keeps its row and preview visible with a spinner until the API
+  confirms removal. An already missing file counts as removed. Other errors leave the file in
+  place so you can try again. You can't remove files while an upload or deletion is in progress.
+- Leaving or refreshing the upload page clears the sender token, even when the browser caches
+  the page for back navigation. Closing the page doesn't delete files from the server.
+
+#### Rejected and failed uploads
+
+| Result       | What happened                                                                                                        | What to do                                                                                                                   |
+|--------------|----------------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------|
+| **Rejected** | The API or proxy returned HTTP 400, 413, 415 or 422. The app removes the file from the list, totals and retry queue. | Check the message and choose a corrected file. You can reuse its name immediately. The message clears on the next selection. |
+| **Failure**  | The upload failed twice, including cases where the browser received no response. The file stays in the list.         | Follow the message. **Retry** queues failed files in their original order after pending uploads.                             |
+
+HTTP 413 can indicate a file, transfer or storage limit. A browser may finish sending the file
+before it receives that response. [Upload feedback](src/app/upload/upload-error.ts) uses the
+HTTP status without trying to infer a particular limit from the file size or response text.
 
 [uploadSignal](src/app/upload/upload-signal.ts) manages the queue. The
 [upload page](src/app/upload/upload.ts) keeps row order stable across retries and releases
@@ -132,21 +309,21 @@ temporary image URLs when previews change, files are removed, or you leave the p
 
 The download page loads the group's file list once. It shows filenames, sizes, and available
 thumbnails in the order the API returns them. Reload the page to see later uploads. An empty
-list can mean the files expired or were removed. If the list fails to load, the page prompts
-you to reload.
+list can mean the files expired or were removed. In either mode, select **Try again** if the
+file list fails to load. After Secure Share accepts the key, you can retry the listing without
+entering the key again until you relock the files or the transfer ends.
 
-- Each file starts checked. Use the circular checkbox beside its download button to exclude it.
+- Each available file starts checked. Use the circular checkbox beside its download button to exclude it.
   Unchecked files show **Ignored** and are skipped by individual downloads, batches, and retries.
   Check the file again to include it. Selection is disabled while transfers are in progress.
 - You can download checked files individually or as a batch. When a batch starts, it takes a snapshot
   of the checked files from top to bottom, then downloads one file at a time with a 250 ms pause
   between files.
 - Each file gets one automatic retry. If both attempts fail, its row moves to the top and the
-  batch carries on with the remaining files. **Retry failed files** starts a batch with only the
-  checked files that failed.
+  batch carries on with the remaining files. **Retry** shows the number of checked files that
+  failed and starts a batch with just those files.
 - The status above the list counts completed downloads among the checked files, including
-  earlier downloads on this page. The completion notification counts the batch that just ended.
-  Ignored files are excluded from progress and download counts.
+  earlier downloads on this page. Ignored files are excluded from progress and download counts.
   Download controls are disabled while transfers are in progress, or when no files are checked.
 - The first batch starts immediately. For later batches, **Download** asks you to confirm the
   number of checked files. A file counts as downloaded when the browser receives the save request.
@@ -155,9 +332,11 @@ you to reload.
   or a video fallback otherwise. This isn't guaranteed to work, but downloads continue if the
   request is refused. The app releases sleep prevention when the batch ends or the page is destroyed.
 
-[downloadSignal](src/app/download/download-signal.ts) manages transfers and saves Blob responses,
-using the attachment name from `Content-Disposition` when available and the listed filename
-otherwise. If a thumbnail fails to load, the page shows a file icon instead.
+[downloadSignal](src/app/download/download-signal.ts) passes completed files to the
+[browser download helper](src/app/download/browser-download.ts). Standard Share uses the
+attachment name from `Content-Disposition` when available and falls back to the listed name.
+Secure Share uses the locally decrypted name. A file icon takes the place of a missing or
+unreadable preview.
 
 ### Transfer progress
 
@@ -184,21 +363,33 @@ Adding files during a run can lower the percentage because the totals grow. Igno
 are excluded from both totals.
 
 The app recalculates queue totals when files enter or leave the queue or change status.
-Between those changes, progress events update only the active transfers.
+The [shared progress bar](src/app/transfer-progress-bar/transfer-progress-bar.ts) reads progress
+directly so byte updates can refresh the bar independently of the file list.
 
 ### Support
 
 The Support dialog checks your email address and subject and requires a message that isn't blank.
 While it's sending, you can't edit or close the dialog, which prevents duplicate submissions.
-If sending fails, your entries stay in the form so you can try again. If it succeeds, the dialog
-closes and a toast confirms it. Closing the dialog resets the form.
+If sending fails, your entries stay in the form so you can try again. The dialog closes after
+a successful send and resets the form whenever it closes.
 
 [emailSignal](src/app/email/email-signal.ts) tracks sending state and doesn't retry automatically.
-You can also open the About and Privacy Policy dialogs from the header.
-The same privacy policy is available as a standalone page at
+
+### Release notes and privacy policy
+
+The header menu also opens About, Release Notes, and Privacy Policy. Record pending changes in
+[CHANGES.md](CHANGES.md). When preparing a release, check the version in
+[package.json](package.json) and move the relevant entries under `## [VERSION] - Draft`.
+Keep the draft label until publication.
+
+Angular bundles [CHANGES_STORE.md](CHANGES_STORE.md) for the Release Notes dialog. List releases
+newest first, with a `## Release VERSION` heading, a blank line and one short bullet per line.
+Include only changes users will notice. The dialog displays plain text.
+
+The privacy policy is also available as a standalone page at
 [`/privacy-policy`](https://snapcopy.cc/privacy-policy). Edit [PRIVACY.md](PRIVACY.md) to update both
-views. Angular bundles the file at build time so the prerendered page includes the full policy and
-the dialog opens without an extra request.
+views. The prerendered page includes the full policy. The browser loads the shared policy content
+when you visit the page or open the dialog for the first time.
 
 Use a single `#` title, a `Last updated: YYYY-MM-DD` line, `##` section headings, blank lines between
 paragraphs and `<support@snapcopy.cc>` for the email link. Keep the `<!-- #id -->` comments when
@@ -206,78 +397,116 @@ renaming sections so existing links still work. New sections get an ID from thei
 
 ## API configuration
 
-Set `API_BASE_URL` in a `.env` file at the repository root or in your shell before you start or build
-the app:
+Both sharing modes use the same browser-visible setting. The development proxy uses the
+default shown in [.env.example](.env.example). To set it explicitly, use `snap-copy-web/.env`
+or your shell before starting or building the app.
 
 ```dotenv
-API_BASE_URL=/api
+API_BASE_URL=/api/v2
 ```
 
-Values set in your shell override `.env`. If neither provides a value, the app uses `/api`. Setting
+In 2.0.0, Standard Share uses `/api/v2`, Secure Share uses `/api/v2/secure` and support requests go to
+`/api/v2/mail`. When upgrading, replace any `/api` override in the build environment and rebuild
+the web app with the matching Nginx configuration. The links people share still use
+`/download/:uuid` and `/secure/download/:uuid`.
+
+Configure limits and retention in the [API environment](https://github.com/ricardosaracino/snap-copy-ops#api-environment).
+The UI reads each file's `expiresAt` and the transfer's `Transfer-Expires-At` header. The public
+site describes a one-hour file lifetime. If you change retention, review the upload and download
+instructions, About, privacy policy, page metadata and `llms.txt` for consistency.
+
+Values set in your shell override `.env`. If neither provides a value, the app uses `/api/v2`. Setting
 the value to an empty string uses the current origin's root endpoints. The client removes trailing
 slashes when it builds request URLs.
 
 `npm start`, `npm run build`, and `npm run watch` load this value through
 [scripts/ng-with-env.mjs](scripts/ng-with-env.mjs) and Angular's build-time `define` option.
 The value ends up in public browser JavaScript, so use it only for the API address. Rebuild or
-restart after changing it. Direct Angular CLI commands and unit tests use the `/api` default in
+restart after changing it. Direct Angular CLI commands and unit tests use the `/api/v2` default in
 [angular.json](angular.json) and don't load `.env` automatically. Tests or app providers can
 override the injectable [API_BASE_URL](src/app/api/api-base-url.ts) token.
 
-For example, if your same-origin reverse proxy uses `/files-api`, build from PowerShell like this:
+This PowerShell example uses a same-origin reverse proxy at `/files-api` for the current shell.
 
 ```powershell
 $env:API_BASE_URL = '/files-api'
 npm run build
 ```
 
-[proxy.conf.json](proxy.conf.json) forwards `/api/**` to `http://localhost:3000` during development
-and strips the `/api` prefix. Restart the development server after changing the proxy.
-You'll need a separate proxy in production because Angular's development proxy isn't included in
-the build.
-
-The API doesn't enable CORS, so use a same-origin API or reverse proxy. The client supports absolute
-base URLs, but browser requests still need to meet CORS rules and the deployed CSP. The deployment
-example below allows same-origin API connections.
+[proxy.conf.json](proxy.conf.json) forwards `/api/v2/**` to `http://localhost:3000` during development
+and strips the `/api/v2` prefix. Restart the development server after changing the proxy.
+The development proxy is excluded from the build. See
+[CORS and transfer headers](https://github.com/ricardosaracino/snap-copy-ops#cors-and-transfer-headers)
+in Snap Copy Ops for production proxy settings.
 
 ### API client
 
-[Api](src/app/api/api.ts) follows the API specification in the separate project's
-`snap-copy-api/openapi.yaml`. You'll find the request and response types in
-[api.models.ts](src/app/api/api.models.ts).
+[StandardApi](src/app/api/standard-api.ts) and [SecureApi](src/app/api/secure-api.ts) extend
+[TransferApi](src/app/api/transfer-api.ts). The shared methods follow the
+[API specification](https://github.com/ricardosaracino/snap-copy-api/blob/main/openapi.yaml).
+See [api.models.ts](src/app/api/api.models.ts) for the request and response types.
 
-| Method                                  | Result                                                                                                |
-|-----------------------------------------|-------------------------------------------------------------------------------------------------------|
-| `uploadFileEvents(uuid, file)`          | `Observable<HttpEvent<UploadFileResponse>>` with upload progress and the final response               |
-| `listFiles(uuid)`                       | `Observable<ListFilesResponse>` with file metadata, or an empty `files` array                         |
-| `thumbnailUrl(path)`                    | A browser URL built from the API base and an already encoded thumbnail path                           |
-| `downloadFileEvents(uuid, encFilename)` | `Observable<HttpEvent<Blob>>` with download progress and the final response                           |
-| `deleteFile(uuid, encFilename)`         | `Observable<void>` emitting `undefined` after successful deletion                                     |
-| `sendSupportEmail(request)`             | `Observable<SendSupportEmailResponse>` containing `{ sent: true }` after Mailtrap accepts the message |
+| Shared method                                 | Observable result                                   |
+|-----------------------------------------------|-----------------------------------------------------|
+| `createTransfer(uuid)`                        | Sender grant with a write token and expiration time |
+| `checkTransfer(uuid)`                         | Transfer deadline and server time                   |
+| `uploadFileEvents(uuid, payload, writeToken)` | Upload progress and the final response              |
+| `listFiles(uuid)`                             | Stored file metadata, including thumbnail paths     |
+| `downloadFileEvents(uuid, encFilename)`       | Download progress and the final Blob response       |
+| `downloadThumbnail(uuid, encFilename)`        | Thumbnail Blob                                      |
+| `deleteFile(uuid, encFilename, writeToken)`   | `undefined` after file deletion                     |
+| `deleteTransfer(uuid, writeToken)`            | `undefined` after transfer deletion                 |
 
-Requests start when you subscribe to their Observables. Use the same original, nonempty group
-identifier for file operations. The API accepts arbitrary strings, and the client URL-encodes each
-path segment. Pass returned `encFilename` tokens back as they are, without decoding or
-Base64URL-encoding them again. The separate `filename` field holds the original display name.
+`StandardApi.thumbnailUrl(path)` resolves either thumbnail size from the listing.
+`SecureApi.getManifest(uuid)` reads the manifest and `publishManifest(uuid, manifest, writeToken)`
+saves it. [EmailApi](src/app/api/email-api.ts) handles `sendSupportEmail(request)` on every route.
 
-Each file in a listing has `encFilename`, `filename`, `size` in bytes, and a `thumbnailUrl` that can
-be null. The page adds the configured API base URL to the start of thumbnail paths. Thumbnail URLs
+Requests start when you subscribe to their Observables. Use the original UUID as the transfer
+identifier. At the first upload the client calls `PUT /api/v2/transfer/:uuid` for Standard Share
+or `PUT /api/v2/secure/transfer/:uuid` for Secure Share.
+Both modes send an empty request body and receive `{ expiresAt, writeToken }` in the body.
+The [sender signal](src/app/upload/sender-signal.ts) keeps the token in memory for one transfer.
+The HTTP client adds `Authorization: Bearer <writeToken>` to file uploads, manifest publication
+and deletions. All reads and shared links omit the token.
+For whole-transfer deletion, the API accepts the sender token at `DELETE /api/v2/transfer/:uuid`
+or `DELETE /api/v2/secure/transfer/:uuid`. Removing one file in the web app uses the file route.
+Pass returned `encFilename` values back unchanged. Standard listings include the display
+name in `filename`. Secure listings repeat the encrypted name in both fields until the worker
+decrypts it for display.
+
+The [shared expiration timer](src/app/transfer/transfer-expiry-signal.ts) tracks `Transfer-Expires-At` on
+successful transfer responses. The UI waits for a successful final response to each write,
+including retries. Removing an already missing file clears its row without extending access.
+The timer uses the HTTP `Date` to account for clock differences,
+ignores older deadlines from late responses, and checks the time again when the tab becomes
+visible. At the last known deadline the client sends a read-only `HEAD /api/v2/transfer/:uuid`
+or `HEAD /api/v2/secure/transfer/:uuid` without a sender token. A `204` with a future deadline
+keeps the session open. A `404` ends it. The browser also clears local state if it cannot
+verify access due to an invalid response, network error or a 10-second timeout.
+A missing file or preview alone never ends a transfer.
+
+Each file in a listing has `encFilename`, `filename`, `size` in bytes, an `expiresAt` timestamp,
+and nullable `thumbnailUrl` and `thumbnailLargeUrl` paths. The app rejects empty tokens and
+characters outside the unpadded Base64URL alphabet in upload responses and file listings.
+The page adds the configured API base URL to the start of thumbnail paths. Thumbnail URLs
 stay the same when a file is replaced. The server sends `Cache-Control: no-store` so the preview
 can still update.
 
-Uploads send a browser `File`, including zero-byte files, under the multipart field `file`.
-Let the browser set the multipart boundary. Upload progress needs `HttpClient` configured with
-`withXhr()`, which the app config already provides. Uploading the same filename to the same group
-replaces that file in the API, though the UI filters out duplicate selections.
+Standard uploads send the original `File` under the multipart field `file`. Secure uploads send
+an encrypted Blob under `file` and an optional encrypted `thumbnail`. Both modes support empty
+originals. Let the browser set the multipart boundary. The app configures `HttpClient` with
+`withXhr()` for upload progress. Sending the same stored filename to the same group replaces
+that file in the API. The picker filters out duplicate display names.
 
 Downloads keep the `Content-Disposition` and `Content-Length` headers. The calling code handles
 saving the Blob. To delete a file, the client sends a DELETE request with no body. A successful
-deletion returns HTTP 204. Missing files and repeated deletions return HTTP 404. You don't need to
-authenticate with the API.
+deletion returns HTTP 204. Missing files and repeated deletions return HTTP 404. Only the sender
+can upload, replace or delete files.
 
-Errors come through as Angular `HttpErrorResponse` values. JSON error bodies contain `statusCode`,
-`message`, and an optional `error`. Download error bodies can be Blobs because those requests use
-`responseType: 'blob'`. Read and parse the Blob to display the server's error message.
+The client checks file lists for unique tokens and valid metadata before displaying them.
+HTTP errors arrive as Angular `HttpErrorResponse` values. Use the status code for feedback and
+retry decisions. Error bodies can be JSON, a Blob or a proxy response. Keep their contents
+out of user messages.
 
 ### Support email API
 
@@ -288,7 +517,7 @@ submitted text when composing the email.
 
 The backend sets the sender, recipient, and email-header subject. It uses the submitted `from`
 address as Reply-To and includes the submitted subject in the message body. A successful response
-means Mailtrap's API accepted the message; it doesn't confirm delivery to the inbox. Invalid input
+means Mailtrap's API accepted the message. It doesn't confirm delivery to the inbox. Invalid input
 returns HTTP 400, and provider failures return HTTP 502. Keep mail provider credentials in the
 backend configuration.
 
@@ -297,18 +526,22 @@ backend configuration.
 The app starts in [src/main.ts](src/main.ts) in the browser and uses
 [src/main.server.ts](src/main.server.ts) as the server entrypoint during builds. Standalone features
 live under `src/app/`, with shared providers in [app.config.ts](src/app/app.config.ts) and lazy
-feature routes in [app.routes.ts](src/app/app.routes.ts). The About, Privacy Policy, and Support
-dialogs are part of the application shell. Opening them keeps the current route and transfers
-intact. The upload page includes its Share dialog and the download page includes its confirmation
-dialog. Opening a dialog requires no additional JavaScript download.
+feature routes in [app.routes.ts](src/app/app.routes.ts). The application shell loads each of the
+About, Release Notes, Privacy Policy, and Support dialogs on first use. Opening them keeps the
+current route and transfers intact. The upload page includes its Share dialog and the download
+page includes its confirmation dialog. The key prompt and passphrase word list load only when
+Secure Copy asks for a key.
 
 Tailwind CSS 4 and the Optimus Tailwind extension are loaded through
 [src/tailwind.css](src/tailwind.css) and processed by the PostCSS plugin in
-[.postcssrc.json](.postcssrc.json). Angular loads this stylesheet before
+[.postcssrc.json](.postcssrc.json). Tailwind scans `src/app/` for utilities and excludes unit tests.
+The stylesheet imports Open Sans weights 400, 500, and 600. Angular loads it before
 [src/styles.scss](src/styles.scss). Use utilities for layout and appearance, and SCSS for styles
 that utilities don't cover.
 
-[theme.ts](src/app/theme.ts) builds on Aura with a fuchsia primary palette. The `app-dark` class on
+[theme.ts](src/app/theme.ts) uses Aura's base tokens, a fuchsia primary palette, and only the
+component tokens needed by the app. When adding an Optimus control, include its Aura tokens
+and those of any nested controls in the preset. The `app-dark` class on
 the root HTML element controls both Optimus dark mode and Tailwind's dark variant. Global styles
 provide a dark background and text colors before the theme loads. Keep the CSS layer order
 `theme, base, optimus, components, utilities` the same in the Tailwind entry and the Optimus
@@ -320,16 +553,23 @@ See [AGENTS.md](AGENTS.md) for component, accessibility, state, testing, and for
 
 The build produces static files with client hydration.
 [Server routes](src/app/app.routes.server.ts) prerender `/` into `index.html` and `/privacy-policy`
-into `privacy-policy/index.html`. Requests for `/download/:uuid` and other fallback routes use the
+into `privacy-policy/index.html`. Requests for `/secure`, `/secure/download/:uuid`,
+`/download/:uuid` and other fallback routes use the
 `index.csr.html` client shell. The frontend needs a static file server, and the API runs separately.
 
 Search engines can index the homepage and privacy policy, which use `https://snapcopy.cc/` and
 `https://snapcopy.cc/privacy-policy` as their canonical URLs.
-Download pages and the client shell use `noindex, nofollow`.
+Secure pages, download pages, and the client shell use `noindex, nofollow` and omit canonical
+and Open Graph URLs even before JavaScript runs.
 [PageSeoStrategy](src/app/page-seo.ts) updates titles, descriptions, robots metadata, and
 canonical/Open Graph URLs from route data.
 [public/robots.txt](public/robots.txt) allows crawling and points to
 [public/sitemap.xml](public/sitemap.xml), which includes the homepage and privacy policy.
+
+In Search Console, inspect the exact HTTPS URL in the sitemap. The HTTP and `www` homepage
+addresses redirect to `https://snapcopy.cc/`. Google can report those aliases as
+[Page with redirect](https://support.google.com/webmasters/answer/7440203) even when the
+destination is indexed. Check the destination separately and keep the redirects in place.
 
 [src/index.html](src/index.html) sets the default metadata, Open Graph and Twitter cards, and
 WebApplication JSON-LD. All three image references point to `https://snapcopy.cc/social-preview.jpg`,
@@ -338,7 +578,8 @@ dimensions and alt text in the metadata to match.
 
 The `assets` list in `angular.json` copies `src/favicon.ico`, `src/icon.png`, `src/icon.svg`,
 and `src/social-preview.jpg` to the output root, plus the contents of `public/`.
-The header uses `icon.svg`, and the browser favicon uses `favicon.ico`.
+The header uses `icon.svg` and the footer uses `public/snap-scrape.svg`. The browser favicon uses
+`favicon.ico`.
 If you change the public domain, update the HTML metadata, route canonical URL, robots sitemap
 URL, sitemap entries, links in `llms.txt`, and the ARD manifest's publisher domain and resource URL
 together.
@@ -354,12 +595,10 @@ Keep the package name and SHA-256 certificate fingerprint aligned with the relea
 For Play-distributed builds, use the **App signing key certificate** fingerprint from Play Console.
 See [Android's website association requirements](https://developer.android.com/training/app-links/configure-assetlinks).
 
-The existing asset configuration copies the association to
-`dist/snap-copy-web/browser/.well-known/assetlinks.json`. Deploy the complete browser output,
-including the hidden `.well-known` directory, and merge the exact Nginx location below into the site
-configuration. Validate and reload Nginx as described in [Verify and roll back](#verify-and-roll-back).
-The public HTTPS URL must return HTTP 200 with `Content-Type: application/json` directly, without
-redirects, authentication, or an HTML challenge. The location returns HTTP 404 if the file is missing.
+The build copies the association to `dist/snap-copy-web/browser/.well-known/assetlinks.json`.
+Keep the hidden `.well-known` directory in the browser output. See
+[App Links verification](https://github.com/ricardosaracino/snap-copy-ops#public-metadata-and-android-app-links)
+for the public response and device checks.
 
 ### Agentic Resource Discovery
 
@@ -369,39 +608,41 @@ Agents and registries can discover it at
 [https://snapcopy.cc/.well-known/ard.json](https://snapcopy.cc/.well-known/ard.json) or through the
 `rel="ard"` link in the HTML head. The manifest contains one `text/html` entry pointing to the
 homepage, with file-sharing capabilities and representative search queries. It advertises the
-website only; it doesn't publish an API contract or cryptographic trust attestations.
+website only. It doesn't publish an API contract or cryptographic trust attestations.
 
 Keep the entry's identifier, `urn:air:snapcopy.cc:website`, stable for this website. Update its
 description, capabilities, and queries when the website's behavior changes, and keep 2–5
 representative queries. If the public domain changes, update both the identifier's publisher domain
 and the entry's URL. Validate the document against the `ArdManifest` definition in the
-[official JSON Schema](https://github.com/ards-project/ard-spec/blob/main/spec/schemas/ard-entry.schema.json);
-the schema's default root validates a single entry instead of a complete manifest.
+[official JSON Schema](https://github.com/ards-project/ard-spec/blob/main/spec/schemas/ard-entry.schema.json).
+The schema's default root validates a single entry.
 
 The existing asset configuration copies the manifest to
 `dist/snap-copy-web/browser/.well-known/ard.json`. All generated HTML entrypoints retain the
-discovery link. Deploy the complete browser output and use the Nginx location below to serve the
-manifest as JSON, with HTTP 404 if the file is missing.
+discovery link.
 
 ### LLM content guide
 
 [public/llms.txt](public/llms.txt) publishes a concise Markdown guide at
 [https://snapcopy.cc/llms.txt](https://snapcopy.cc/llms.txt), following the
 [llms.txt specification](https://llmstxt.org/). It starts with `# Snap Copy` and summarizes the
-sharing workflow, file-size limit, temporary storage, and privacy considerations, with links to
-public resources. The file supplies context for AI assistants; crawling and indexing settings
+sharing workflow, upload limits, temporary storage, and privacy considerations, with links to
+public resources. The file supplies context for AI assistants. Crawling and indexing settings
 remain in `robots.txt` and page metadata.
 
 Keep the guide aligned with the README, privacy policy page, and About and Privacy Policy dialogs
 when the service changes. Use absolute public HTTPS URLs and update them if the public domain changes.
 Check its Markdown formatting with
-`npx --no-install prettier --parser markdown --check public/llms.txt`.
+`npm exec --no -- prettier --parser markdown --check public/llms.txt`.
 
-The existing asset configuration copies the guide to `dist/snap-copy-web/browser/llms.txt`. Deploy
-the complete browser output and use the Nginx location below to serve the guide as UTF-8 plain
-text, with HTTP 404 if the file is missing.
+The build copies the guide to `dist/snap-copy-web/browser/llms.txt`.
 
 ## Build and deployment
+
+For the 2.0.0 upgrade, plan a coordinated switch with the matching API and Nginx configuration.
+Stop new transfers and let existing transfers expire before switching formats. Check the
+[compatibility requirements](https://github.com/ricardosaracino/snap-copy-ops#production-layout),
+confirm the build uses `API_BASE_URL=/api/v2` and run the [project checks](#commands-and-checks).
 
 `npm run build` writes the production static site to `dist/snap-copy-web/browser/`.
 The `postbuild` step runs [validate-csp.mjs](scripts/validate-csp.mjs). It checks all three HTML
@@ -412,14 +653,16 @@ critical CSS stay intact.
 
 The root element in [src/index.html](src/index.html) has
 `ngCspNonce="__SNAP_COPY_CSP_NONCE__"`. Angular copies this placeholder to generated script and style
-nonces. The Nginx HTML locations below replace every occurrence with the current response's CSP
-nonce. Apply that one-time configuration before deploying this build; serving the placeholder
-unchanged under the production CSP blocks the inline scripts. No per-build CSP hashes or Nginx
-configuration updates are needed afterward.
+nonces. The [Nginx configuration](https://github.com/ricardosaracino/snap-copy-ops#nginx-reference-configuration)
+replaces the placeholder on each HTML response with the matching CSP nonce. Serving the
+placeholder unchanged under the production CSP blocks the inline scripts.
 
-Deploy the complete browser output, including all HTML entrypoints, the `privacy-policy` directory,
-the generated scripts, and their `.js.map` files. Merge the privacy policy location below into
-the Nginx configuration before deploying this page so its HTML receives nonce substitution too.
+Use the [web deployment guide](https://github.com/ricardosaracino/snap-copy-ops#deploy-the-web-app)
+to stage the complete browser output, including `.well-known/`, the privacy page, worker and
+source maps. Verify direct links, uploads, previews, downloads, deletion and expiration in both
+modes. Follow the [verification and rollback steps](https://github.com/ricardosaracino/snap-copy-ops#verify-and-roll-back)
+to restore compatible web, API and proxy versions if a check fails.
+
 Direct Angular CLI builds, `npm run watch`, and builds with npm lifecycle scripts disabled skip
 validation. Use `npm run build` for releases. `npm start` works without response substitution because
 the development server doesn't send the production CSP.
@@ -430,11 +673,10 @@ Production builds generate source maps for the main JavaScript bundle and lazy-l
 The JavaScript stays minified, and each bundle's `sourceMappingURL` comment links to its map.
 The maps embed the original frontend source text, making it publicly readable after deployment
 and available to browser debugging tools and Lighthouse. CSS source maps are disabled.
-These settings are configured in [angular.json](angular.json); see
+See [angular.json](angular.json) and
 [Angular's source-map options](https://angular.dev/reference/configs/workspace-config#source-map-configuration).
 
-Keep the JavaScript and map files from the same build together. The copy command below includes
-the maps, and the Nginx source-map location serves them as JSON. Filenames change between builds,
+Keep the JavaScript and map files from the same build together. Filenames change between builds,
 so use the map URL referenced by the currently deployed bundle when investigating an audit.
 
 ### Security contact file
@@ -447,486 +689,7 @@ using the [RFC 9116 format](https://www.rfc-editor.org/rfc/rfc9116.html). Send r
 
 Review the contact details and renew the file before its `Expires` timestamp. Set the new expiry
 less than one year into the future, then rebuild and deploy. Update `Canonical` if the public domain
-changes. The Nginx example below serves the file as UTF-8 plain text over the site's public HTTPS URL.
-
-### Copy the build
-
-The site deploys to `/var/www/snapcopy/ui` on `ssh.snapcopy.cc`. Run this from a Bash shell at the
-repository root after applying the one-time Nginx configuration below. Later releases only
-need the static-file copy; they don't need an Nginx edit or reload. Run each command separately and
-continue only if it succeeds:
-
-| Task                 | Command                                                                          |
-|----------------------|----------------------------------------------------------------------------------|
-| Install dependencies | `npm ci`                                                                         |
-| Build for production | `npm run build`                                                                  |
-| Clear deployed files | `ssh root@ssh.snapcopy.cc 'find /var/www/snapcopy/ui -mindepth 1 -delete'`       |
-| Upload the build     | `scp -r dist/snap-copy-web/browser/. root@ssh.snapcopy.cc:/var/www/snapcopy/ui/` |
-
-The SSH command clears everything inside the destination, including hidden files, but keeps the
-directory itself. Keep a copy of the previous complete browser build so you can roll back. The site
-may be unavailable while these commands replace files. The `browser/.` source copies all build
-contents, including the hidden `.well-known` directory; using `browser/*` would skip that directory
-in Bash by default.
-
-### Nginx reference configuration
-
-Cloudflare handles public HTTPS and connects to the Nginx HTTPS origin on port 443. The API listens
-on `127.0.0.1:3000`. This example extends the origin configuration checked on December 6, 2026 with
-the privacy policy page, `robots.txt`, `sitemap.xml`, Android App Links association, ARD manifest,
-LLM guide, JavaScript source-map locations, static asset cache rules, and origin compression settings.
-The site file is `/etc/nginx/conf.d/snapcopy.conf`, included from the `http` block of
-`/etc/nginx/nginx.conf`.
-Keep the global `mime.types` include and the origin certificate files shown below. Merge changes
-into the existing site configuration, preserving any additional default-server rejection blocks.
-
-```nginx
-server {
-  listen 443 ssl;
-  server_name snapcopy.cc;
-
-  root /var/www/snapcopy/ui;
-  index index.html;
-
-  client_max_body_size 100M;
-
-  gzip_comp_level 6;
-  gzip_min_length 1024;
-  gzip_proxied any;
-  gzip_vary on;
-  gzip_types application/javascript text/javascript text/css;
-
-  access_log /var/log/nginx/snapcopy-access.log;
-  error_log /var/log/nginx/snapcopy-error.log;
-
-  ssl_protocols TLSv1.2 TLSv1.3;
-  ssl_certificate /etc/nginx/ssl/snapcopy-origin.pem;
-  ssl_certificate_key /etc/nginx/ssl/snapcopy-origin.key;
-
-  add_header Strict-Transport-Security "max-age=31536000; includeSubDomains; preload" always;
-  add_header X-Content-Type-Options "nosniff" always;
-  add_header X-Frame-Options "DENY" always;
-  add_header Referrer-Policy "no-referrer" always;
-  add_header Cross-Origin-Resource-Policy "same-origin" always;
-  add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'nonce-$request_id' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://cloudflareinsights.com; media-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none';" always;
-
-  location / {
-    try_files $uri $uri/ /index.csr.html;
-  }
-
-  location = /index.html {
-    gzip on;
-    expires -1;
-    etag off;
-    if_modified_since off;
-    sub_filter_once off;
-    sub_filter '__SNAP_COPY_CSP_NONCE__' $request_id;
-    gzip_static off;
-    try_files $uri =404;
-  }
-
-  location = /index.csr.html {
-    gzip on;
-    expires -1;
-    etag off;
-    if_modified_since off;
-    sub_filter_once off;
-    sub_filter '__SNAP_COPY_CSP_NONCE__' $request_id;
-    gzip_static off;
-    try_files $uri =404;
-  }
-
-  location ~ ^/privacy-policy(?:/index\.html|/)?$ {
-    gzip on;
-    expires -1;
-    etag off;
-    if_modified_since off;
-    sub_filter_once off;
-    sub_filter '__SNAP_COPY_CSP_NONCE__' $request_id;
-    gzip_static off;
-    try_files /privacy-policy/index.html =404;
-  }
-
-  location = /.well-known/security.txt {
-    default_type text/plain;
-    charset utf-8;
-    expires -1;
-    try_files $uri =404;
-  }
-
-  location = /robots.txt {
-    default_type text/plain;
-    charset utf-8;
-    expires -1;
-    try_files $uri =404;
-  }
-
-  location = /sitemap.xml {
-    types { }
-    default_type application/xml;
-    expires -1;
-    try_files $uri =404;
-  }
-
-  location = /llms.txt {
-    default_type text/plain;
-    charset utf-8;
-    expires -1;
-    try_files $uri =404;
-  }
-
-  location = /.well-known/ard.json {
-    default_type application/json;
-    expires -1;
-    try_files $uri =404;
-  }
-
-  location = /.well-known/assetlinks.json {
-    types { }
-    default_type application/json;
-    expires -1;
-    try_files $uri =404;
-  }
-
-  location ~ "^/[^/]+-[A-Za-z0-9_-]{8}\.(?:js|css)$" {
-    gzip on;
-    expires 1y;
-    try_files $uri =404;
-  }
-
-  location ~ "^/media/[^/]+-[A-Za-z0-9_-]{8}\.(?:woff2?|ttf|otf|eot|svg|png|jpe?g|gif|webp|avif)$" {
-    expires 1y;
-    try_files $uri =404;
-  }
-
-  location ~ ^/(?:favicon\.ico|icon\.(?:png|svg)|social-preview\.jpg)$ {
-    expires -1;
-    try_files $uri =404;
-  }
-
-  location ~ ^/[^/]+\.js\.map$ {
-    types { }
-    default_type application/json;
-    try_files $uri =404;
-  }
-
-  location /api/ {
-    proxy_pass http://127.0.0.1:3000/;
-    proxy_http_version 1.1;
-
-    proxy_set_header Host $host;
-    proxy_set_header X-Real-IP $remote_addr;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    proxy_set_header X-Forwarded-Proto $scheme;
-
-    proxy_request_buffering off;
-    proxy_buffering off;
-
-    proxy_read_timeout 300s;
-    proxy_send_timeout 300s;
-  }
-}
-```
-
-The homepage and privacy policy serve their prerendered HTML, and direct download URLs get the client
-shell. The trailing slash on `proxy_pass` strips `/api/` before forwarding requests. The upload body limit,
-disabled buffering, and timeouts support file transfers. API responses keep the backend's cache
-headers.
-
-`expires -1` gives all HTML files and the metadata files (`security.txt`, `robots.txt`, `sitemap.xml`,
-`llms.txt`, `ard.json`, and `assetlinks.json`) `Cache-Control: no-cache` so clients revalidate after
-deployment. All HTML locations disable ETags and modification-date validation so a conditional
-request receives a fresh HTTP 200 response, keeping the CSP nonce and HTML together.
-The HTML locations replace all nonce placeholders with `$request_id`, matching the CSP header.
-Nginx's substitution filter defaults to `text/html`; `gzip_static off` prevents precompressed HTML
-from bypassing substitution. Ordinary response gzip can remain enabled. The deployed Nginx build
-includes `--with-http_sub_module`; retain that module when upgrading. See the
-[Nginx substitution filter reference](https://nginx.org/en/docs/http/ngx_http_sub_module.html).
-Keep Cloudflare caching disabled for HTML; cache rules must not override this behavior or the
-metadata files' revalidation policy. The exact locations for these metadata files return HTTP 404
-if the corresponding file is missing instead of falling back to the Angular client shell.
-
-The JavaScript source-map location serves root-level `.js.map` files as `application/json` and
-returns HTTP 404 when a map is missing. See the
-[Nginx types reference](https://nginx.org/en/docs/http/ngx_http_core_module.html#types).
-
-Keep security headers at server level. Under Nginx's default inheritance rules, a location with its
-own `add_header` directives won't inherit the server's headers. Using `always` includes the headers
-on error responses too. See the [Nginx headers reference](https://nginx.org/en/docs/http/ngx_http_headers_module.html).
-
-### Origin compression
-
-Gzip is enabled only for the HTML entrypoints and hashed JavaScript/CSS assets. Nginx always
-includes `text/html` among its gzip types; the explicit types cover JavaScript and CSS. Level 6
-balances compression and CPU work, and responses smaller than 1 KiB are skipped. `gzip_proxied any`
-permits compression when a proxy supplies a `Via` header, while `gzip_vary on` adds
-`Vary: Accept-Encoding`. See the [Nginx gzip reference](https://nginx.org/en/docs/http/ngx_http_gzip_module.html).
-
-HTML nonce substitution runs before response compression. Keep `gzip_static off` on all HTML
-locations so precompressed files cannot bypass substitution. API, media, and metadata locations
-keep their existing behavior.
-
-This reduces transfer from Nginx to Cloudflare for fresh HTML and static asset cache misses.
-Cloudflare still chooses the browser-facing encoding separately. Apply the configuration once
-using the validation and reload steps below; no application rebuild or per-release configuration
-update is required. The JavaScript bundle size and HTML-to-JavaScript dependency remain unchanged.
-
-### Static asset caching
-
-Production builds already use `outputHashing: "all"`. The cache rules match the generated
-eight-character hashes, including mixed-case chunk names, in root-level JavaScript/CSS and
-font/image filenames under `/media/`. `expires 1y` sends `Cache-Control: max-age=31536000` and an
-`Expires` date one year ahead. Browsers can reuse these assets on repeat visits; content changes
-produce new filenames. Never overwrite a hashed asset with different content at the same URL.
-Missing matched assets return HTTP 404 without a long cache lifetime or the Angular client shell.
-
-The fixed filenames `favicon.ico`, `icon.png`, `icon.svg`, and `social-preview.jpg` use
-`expires -1`, which sends `Cache-Control: no-cache`. Browsers can store them but must revalidate
-before reuse, allowing updates at the same URL; an unchanged image can return HTTP 304. HTML keeps
-its separate fresh-response policy so CSP nonces match. Source-map handling and backend API cache
-headers remain unchanged. Using `expires` in these locations preserves all six server-level
-security headers on Nginx 1.20.1.
-
-Keep Cloudflare's Browser Cache TTL set to **Respect Existing Headers** and retain the HTML and
-API cache exclusions. A broad cache rule must not override the revalidation policies. Existing
-Cloudflare copies may still carry their old cache headers after an Nginx reload; purge the affected
-static asset URLs once, then check those exact public URLs again. Purging Cloudflare does not clear
-copies already in visitors' browsers. See [Cloudflare's cache TTL guidance](https://developers.cloudflare.com/cache/how-to/edge-browser-cache-ttl/)
-and [purging by URL](https://developers.cloudflare.com/cache/how-to/purge-cache/purge-by-single-file/).
-
-These are server configuration changes; applying them does not require rebuilding or recopying
-the Angular application. The [Lighthouse cache-lifetime insight](https://developer.chrome.com/docs/performance/insights/cache)
-expects at least 30 days for cacheable subresources. This policy gives hashed assets a year while
-keeping fixed-name resources current. Third-party resources retain their provider's cache policy.
-
-### CSP compatibility
-
-The CSP allows same-origin JavaScript and the Cloudflare analytics origins listed above. The
-postbuild validator requires the nonce placeholder on the root and executable inline scripts,
-including scripts inside templates. It rejects fixed or mismatched nonces, inline event handlers,
-JavaScript URLs, and unsupported script types. It doesn't change HTML bytes or script timing.
-`style-src 'unsafe-inline'` allows prerendered and runtime Angular/Optimus styles. The image rules
-allow upload previews and generated images, and `media-src data:` supports the fallback that keeps
-the device awake. See [Angular's CSP guidance](https://angular.dev/best-practices/security#content-security-policy).
-
-Cloudflare JavaScript Detections adds an inline bot-check script after the build output leaves
-the origin. The CSP includes `'nonce-$request_id'`: Nginx supplies a new nonce for each response,
-substitutes it into the Angular HTML, and Cloudflare reads the CSP
-response header and attaches that nonce to the scripts it injects. Keep bot checks enabled and
-deliver the CSP as an HTTP header, as described in
-[Cloudflare's CSP guidance](https://developers.cloudflare.com/cloudflare-challenges/challenge-types/javascript-detections/#if-you-have-a-content-security-policy-csp).
-
-The nonce source was verified against the deployed OpenSSL-enabled Nginx 1.20.1 build, whose
-[`$request_id` implementation](https://github.com/nginx/nginx/blob/release-1.20.1/src/http/ngx_http_variables.c#L2054)
-uses 16 OpenSSL-generated random bytes, encoded as hexadecimal. Recheck the nonce generator when
-changing the Nginx version or build. Never replace the response nonce with a fixed value or copy
-the script hash from a console error: Cloudflare's injected script changes between requests.
-
-Application bundles remain external files; only the tiny generated startup scripts stay inline.
-Normal releases deploy the complete validated browser output. Nginx generates nonces at request
-time; the build stores only the placeholder. Apply the substitution configuration once before
-deploying the first build that uses it. The same configuration also serves previous builds with
-external startup scripts, so restoring an earlier complete build doesn't require a configuration
-change. HSTS takes effect on public HTTPS responses. Configure the public HTTP-to-HTTPS redirect
-and edge TLS in Cloudflare, and retain HTTPS between Cloudflare and the origin.
-
-### Verify and roll back
-
-Before changing the Nginx configuration, keep a backup somewhere that won't match the
-`conf.d/*.conf` include pattern. Check the configuration and reload it on the server:
-
-```bash
-nginx -t && systemctl reload nginx
-```
-
-After deployment, check the public responses from a Bash shell:
-
-```bash
-for path in / /index.html /index.csr.html /privacy-policy /privacy-policy/ /privacy-policy/index.html /download/deployment-check /social-preview.jpg /api/deployment-check; do
-  curl --silent --show-error --max-time 30 --dump-header - --output /dev/null "https://snapcopy.cc$path"
-done
-```
-
-The first seven paths should return HTTP 200 with HTML and `Cache-Control: no-cache`. The preview
-should return HTTP 200 as `image/jpeg` with `Cache-Control: no-cache`, and the API check should return
-HTTP 404. Check that all six security headers are present, including on the API error. The sample
-download URL checks the client shell, so you don't need an existing file group.
-
-Check the origin directly with both `Accept-Encoding: gzip` and `Accept-Encoding: identity`.
-HTML and hashed JavaScript/CSS responses over 1 KiB should return `Content-Encoding: gzip` for the
-gzip request and no content encoding for identity; both should include `Vary: Accept-Encoding`.
-Decompress the responses before comparing them: asset bytes must match, and HTML should differ
-only in its per-response nonce. Confirm the nonce matches the CSP header in each response and that
-the existing cache and security headers remain present. A Cloudflare cache hit does not test
-origin compression; public responses may use gzip, Brotli, or Zstandard.
-
-Check the cache rules using the same browser build that is currently deployed:
-
-```bash
-browser_dir=dist/snap-copy-web/browser
-for asset in "$browser_dir"/*.js "$browser_dir"/*.css "$browser_dir"/media/*; do
-  asset_path=${asset#"$browser_dir"/}
-  curl --fail --silent --show-error --max-time 30 --dump-header - --output /dev/null \
-    "https://snapcopy.cc/$asset_path"
-done
-
-for path in /favicon.ico /icon.png /icon.svg /social-preview.jpg /missing-00000000.js /media/missing-00000000.woff2; do
-  curl --silent --show-error --max-time 30 --dump-header - --output /dev/null "https://snapcopy.cc$path"
-done
-```
-
-Each generated JavaScript, CSS, and media asset should return HTTP 200 with its correct MIME type,
-`Cache-Control: max-age=31536000`, and all six security headers. The four fixed-name images should
-return HTTP 200 with `Cache-Control: no-cache`. The two missing assets should return HTTP 404 with
-the security headers, without a long cache lifetime or the Angular client shell. Check a mixed-case
-chunk name as well as the main bundle. Repeat an image request with its ETag in `If-None-Match`;
-an unchanged image may return HTTP 304 and must keep its revalidation policy.
-
-Compare origin responses with the public responses before and after purging the affected URLs in
-Cloudflare. A fresh query-string URL can help diagnose a stale edge copy, but verify the canonical
-URL before declaring the rollout complete. With browser caching enabled in DevTools, visit the
-homepage twice and confirm that hashed assets come from memory or disk cache on the second visit.
-Rerun Lighthouse after the purge and confirm first-party hashed assets no longer appear under **Use efficient cache lifetimes**; inspect any remaining provider-controlled resources separately.
-
-Fetch each HTML path twice and confirm the `script-src` nonce changes between responses. HTML
-should have no ETag and should remain uncached at Cloudflare (`DYNAMIC` or `BYPASS`, not `HIT`).
-Inspect each response body too: no `__SNAP_COPY_CSP_NONCE__` should remain, and the root's
-`ngCspNonce` and every executable inline script's nonce should match that response's CSP header.
-Check compressed responses with `curl --compressed` as well as uncompressed responses.
-Repeat an HTML request with its previous `Last-Modified` value in `If-Modified-Since`; it should
-return HTTP 200 with a fresh nonce and body, rather than HTTP 304.
-
-In a fresh browser session, inspect the bot-check script under `/cdn-cgi/challenge-platform/` and
-confirm its nonce matches the page's CSP response header. When inspecting a script through the
-DOM, use its `.nonce` property. Check that no inline-script CSP violation occurs on the homepage,
-privacy policy page, or a direct download URL, and that the app still renders and responds to controls.
-The privacy policy's raw HTML should include its title, policy sections, and canonical URL even
-before JavaScript runs. Opening and closing the Privacy Policy dialog on this page should preserve
-the page and URL.
-
-Check the security contact file's headers and contents too:
-
-```bash
-curl --fail --silent --show-error --max-time 30 --include https://snapcopy.cc/.well-known/security.txt
-```
-
-Expect HTTP 200, `Content-Type: text/plain; charset=utf-8`, `Cache-Control: no-cache`, and the same
-six security headers. The body should match `public/.well-known/security.txt`, with
-`Contact: mailto:support@snapcopy.cc`, English as the preferred language, the public HTTPS URL as
-`Canonical`, and an `Expires` timestamp in the future.
-
-Check the crawler metadata files:
-
-```bash
-curl --fail --silent --show-error --max-time 30 --include https://snapcopy.cc/robots.txt
-
-curl --fail --silent --show-error --max-time 30 --include https://snapcopy.cc/sitemap.xml
-```
-
-Both should return HTTP 200, `Cache-Control: no-cache`, and the same six security headers.
-`/robots.txt` should have `Content-Type: text/plain; charset=utf-8`, and `/sitemap.xml` should have
-`Content-Type: application/xml`. Their bodies should match `public/robots.txt` and
-`public/sitemap.xml`, including the sitemap URL in the robots file and the homepage in the sitemap.
-
-In a local or staging Nginx deployment, check each URL with its file absent from the document root.
-Repeat the requests without `--fail` to inspect the error responses: each should return HTTP 404
-without the Angular client shell. Restore both files and confirm that the URLs return their
-respective plain-text and XML contents again.
-
-Check the LLM content guide:
-
-```bash
-curl --fail --silent --show-error --max-time 30 --include https://snapcopy.cc/llms.txt
-```
-
-Expect HTTP 200, `Content-Type: text/plain; charset=utf-8`, `Cache-Control: no-cache`, and the same
-six security headers. The body should match `public/llms.txt` and start with the Markdown heading
-`# Snap Copy`. Rerun the [Lighthouse llms.txt audit](https://developer.chrome.com/docs/lighthouse/agentic-browsing/llms-txt)
-against the deployed site. In a local or staging Nginx deployment, also test with the guide absent
-from the document root: `/llms.txt` must return HTTP 404 without the Angular client shell. Restore
-the file and confirm that the same URL returns the Markdown guide again.
-
-Check the ARD manifest and HTML discovery link:
-
-```bash
-curl --fail --silent --show-error --max-time 30 --include https://snapcopy.cc/.well-known/ard.json
-
-curl --fail --silent --show-error --max-time 30 https://snapcopy.cc/
-```
-
-The manifest should return HTTP 200, `Content-Type: application/json`, `Cache-Control: no-cache`,
-and the same six security headers. Its JSON body should match `public/.well-known/ard.json`, with
-one entry pointing to `https://snapcopy.cc/`. Confirm that the homepage's HTML head contains a
-`link` with `rel="ard"`, `type="application/json"`, and `href="/.well-known/ard.json"`. Check the link
-in `index.csr.html` too. Repeat the manifest request with its ETag in `If-None-Match`; an unchanged
-file may return HTTP 304, while a changed manifest must return HTTP 200 with the new content.
-
-In a local or staging Nginx deployment, also test with the manifest absent from the document root:
-`/.well-known/ard.json` must return HTTP 404, with no Angular client shell. Restore the file and
-confirm that the same URL returns JSON again.
-
-Check the Android App Links association:
-
-```bash
-curl --fail --silent --show-error --max-time 30 --include https://snapcopy.cc/.well-known/assetlinks.json
-```
-
-Expect HTTP 200 directly, `Content-Type: application/json`, `Cache-Control: no-cache`, and the same
-six security headers. The JSON body should match `public/.well-known/assetlinks.json`, including
-the package name, relation, and certificate fingerprint. Keep redirect following disabled so a
-redirect cannot hide a broken association. If Cloudflare serves a stale response, purge this exact
-URL and check it again.
-
-In a local or staging Nginx deployment, also test with the association absent from the document
-root. Repeat the request without `--fail`: it must return HTTP 404 without the Angular client
-shell. Restore the file and confirm that the same URL returns JSON again.
-
-On Android 12 or newer, install a build signed with the certificate listed in the association and
-request verification:
-
-```bash
-adb shell pm verify-app-links --re-verify cc.snapcopy.app
-
-adb shell pm get-app-links cc.snapcopy.app
-```
-
-Allow time for the device to fetch the association, then repeat `get-app-links` and confirm that
-`snapcopy.cc` reports `verified`. With **Open supported links** enabled, scan a new download QR
-code with the app closed, then scan another with the app open. Both should open the corresponding
-transfer in SnapCopy. On a device without the app, confirm that the QR link opens the browser
-download page. See [Android's App Links verification guide](https://developer.android.com/training/app-links/verify-applinks).
-
-Check the JavaScript source maps using the same local build that was deployed:
-
-```bash
-for map_path in dist/snap-copy-web/browser/*.js.map; do
-  curl --fail --silent --show-error --max-time 30 --dump-header - --output /dev/null \
-    "https://snapcopy.cc/${map_path##*/}"
-done
-
-curl --silent --show-error --max-time 30 --dump-header - --output /dev/null \
-  https://snapcopy.cc/nonexistent-source-map.js.map
-```
-
-Each generated map should return HTTP 200, `Content-Type: application/json`, and the same six
-security headers. The nonexistent map should return HTTP 404 without the Angular client shell.
-In Chrome DevTools, confirm that the main bundle and lazy-loaded chunks load their maps and show
-the original source text. Run a fresh Lighthouse audit and check that it reports no missing maps
-or missing `sourcesContent` entries for these bundles.
-
-Check that the homepage renders before JavaScript runs and that a direct download URL starts with
-the client shell. Use test data to check hydration, dialogs, QR sharing, previews, uploads,
-downloads, and support. Look for CSP or hydration errors in the console. With application JavaScript
-delayed, click a prerendered control and confirm it takes effect once after hydration. Confirm the
-full stylesheet activates, dialogs still work, and the page keeps its initial appearance. A cold
-Lighthouse run should no longer show requests for the former `inline-*.js` startup files.
-
-To roll back an app release, restore its complete processed browser output. You only need to
-reload Nginx if its configuration changes. If needed, restore the previous configuration and
-check that it's valid before reloading. For a cache-policy rollback, restore the saved Nginx site
-configuration, run `nginx -t`, and reload only if it passes. Purge affected Cloudflare URLs again
-and verify their public headers. A rollback cannot shorten cache lifetimes already stored in
-visitors' browsers; changed asset content must continue to use new hashed filenames.
+changes.
 
 ## Privacy Policy
 

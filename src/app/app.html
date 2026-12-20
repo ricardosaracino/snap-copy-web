@@ -1,40 +1,55 @@
 <nav
   aria-label="Main navigation"
-  class="z-1 flex shrink-0 items-center gap-3 bg-surface-900 p-3 shadow-[0_16px_16px] shadow-black ring-1 ring-white/8"
+  class="z-1 flex shrink-0 items-center gap-1 bg-surface-900 p-3 shadow-[0_16px_16px] shadow-black ring-1 ring-white/8 min-[420px]:gap-2 sm:gap-3"
 >
-  <a aria-label="Home" class="shrink-0" href="/">
+  <a aria-label="Home" class="shrink-0" [routerLink]="secure() ? '/secure' : '/'">
     <img alt="" height="32" src="icon.svg" width="32"/>
   </a>
 
-  <div class="min-w-0 flex-1 text-lg sm:text-2xl">Welcome to Snap Copy</div>
+  <div class="hidden min-w-0 flex-1 text-2xl text-balance sm:block">Welcome to Snap Copy</div>
 
+  @let switchLabel = secure() ? 'Standard Copy' : 'Secure Copy';
+  <a
+    [attr.aria-label]="switchLabel"
+    [routerLink]="secure() ? '/' : '/secure'"
+    [rounded]="true"
+    [text]="true"
+    [title]="'Switch to ' + switchLabel"
+    class="ms-auto shrink-0 max-sm:size-10 max-sm:p-0"
+    pButton
+  >
+    <i
+      [class.pi-lock]="!secure()"
+      [class.pi-lock-open]="secure()"
+      aria-hidden="true"
+      class="pi text-2xl/none"
+      pButtonIcon
+    ></i>
+    <span class="hidden text-lg/none sm:inline" pButtonLabel>{{ switchLabel }}</span>
+  </a>
   <button
     #optionsButton
-    (click)="supportOpener = optionsButton; optionsMenu.toggle($event)"
+    (click)="optionsMenu.toggle($event)"
     [attr.aria-expanded]="optionsMenu.visible ?? false"
     [rounded]="true"
     [text]="true"
     aria-controls="header-options_list"
     aria-haspopup="menu"
     aria-label="More options"
-    class="shrink-0"
+    class="ms-2 shrink-0 sm:ms-4"
     pButton
-    severity="secondary"
     type="button"
   >
-    <i aria-hidden="true" class="pi pi-ellipsis-v" pButtonIcon></i>
+    <i aria-hidden="true" class="pi pi-list text-2xl/none" pButtonIcon></i>
   </button>
 </nav>
 
 <p-menu
   #optionsMenu
   [id]="'header-options'"
-  [model]="[
-    { label: 'About', icon: 'pi pi-info-circle', command: showAbout },
-    { label: 'Privacy Policy', icon: 'pi pi-shield', command: showPrivacy },
-    { label: 'Support', icon: 'pi pi-question-circle', command: showSupport },
-  ]"
+  [model]="options"
   [popup]="true"
+  [pt]="{ itemIcon: { class: 'text-primary' } }"
   appendTo="body"
   ariaLabel="More options"
 />
@@ -44,94 +59,84 @@
 </main>
 
 <footer
-  class="z-1 flex shrink-0 flex-wrap items-center gap-3 bg-surface-900 p-3 shadow-[0_-16px_16px] shadow-black ring-1 ring-white/8"
+  class="z-1 flex shrink-0 flex-wrap items-center justify-end gap-x-4 gap-y-2 bg-surface-900 p-3 shadow-[0_-16px_16px] shadow-black ring-1 ring-white/8 max-[360px]:px-2 min-[448px]:gap-x-7"
 >
-  <small class="hidden text-sm text-muted-color sm:block">© {{ year }} Ricardo Saracino</small>
+  <small class="me-auto hidden text-sm text-muted-color sm:block">© {{ year }} Ricardo Saracino</small>
 
-  <div class="ms-auto flex min-w-0 flex-wrap items-center justify-end gap-3">
-    <a
-      [outlined]="true"
-      [rounded]="true"
-      aria-label="GitHub profile for ricardosaracino (opens in a new tab)"
-      href="https://github.com/ricardosaracino"
-      pButton
-      rel="noopener noreferrer"
-      target="_blank"
-    >
-      <i aria-hidden="true" class="pi pi-github" pButtonIcon></i>
-    </a>
-    <a
-      [outlined]="true"
-      [rounded]="true"
-      aria-label="LinkedIn profile for Ricardo Saracino (opens in a new tab)"
-      href="https://www.linkedin.com/in/ricardo-saracino/"
-      pButton
-      rel="noopener noreferrer"
-      target="_blank"
-    >
-      <i aria-hidden="true" class="pi pi-linkedin" pButtonIcon></i>
-    </a>
-    <a
-      [outlined]="true"
-      [rounded]="true"
-      aria-label="Facebook profile for Ricardo Saracino (opens in a new tab)"
-      href="https://www.facebook.com/profile.php?id=100025263383397"
-      pButton
-      rel="noopener noreferrer"
-      target="_blank"
-    >
-      <i aria-hidden="true" class="pi pi-facebook" pButtonIcon></i>
-    </a>
-    <a
-      [outlined]="true"
-      [rounded]="true"
-      aria-label="X profile for Ricardo Saracino (opens in a new tab)"
-      href="https://x.com/ricardosaracino"
-      pButton
-      rel="noopener noreferrer"
-      target="_blank"
-    >
-      <i aria-hidden="true" class="pi pi-twitter" pButtonIcon></i>
-    </a>
+  <div
+    aria-label="Downloads"
+    class="flex items-center max-[360px]:*:size-9 min-[384px]:gap-1 min-[448px]:gap-3"
+    role="group"
+  >
+    @for (link of downloads; track link.href) {
+      @let label = link.label + ' (opens in a new tab)';
+      <a
+        [attr.aria-label]="label"
+        [href]="link.href"
+        [rounded]="true"
+        [text]="true"
+        [title]="label"
+        class="size-10 p-0 min-[60rem]:w-auto min-[60rem]:px-2"
+        pButton
+        rel="noopener noreferrer"
+        target="_blank"
+      >
+        @if (link.image) {
+          <img [ngSrc]="link.image" alt="" height="24" loading="eager" pButtonIcon width="24"/>
+        } @else {
+          <i [class]="link.icon" aria-hidden="true" class="text-2xl/none" pButtonIcon></i>
+        }
+        <span class="hidden text-base/none whitespace-nowrap min-[60rem]:inline" pButtonLabel>
+          {{ link.shortLabel }}
+        </span>
+      </a>
+    }
+  </div>
+  <div
+    aria-label="Social links and support"
+    class="flex items-center max-[360px]:*:size-9 min-[384px]:gap-1 min-[448px]:gap-3"
+    role="group"
+  >
+    @for (link of profiles; track link.href) {
+      @let label = link.label + ' (opens in a new tab)';
+      <a
+        [attr.aria-label]="label"
+        [href]="link.href"
+        [rounded]="true"
+        [text]="true"
+        [title]="label"
+        pButton
+        rel="noopener noreferrer"
+        target="_blank"
+      >
+        <i [class]="link.icon" aria-hidden="true" class="text-2xl/none" pButtonIcon></i>
+      </a>
+    }
     <button
       #supportButton
-      (click)="supportOpener = supportButton; showSupport()"
-      [outlined]="true"
+      (click)="supportOpener = supportButton; supportVisible.set(true)"
       [rounded]="true"
+      [text]="true"
       aria-haspopup="dialog"
       aria-label="Email Snap Copy support"
+      title="Email Snap Copy support"
       pButton
       type="button"
     >
-      <i aria-hidden="true" class="pi pi-envelope" pButtonIcon></i>
+      <i aria-hidden="true" class="pi pi-envelope text-2xl/none" pButtonIcon></i>
     </button>
-    <a
-      [outlined]="true"
-      [rounded]="true"
-      aria-label="Download for Android (opens in a new tab)"
-      href="https://github.com/ricardosaracino/snapcopy-android/raw/refs/heads/main/releases/latest/download/snapcopy.apk"
-      pButton
-      rel="noopener noreferrer"
-      target="_blank"
-    >
-      <i aria-hidden="true" class="pi pi-android" pButtonIcon></i>
-    </a>
-    <a
-      [outlined]="true"
-      [rounded]="true"
-      aria-label="Download for Windows from the Microsoft Store (opens in a new tab)"
-      href="https://apps.microsoft.com/detail/9n5r51nhg5rn?hl=en-US&gl=CA"
-      pButton
-      rel="noopener noreferrer"
-      target="_blank"
-    >
-      <i aria-hidden="true" class="pi pi-microsoft" pButtonIcon></i>
-    </a>
   </div>
 </footer>
 
-<p-toast/>
-
-<app-about-dialog (hidden)="optionsButton.focus()" [(visible)]="aboutVisible" [year]="year"/>
-<app-privacy-statement (hidden)="optionsButton.focus()" [(visible)]="privacyVisible"/>
-<app-support-dialog (hidden)="onSupportHide()" [(visible)]="supportVisible"/>
+@defer (when aboutVisible()) {
+  <app-about-dialog (hidden)="optionsButton.focus()" [(visible)]="aboutVisible" [year]="year"/>
+}
+@defer (when releaseNotesVisible()) {
+  <app-release-notes-dialog (hidden)="optionsButton.focus()" [(visible)]="releaseNotesVisible"/>
+}
+@defer (when privacyVisible()) {
+  <app-privacy-statement (hidden)="optionsButton.focus()" [(visible)]="privacyVisible"/>
+}
+@defer (when supportVisible()) {
+  <app-support-dialog (hidden)="onSupportHide(optionsButton)" [(visible)]="supportVisible"/>
+}

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
 import { format, getFileInfo, resolveConfig } from 'prettier';
+import stylelint from 'stylelint';
 
 const ruleId = 'prettier/prettier';
 const eslint = new ESLint();
@@ -26,6 +27,72 @@ async function checkFormatting(filePath, expected, input = expected.replaceAll('
   const [clean] = await eslint.lintText(expected, { filePath });
   assert.deepEqual(clean.messages, []);
 }
+
+test('removes blank lines between imports without changing their order or dynamic imports', async () => {
+  const lint = new ESLint({ fix: true });
+  const input = "import './second';\n\nimport './first';\n\nimport('./lazy');\n";
+  for (const filePath of ['src/app/example.ts', 'src/app/example.spec.ts', 'scripts/example.mjs']) {
+    const [fixed] = await lint.lintText(input, { filePath });
+    assert.equal(fixed.output, "import './second';\nimport './first';\n\nimport('./lazy');\n");
+    assert.deepEqual(fixed.messages, []);
+  }
+
+  const [script] = await lint.lintText(
+    "const a = require('a');\n\nconst b = require('b');\n\nmodule.exports = { a, b };\n",
+    { filePath: 'scripts/example.cjs' },
+  );
+  assert.equal(
+    script.output,
+    "const a = require('a');\nconst b = require('b');\n\nmodule.exports = { a, b };\n",
+  );
+  assert.deepEqual(script.messages, []);
+});
+
+test('keeps module and component metadata fields and list entries together', async () => {
+  for (const decorator of ['Component', 'NgModule', 'Module']) {
+    const expected = `@${decorator}({
+  imports: [
+    SharedModule,
+    UploadModule.configure({
+      enabled: true,
+    }),
+  ],
+  providers: [UploadService],
+  exports: [UploadModule],
+})
+export class Example {}
+`;
+    await checkFormatting('src/app/example.ts', expected, expected.replaceAll(',\n', ',\n\n'));
+  }
+});
+
+test('compacts application providers while preserving comments and unrelated arrays', async () => {
+  const expected = `export const config: ApplicationConfig = {
+  providers: [
+    provideClientHydration(), // Hydrate first.
+    provideRouter(routes),
+  ],
+};
+
+export const groups = [
+  {
+    name: 'one',
+  },
+
+  {
+    name: 'two',
+  },
+];
+`;
+  await checkFormatting('src/app/app.config.ts', expected, expected.replace('first.\n', 'first.\n\n'));
+});
+
+test('keeps stylesheet imports together and preserves spacing around the group', async () => {
+  const code = "@layer base;\n\n@import 'a.css';\n\n@import 'b.css';\n\n@layer utilities;\n";
+  const result = await stylelint.lint({ code, codeFilename: 'src/example.css', fix: true });
+  assert.equal(result.code, "@layer base;\n\n@import 'a.css';\n@import 'b.css';\n\n@layer utilities;\n");
+  assert.equal(result.errored, false);
+});
 
 test('separates members, callbacks, guards and returns while keeping related declarations together', async () => {
   await checkFormatting(
