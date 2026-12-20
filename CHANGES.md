@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Technical Changes
+
+- Update the app version shown in **About** to 1.2.0 and sync the npm lockfile.
+
 ## [1.0.1] - Draft
 
 ### Added
