@@ -345,7 +345,8 @@ unreadable preview.
 
 ### Transfer progress
 
-Uploads and downloads use the same [blended progress calculation](src/app/transfer-progress.ts).
+Uploads and downloads use the same
+[blended progress calculation](src/app/transfer/transfer-progress.ts).
 The bar gives **50% of its weight to file size and 50% to file count** for the current run.
 Both parts advance as bytes transfer. A file that's halfway through contributes half its size
 and half a file. Empty files count as one byte for the size calculation.
@@ -368,8 +369,8 @@ Adding files during a run can lower the percentage because the totals grow. Igno
 are excluded from both totals.
 
 The app recalculates queue totals when files enter or leave the queue or change status.
-The [shared progress bar](src/app/transfer-progress-bar/transfer-progress-bar.ts) reads progress
-directly so byte updates can refresh the bar independently of the file list.
+The [shared progress bar](src/app/transfer/transfer-progress-bar/transfer-progress-bar.ts) reads
+progress directly so byte updates can refresh the bar independently of the file list.
 
 ### Support
 
@@ -447,8 +448,8 @@ in Snap Copy Ops for production proxy settings.
 ### Public environment
 
 The browser requests `GET /api/v2/environment` once when the app opens, including on direct
-download and Secure Copy links. [EnvironmentSettings](src/app/environment-settings.ts) keeps
-the result in memory across route changes. Prerendering skips the request. The app starts
+download and Secure Copy links. [EnvironmentSettings](src/app/environment/environment-settings.ts)
+keeps the result in memory across route changes. Prerendering skips the request. The app starts
 immediately and sends uploads normally if settings are pending, unavailable or invalid.
 Files still waiting in the queue get a size check before their turn if settings arrive later.
 
@@ -546,11 +547,11 @@ backend configuration.
 The app starts in [src/main.ts](src/main.ts) in the browser and uses
 [src/main.server.ts](src/main.server.ts) as the server entrypoint during builds. Standalone features
 live under `src/app/`, with shared providers in [app.config.ts](src/app/app.config.ts) and lazy
-feature routes in [app.routes.ts](src/app/app.routes.ts). The application shell loads each of the
-About, Release Notes, Privacy Policy, and Support dialogs on first use. Opening them keeps the
-current route and transfers intact. The upload page includes its Share dialog and the download
-page includes its confirmation dialog. The key prompt and passphrase word list load only when
-Secure Copy asks for a key.
+feature routes in [app.routes.ts](src/app/app.routes.ts). The application shell loads the
+[About, Release Notes, Privacy Policy, and Support dialogs](src/app/dialogs/) on first use.
+Opening them keeps the current route and transfers intact. The upload page includes its Share
+dialog and the download page includes its confirmation dialog. The key prompt and passphrase word
+list load only when Secure Copy asks for a key.
 
 Tailwind CSS 4 and the Optimus Tailwind extension are loaded through
 [src/tailwind.css](src/tailwind.css) and processed by the PostCSS plugin in

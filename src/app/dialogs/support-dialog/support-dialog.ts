@@ -9,7 +9,7 @@ import { Button } from '@openng/optimus-ui/button';
 import { Dialog } from '@openng/optimus-ui/dialog';
 import { InputText } from '@openng/optimus-ui/inputtext';
 import { Textarea } from '@openng/optimus-ui/textarea';
-import { emailSignal } from '../email/email-signal';
+import { emailSignal } from '../../email/email-signal';
 
 @Component({
   imports: [Button, Dialog, InputText, ReactiveFormsModule, Textarea],

@@ -1,6 +1,6 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import markdown from '../../../CHANGES_STORE.md' with { loader: 'text' };
-import { appConfig } from '../app.config';
+import markdown from '../../../../CHANGES_STORE.md' with { loader: 'text' };
+import { appConfig } from '../../app.config';
 import { ReleaseNotesDialog } from './release-notes-dialog';
 
 describe('ReleaseNotesDialog', () => {

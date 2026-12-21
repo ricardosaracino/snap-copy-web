@@ -77,7 +77,19 @@ In the final response, briefly report which checks passed, failed, or could not 
 - Unit tests use the Angular CLI unit-test builder with Vitest and jsdom.
 - Keep related component files together: `<name>.ts`, `<name>.html`, `<name>.scss`, and `<name>.spec.ts`.
   Follow the existing naming convention, such as `app.ts`, and the `app` component selector prefix.
-- Organize new application features under `src/app/` and keep code close to the feature that uses it.
+
+### Application structure
+
+- Keep only `app.*` (shell, configuration, routes and tests), `theme.ts` and `page-seo.ts` directly
+  under `src/app/`. Place other files in the folder of the feature that owns them.
+- Keep shared file components and the file size pipe in `files/`, shared transfer components and
+  helpers in `transfer/`, and browser settings in `environment/`. Keep HTTP clients in `api/`.
+- Put dialogs opened by the app shell in `dialogs/`. Keep feature-specific dialogs with their
+  feature, such as `upload/share-dialog/` and `download/download-confirmation-dialog/`.
+- Use the `-dialog` suffix for every dialog's folder, file base name and selector. End the
+  class name with `Dialog`. For example, `dialogs/privacy-policy-dialog/` contains
+  `PrivacyPolicyDialog` (`app-privacy-policy-dialog`). The routed `PrivacyPolicy` page and the
+  content shared by both views live in `privacy-policy/`.
 
 Key locations:
 

@@ -135,7 +135,7 @@
   <app-release-notes-dialog (hidden)="optionsButton.focus()" [(visible)]="releaseNotesVisible"/>
 }
 @defer (when privacyVisible()) {
-  <app-privacy-statement (hidden)="optionsButton.focus()" [(visible)]="privacyVisible"/>
+  <app-privacy-policy-dialog (hidden)="optionsButton.focus()" [(visible)]="privacyVisible"/>
 }
 @defer (when supportVisible()) {
   <app-support-dialog (hidden)="onSupportHide(optionsButton)" [(visible)]="supportVisible"/>

@@ -1,5 +1,5 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { appConfig } from '../app.config';
+import { appConfig } from '../../app.config';
 import { AboutDialog } from './about-dialog';
 
 describe('AboutDialog', () => {

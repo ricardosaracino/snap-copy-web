@@ -1,18 +1,18 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { appConfig } from '../app.config';
-import { policy } from '../privacy-policy/policy-document';
-import { PrivacyStatement } from './privacy-statement';
+import { appConfig } from '../../app.config';
+import { policy } from '../../privacy-policy/policy-document';
+import { PrivacyPolicyDialog } from './privacy-policy-dialog';
 
-describe('PrivacyStatement', () => {
-  let fixture: ComponentFixture<PrivacyStatement>;
+describe('PrivacyPolicyDialog', () => {
+  let fixture: ComponentFixture<PrivacyPolicyDialog>;
   let element: HTMLElement;
 
   beforeEach(async () => {
     await TestBed.configureTestingModule({
-      imports: [PrivacyStatement],
+      imports: [PrivacyPolicyDialog],
       providers: appConfig.providers,
     }).compileComponents();
-    fixture = TestBed.createComponent(PrivacyStatement);
+    fixture = TestBed.createComponent(PrivacyPolicyDialog);
     fixture.componentRef.setInput('visible', true);
     await fixture.whenStable();
     element = document.querySelector<HTMLElement>('[role="dialog"][aria-modal="true"]')!;

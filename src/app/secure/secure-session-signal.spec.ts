@@ -8,7 +8,7 @@ import { manifestFixture } from '../api/test/manifest';
 import { TransferApi } from '../api/transfer-api';
 import { transferExpiryInterceptor } from '../api/transfer-expiry';
 import { downloadSignal } from '../download/download-signal';
-import { EnvironmentSettings } from '../environment-settings';
+import { EnvironmentSettings } from '../environment/environment-settings';
 import { uploadSignal } from '../upload/upload-signal';
 import { encryptedSize, SecureFile } from './secure-types';
 import { TestWorker } from './test/worker';

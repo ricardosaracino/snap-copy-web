@@ -2,8 +2,8 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { PLATFORM_ID } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { API_BASE_URL } from './api/api-base-url';
-import { environmentFixture } from './api/test/environment';
+import { API_BASE_URL } from '../api/api-base-url';
+import { environmentFixture } from '../api/test/environment';
 import { EnvironmentSettings } from './environment-settings';
 
 describe('EnvironmentSettings', () => {

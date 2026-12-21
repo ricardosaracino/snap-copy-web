@@ -4,7 +4,7 @@ import {
   encodeUserSecret,
   MAX_USER_SECRET_BYTES,
   MIN_USER_SECRET_LENGTH,
-} from '../secure/secure-types';
+} from '../../secure/secure-types';
 import { TransferMessage } from '../transfer-message/transfer-message';
 import { KeyField } from './key-field/key-field';
 

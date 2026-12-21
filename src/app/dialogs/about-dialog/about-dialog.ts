@@ -2,7 +2,7 @@ import { DatePipe } from '@angular/common';
 import { Component, input, model, output } from '@angular/core';
 import { Button } from '@openng/optimus-ui/button';
 import { Dialog } from '@openng/optimus-ui/dialog';
-import { version } from '../../../package.json';
+import { version } from '../../../../package.json';
 
 @Component({
   imports: [Button, DatePipe, Dialog],

@@ -4,11 +4,11 @@ import { isActive, Router, RouterLink, RouterOutlet } from '@angular/router';
 import { MenuItem } from '@openng/optimus-ui/api';
 import { ButtonDirective, ButtonIcon, ButtonLabel } from '@openng/optimus-ui/button';
 import { Menu } from '@openng/optimus-ui/menu';
-import { AboutDialog } from './about-dialog/about-dialog';
-import { EnvironmentSettings } from './environment-settings';
-import { PrivacyStatement } from './privacy-statement/privacy-statement';
-import { ReleaseNotesDialog } from './release-notes-dialog/release-notes-dialog';
-import { SupportDialog } from './support-dialog/support-dialog';
+import { AboutDialog } from './dialogs/about-dialog/about-dialog';
+import { PrivacyPolicyDialog } from './dialogs/privacy-policy-dialog/privacy-policy-dialog';
+import { ReleaseNotesDialog } from './dialogs/release-notes-dialog/release-notes-dialog';
+import { SupportDialog } from './dialogs/support-dialog/support-dialog';
+import { EnvironmentSettings } from './environment/environment-settings';
 
 @Component({
   host: {
@@ -21,7 +21,7 @@ import { SupportDialog } from './support-dialog/support-dialog';
     ButtonLabel,
     Menu,
     NgOptimizedImage,
-    PrivacyStatement,
+    PrivacyPolicyDialog,
     ReleaseNotesDialog,
     RouterLink,
     RouterOutlet,

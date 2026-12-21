@@ -23,8 +23,8 @@ import { StandardApi } from '../api/standard-api';
 import { TransferApi } from '../api/transfer-api';
 import { SecureSessionSignal, secureSessionSignal } from '../secure/secure-session-signal';
 import { SecureFile } from '../secure/secure-types';
-import { appendTransferBatch, Transfer, transferProgress } from '../transfer-progress';
 import { TransferExpirySignal } from '../transfer/transfer-expiry-signal';
+import { appendTransferBatch, Transfer, transferProgress } from '../transfer/transfer-progress';
 import { browserDownload } from './browser-download';
 
 interface DownloadItem extends Omit<FileListItem, 'thumbnailUrl' | 'thumbnailLargeUrl'> {

@@ -8,7 +8,7 @@ import { environmentFixture } from '../api/test/environment';
 import { mockSender } from '../api/test/sender';
 import { TransferApi } from '../api/transfer-api';
 import { appConfig } from '../app.config';
-import { EnvironmentSettings } from '../environment-settings';
+import { EnvironmentSettings } from '../environment/environment-settings';
 import { Upload } from './upload';
 
 const { uuidv4 } = vi.hoisted(() => ({ uuidv4: vi.fn<() => string>() }));

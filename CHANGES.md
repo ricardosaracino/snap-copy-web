@@ -11,6 +11,8 @@
 
 - Fetch public settings once per browser session from `GET /api/v2/environment` without blocking startup or prerendering. Keep retry behavior based on HTTP status.
 - Update the version shown in **About** to 2.0.1 and synchronize the npm lockfile.
+- Group app-wide dialogs, environment settings, file components and transfer helpers by feature. Rename the privacy dialog to `PrivacyPolicyDialog` to distinguish it from the routed page.
+- Fix formatting in Secure Share code, configuration files, Android App Links metadata and documentation so lint and Prettier checks pass.
 
 ## [2.0.0] - Draft
 

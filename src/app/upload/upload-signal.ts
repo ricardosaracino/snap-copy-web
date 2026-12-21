@@ -17,9 +17,9 @@ import {
 import { v4 as uuidv4 } from 'uuid';
 import { EncodedFilename, isEncodedFilename } from '../api/api.models';
 import { TransferApi } from '../api/transfer-api';
-import { EnvironmentSettings } from '../environment-settings';
+import { EnvironmentSettings } from '../environment/environment-settings';
 import { encryptedSize } from '../secure/secure-types';
-import { appendTransferBatch, Transfer, transferProgress } from '../transfer-progress';
+import { appendTransferBatch, Transfer, transferProgress } from '../transfer/transfer-progress';
 import { ManifestStatus, senderSignal } from './sender-signal';
 import { sizeLimitMessage, uploadError } from './upload-error';
 import { uploadExpirySignal } from './upload-expiry-signal';

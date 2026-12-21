@@ -13,7 +13,7 @@ import { TestWorker } from './secure/test/worker';
 
 describe('App', () => {
   const settingsDialogs =
-    'app-about-dialog, app-release-notes-dialog, app-privacy-statement, app-support-dialog';
+    'app-about-dialog, app-release-notes-dialog, app-privacy-policy-dialog, app-support-dialog';
 
   let fixture: ComponentFixture<App>;
   let element: HTMLElement;

@@ -2,7 +2,7 @@ import { isPlatformBrowser } from '@angular/common';
 import { DestroyRef, inject, PLATFORM_ID, Service, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { catchError, EMPTY } from 'rxjs';
-import { EnvironmentApi, PublicEnvironment } from './api/environment-api';
+import { EnvironmentApi, PublicEnvironment } from '../api/environment-api';
 
 /** Optional display settings shared by all routes in this browser session. */
 @Service()
