@@ -1,3 +1,8 @@
+## Release 2.0.1
+
+- See which limit stopped an upload or when the server is busy.
+- Skip oversized files before upload and continue with the rest of your selection.
+
 ## Release 2.0.0
 
 - Choose Secure Copy to encrypt files, filenames, and previews in your browser before upload.

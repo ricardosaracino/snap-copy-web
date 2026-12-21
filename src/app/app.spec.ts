@@ -4,6 +4,7 @@ import { By } from '@angular/platform-browser';
 import { Router, RouterOutlet } from '@angular/router';
 import { of, throwError } from 'rxjs';
 import { SecureApi } from './api/secure-api';
+import { environmentFixture } from './api/test/environment';
 import { manifestFixture } from './api/test/manifest';
 import { App } from './app';
 import { appConfig } from './app.config';
@@ -29,6 +30,7 @@ describe('App', () => {
 
     fixture = TestBed.createComponent(App);
     http = TestBed.inject(HttpTestingController);
+    http.expectOne({ method: 'GET', url: '/api/v2/environment' }).flush(environmentFixture);
     await fixture.whenStable();
     element = fixture.nativeElement as HTMLElement;
   });

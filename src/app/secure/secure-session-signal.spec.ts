@@ -3,10 +3,12 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { API_BASE_URL } from '../api/api-base-url';
 import { SecureApi } from '../api/secure-api';
+import { environmentFixture } from '../api/test/environment';
 import { manifestFixture } from '../api/test/manifest';
 import { TransferApi } from '../api/transfer-api';
 import { transferExpiryInterceptor } from '../api/transfer-expiry';
 import { downloadSignal } from '../download/download-signal';
+import { EnvironmentSettings } from '../environment-settings';
 import { uploadSignal } from '../upload/upload-signal';
 import { encryptedSize, SecureFile } from './secure-types';
 import { TestWorker } from './test/worker';
@@ -245,6 +247,45 @@ describe('Secure Share signals', () => {
     list([entry], false);
     expect(sender.results()).toHaveLength(1);
     expect(worker.jobs).toHaveLength(0);
+  });
+
+  it.each([
+    [file.size - 1, 512, 'File exceeds the maximum size of 5 bytes.'],
+    [file.size, encryptedSize(file.size) - 1, 'Transfer exceeds the maximum size of 46 bytes.'],
+  ] as const)('skips encryption and transfer creation when the file cannot fit (%i, %i)', (maxFileBytes, maxTransferBytes, message) => {
+    TestBed.inject(EnvironmentSettings).load();
+    http.expectOne('/custom/environment').flush({ ...environmentFixture, maxFileBytes, maxTransferBytes });
+    const { sender, worker } = initializeSender();
+    const result = vi.fn();
+    sender.upload([file]).subscribe(result);
+    expect(result).toHaveBeenCalledExactlyOnceWith({ status: 'rejected', file, message });
+    expect(worker.jobs).toEqual([]);
+    expect(sender.uploading()).toBe(false);
+    expect(sender.canRetry()).toBe(false);
+    http.expectNone(() => true);
+  });
+
+  it('uses public settings for secure errors and never retries a rejected file', () => {
+    TestBed.inject(EnvironmentSettings).load();
+    http.expectOne('/custom/environment').flush(environmentFixture);
+    const { sender, worker } = initializeSender();
+    const outcome = vi.fn();
+    sender.upload([file]).subscribe(outcome);
+    worker.finish('encrypt', { entry, original, preview });
+    http.expectOne(transfer).flush({ expiresAt, writeToken });
+    mutation(url).flush(null);
+    mutation(upload, 'POST').flush(
+      { code: 'FILE_TOO_LARGE' },
+      { status: 413, statusText: 'Payload Too Large' },
+    );
+    expect(outcome).toHaveBeenCalledExactlyOnceWith({
+      file, status: 'rejected', message: 'File exceeds the maximum size of 25 MB.',
+    });
+    expect(sender.failures()).toEqual([]);
+    expect(sender.canRetry()).toBe(false);
+    expect(sender.results()).toEqual([]);
+    expect(sender.uploading()).toBe(false);
+    http.expectNone(() => true);
   });
 
   it('submits large encrypted uploads and reports API limits without resending rejected bytes', () => {

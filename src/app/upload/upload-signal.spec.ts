@@ -4,8 +4,10 @@ import { TestBed } from '@angular/core/testing';
 import { EMPTY, Observable, of, take } from 'rxjs';
 import { UploadFileResponse } from '../api/api.models';
 import { StandardApi } from '../api/standard-api';
+import { environmentFixture } from '../api/test/environment';
 import { mockSender } from '../api/test/sender';
 import { TransferApi } from '../api/transfer-api';
+import { EnvironmentSettings } from '../environment-settings';
 import { UploadOutcome, UploadSignal, uploadSignal } from './upload-signal';
 
 describe('uploadSignal', () => {
@@ -125,6 +127,36 @@ describe('uploadSignal', () => {
     });
     expect(uploads.results()).toEqual([]);
     expect(uploads.canShare()).toBe(false);
+  });
+
+  it('rechecks waiting files when settings load without blocking the first upload', () => {
+    TestBed.inject(EnvironmentSettings).load();
+    const settings = http.expectOne('/api/v2/environment');
+    const oversized = new File(['xx'], 'large.txt');
+    const outcomes: UploadOutcome[] = [];
+    uploads.upload([first, oversized, second]).subscribe((result) => outcomes.push(result));
+    const active = http.expectOne(isUploadOf(first.name));
+    settings.flush({ ...environmentFixture, maxFileBytes: 1 });
+    succeedRequest(active);
+    succeed(second.name);
+    expect(outcomes.map((result) => result.status)).toEqual(['uploaded', 'rejected', 'uploaded']);
+    expect(outcomes[1]).toMatchObject({ file: oversized, message: 'File exceeds the maximum size of 1 byte.' });
+    expect(uploads.canRetry()).toBe(false);
+    expect(uploads.progress()).toBe(100);
+  });
+
+  it('uses status feedback and sends normally when the environment request fails', () => {
+    TestBed.inject(EnvironmentSettings).load();
+    http.expectOne('/api/v2/environment').error(new ProgressEvent('error'));
+    const result = vi.fn();
+    uploads.upload([first]).subscribe(result);
+    http.expectOne(isUploadOf(first.name)).flush(
+      { code: 'FILE_TOO_LARGE' }, { status: 413, statusText: 'Payload Too Large' },
+    );
+    expect(result).toHaveBeenCalledExactlyOnceWith({
+      file: first, status: 'rejected', message: 'This upload exceeds a file, transfer, or storage limit.',
+    });
+    expect(uploads.canRetry()).toBe(false);
   });
 
   it('reports each completed file in a readonly selection as soon as it succeeds', () => {

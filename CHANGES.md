@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Improved
+
+- Show specific upload messages for file size, transfer size, file count, storage, long filenames and busy servers in both modes. Keep messages above the list and fall back to HTTP status messages when details are unavailable.
+- Skip files that exceed the published size limits before queueing or encryption. Continue with the other files and keep rejected files out of totals and retries.
+
+### Technical Changes
+
+- Fetch public settings once per browser session from `GET /api/v2/environment` without blocking startup or prerendering. Keep retry behavior based on HTTP status.
+- Update the version shown in **About** to 2.0.1 and synchronize the npm lockfile.
+
 ## [2.0.0] - Draft
 
 ### Added

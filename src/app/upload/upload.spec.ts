@@ -4,9 +4,11 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { FileUpload } from '@openng/optimus-ui/fileupload';
 import { of, throwError } from 'rxjs';
+import { environmentFixture } from '../api/test/environment';
 import { mockSender } from '../api/test/sender';
 import { TransferApi } from '../api/transfer-api';
 import { appConfig } from '../app.config';
+import { EnvironmentSettings } from '../environment-settings';
 import { Upload } from './upload';
 
 const { uuidv4 } = vi.hoisted(() => ({ uuidv4: vi.fn<() => string>() }));
@@ -1195,6 +1197,57 @@ describe('Upload', () => {
     expect(uploader.uploadedFiles).toEqual([first]);
     expect(uuidv4).toHaveBeenCalledTimes(2);
     expectStatus('1 of 1 file uploaded · 0 failed');
+  });
+
+  it('rejects oversized selections before queueing and accepts a corrected file at the limit', async () => {
+    TestBed.inject(EnvironmentSettings).load();
+    http.expectOne('/api/v2/environment').flush({ ...environmentFixture, maxFileBytes: 2 });
+    const name = 'photo.png';
+    select(new File(['abc'], name));
+    await fixture.whenStable();
+    expectUploadErrors('Rejected photo.png · File exceeds the maximum size of 2 bytes.');
+    expect(displayedFileGroups()).toEqual([]);
+    expect(uploader.files).toEqual([]);
+    expect(retryButton().disabled).toBe(true);
+    expect(statusMessage()).toBeNull();
+    expect(TestBed.inject(TransferApi).createTransfer).not.toHaveBeenCalled();
+    http.expectNone(() => true);
+
+    const corrected = new File(['ab'], name);
+    select(corrected);
+    succeed(corrected);
+    await fixture.whenStable();
+    expectUploadErrors();
+    expect(displayedFileGroups()).toEqual([[name]]);
+  });
+
+  it('shows configured rejection details above the list and retries only temporary failures', async () => {
+    TestBed.inject(EnvironmentSettings).load();
+    http.expectOne('/api/v2/environment').flush(environmentFixture);
+    const large = new File([], 'large.bin');
+    Object.defineProperty(large, 'size', { value: environmentFixture.maxFileBytes + 1 });
+    const busy = new File(['b'], 'busy.txt');
+    select(large, busy);
+    http.expectNone((request) => request.method === 'POST' && uploadedName(request) === large.name);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      uploadRequest(busy.name).flush(
+        { code: 'UPLOAD_LIMIT_REACHED' },
+        { status: 503, statusText: 'Service Unavailable' },
+      );
+    }
+    await fixture.whenStable();
+    expectUploadErrors(
+      'Rejected large.bin · File exceeds the maximum size of 25 MB.',
+      'Failure busy.txt · Too many uploads are in progress. Try again later.',
+    );
+    expect(uploader.files).toEqual([busy]);
+    expect(displayedFileGroups()).toEqual([[busy.name]]);
+    retryButton().click();
+    succeed(busy);
+    await fixture.whenStable();
+    expectUploadErrors('Rejected large.bin · File exceeds the maximum size of 25 MB.');
+    expect(retryButton().disabled).toBe(true);
+    http.expectNone(() => true);
   });
 
   it('submits long filenames and shows the API rejection above the list', async () => {

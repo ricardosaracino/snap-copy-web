@@ -149,8 +149,8 @@ flowchart TD
 [App configuration](src/app/app.config.ts) provides `StandardApi` by default. The
 [secure routes](src/app/app.routes.ts) provide `SecureApi` to the same components.
 [`EmailApi`](src/app/api/email-api.ts) uses the same [public API base](#api-configuration) on
-every route. The server enforces upload limits. The browser uses sizes to display file details
-and progress, and HTTP status codes to decide how to handle errors.
+every route. The browser loads [public settings](#public-environment) once at startup for
+file size checks and error messages. The server enforces all upload limits.
 
 The [sender signal](src/app/upload/sender-signal.ts) keeps the write token in memory and retries
 manifest publication independently of file uploads. Each
@@ -280,8 +280,11 @@ clears its keys and returns to the key prompt. Refresh the download page to see 
   individual files and skips folders. Zip a folder to send it as one file.
 - The app keeps the first file for each exact filename, including files with temporary failures.
   To replace a file with another of the same name, remove it first.
+- When public settings are available, the browser skips files that exceed the original file
+  size limit or cannot fit in a transfer on their own. Secure Share accounts for encryption
+  overhead before starting encryption. Other files continue uploading in order.
 - The API checks file size, filename length, file count, transfer size and available storage.
-  Both modes show the filename and the reason for a rejection or failure above the file list.
+  Both modes show the filename and reason for a rejection or failure above the file list.
 - **Standard Share** becomes available once the API confirms at least one file is available.
   It shows an SVG QR code and a download link for the current group.
 - Removing a completed upload keeps its row and preview visible with a spinner until the API
@@ -292,14 +295,16 @@ clears its keys and returns to the key prompt. Refresh the download page to see 
 
 #### Rejected and failed uploads
 
-| Result       | What happened                                                                                                        | What to do                                                                                                                   |
-|--------------|----------------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------|
-| **Rejected** | The API or proxy returned HTTP 400, 413, 415 or 422. The app removes the file from the list, totals and retry queue. | Check the message and choose a corrected file. You can reuse its name immediately. The message clears on the next selection. |
-| **Failure**  | The upload failed twice, including cases where the browser received no response. The file stays in the list.         | Follow the message. **Retry** queues failed files in their original order after pending uploads.                             |
+| Result       | What happened                                                                                                                                | What to do                                                                                                                   |
+|--------------|----------------------------------------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------|
+| **Rejected** | The file failed a local size check or the server returned HTTP 400, 413, 415 or 422. The file stays out of the list, totals and retry queue. | Check the message and choose a corrected file. You can reuse its name immediately. The message clears on the next selection. |
+| **Failure**  | The upload failed twice, including cases where the browser received no response. The file stays in the list.                                 | Follow the message. **Retry** queues failed files in their original order after pending uploads.                             |
 
-HTTP 413 can indicate a file, transfer or storage limit. A browser may finish sending the file
-before it receives that response. [Upload feedback](src/app/upload/upload-error.ts) uses the
-HTTP status without trying to infer a particular limit from the file size or response text.
+HTTP 413 can indicate a file size, file count, transfer size or storage limit. A browser may
+finish sending the file before receiving that response. [Upload feedback](src/app/upload/upload-error.ts)
+uses a recognized error code matching the HTTP status to explain the cause. Missing settings,
+unknown codes and proxy errors use the existing status messages. The HTTP status alone controls
+retries for requests sent to the API.
 
 [uploadSignal](src/app/upload/upload-signal.ts) manages the queue. The
 [upload page](src/app/upload/upload.ts) keeps row order stable across retries and releases
@@ -439,6 +444,21 @@ The development proxy is excluded from the build. See
 [CORS and transfer headers](https://github.com/ricardosaracino/snap-copy-ops#cors-and-transfer-headers)
 in Snap Copy Ops for production proxy settings.
 
+### Public environment
+
+The browser requests `GET /api/v2/environment` once when the app opens, including on direct
+download and Secure Copy links. [EnvironmentSettings](src/app/environment-settings.ts) keeps
+the result in memory across route changes. Prerendering skips the request. The app starts
+immediately and sends uploads normally if settings are pending, unavailable or invalid.
+Files still waiting in the queue get a size check before their turn if settings arrive later.
+
+The [environment endpoint](https://github.com/ricardosaracino/snap-copy-api#public-environment)
+returns `maxFileBytes`, `maxFilesPerTransfer`, `maxTransferBytes` and `uploadRetentionMinutes`.
+Both modes compare the original file against `maxFileBytes`. Secure Share includes the encrypted
+stream header and record overhead when comparing one file against `maxTransferBytes`.
+The API checks live file counts, existing files, previews, manifest and storage usage.
+The browser continues to use server deadlines for expiration.
+
 ### API client
 
 [StandardApi](src/app/api/standard-api.ts) and [SecureApi](src/app/api/secure-api.ts) extend
@@ -504,9 +524,9 @@ deletion returns HTTP 204. Missing files and repeated deletions return HTTP 404.
 can upload, replace or delete files.
 
 The client checks file lists for unique tokens and valid metadata before displaying them.
-HTTP errors arrive as Angular `HttpErrorResponse` values. Use the status code for feedback and
-retry decisions. Error bodies can be JSON, a Blob or a proxy response. Keep their contents
-out of user messages.
+HTTP errors arrive as Angular `HttpErrorResponse` values. Uploads may include an optional
+machine-readable `code` in a JSON error body. Display only local messages and keep server
+text, Blob contents and proxy responses out of the UI.
 
 ### Support email API
 

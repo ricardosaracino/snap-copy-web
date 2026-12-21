@@ -17,9 +17,11 @@ import {
 import { v4 as uuidv4 } from 'uuid';
 import { EncodedFilename, isEncodedFilename } from '../api/api.models';
 import { TransferApi } from '../api/transfer-api';
+import { EnvironmentSettings } from '../environment-settings';
+import { encryptedSize } from '../secure/secure-types';
 import { appendTransferBatch, Transfer, transferProgress } from '../transfer-progress';
 import { ManifestStatus, senderSignal } from './sender-signal';
-import { uploadError } from './upload-error';
+import { sizeLimitMessage, uploadError } from './upload-error';
 import { uploadExpirySignal } from './upload-expiry-signal';
 
 export interface UploadSuccess {
@@ -94,6 +96,8 @@ interface UploadState {
 export function uploadSignal(uuid: string): UploadSignal {
 
   const api = inject(TransferApi);
+
+  const environment = inject(EnvironmentSettings);
 
   const currentUuid = signal(uuid);
 
@@ -252,7 +256,33 @@ export function uploadSignal(uuid: string): UploadSignal {
     });
   }
 
-  function uploadFile(transfer: Transfer<File>): Observable<UploadOutcome> {
+  // Only skip files that cannot fit on their own. The API knows the live transfer and storage usage.
+  function preflight(file: File): UploadRejection | undefined {
+
+    const settings = environment.current();
+
+    if (!settings) {
+      return;
+    }
+
+    if (file.size > settings.maxFileBytes) {
+      return { status: 'rejected', file, message: sizeLimitMessage('FILE_TOO_LARGE', settings) };
+    }
+
+    const storedBytes = secure ? encryptedSize(file.size) : file.size;
+
+    if (storedBytes > settings.maxTransferBytes) {
+      return {
+        status: 'rejected',
+        file,
+        message: sizeLimitMessage('TRANSFER_TOO_LARGE', settings),
+      };
+    }
+
+    return undefined;
+  }
+
+  function requestUpload(transfer: Transfer<File>): Observable<UploadOutcome> {
 
     return transfer.request(sender.upload).pipe(
       map((response): UploadOutcome => {
@@ -279,8 +309,19 @@ export function uploadSignal(uuid: string): UploadSignal {
         },
       }),
       catchError((error: unknown) =>
-        of<UploadOutcome>({ file: transfer.file, ...uploadError(error) }),
+        of<UploadOutcome>({ file: transfer.file, ...uploadError(error, environment.current()) }),
       ),
+    );
+  }
+
+  function uploadFile(transfer: Transfer<File>): Observable<UploadOutcome> {
+
+    // Settings may have arrived while this file was waiting behind an earlier upload.
+    const rejection = preflight(transfer.file);
+
+    const result = rejection ? of<UploadOutcome>(rejection) : requestUpload(transfer);
+
+    return result.pipe(
       tap((outcome) => {
 
         transfer.status.set(outcome.status === 'uploaded' ? 'complete' : 'failed');
@@ -352,13 +393,33 @@ export function uploadSignal(uuid: string): UploadSignal {
 
       error.set(null);
 
-      const batch = Array.from(accepted, (file) => new Transfer(file));
+      const batch: Transfer<File>[] = [];
+
+      for (const file of accepted) {
+        const rejection = preflight(file);
+
+        if (rejection) {
+          subscriber.next(rejection);
+
+          if (subscriber.closed) {
+            return;
+          }
+        } else {
+          batch.push(new Transfer(file));
+        }
+      }
 
       state.update((current) => ({
         ...current,
         failures: current.failures.filter((failure) => !accepted.has(failure.file)),
         transfers: appendTransferBatch(current.transfers, batch, (file) => accepted.has(file)),
       }));
+
+      if (!batch.length) {
+        subscriber.complete();
+
+        return;
+      }
 
       enqueue(subscriber, from(batch).pipe(concatMap(uploadFile)), () => {
 

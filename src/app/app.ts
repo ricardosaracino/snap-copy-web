@@ -5,6 +5,7 @@ import { MenuItem } from '@openng/optimus-ui/api';
 import { ButtonDirective, ButtonIcon, ButtonLabel } from '@openng/optimus-ui/button';
 import { Menu } from '@openng/optimus-ui/menu';
 import { AboutDialog } from './about-dialog/about-dialog';
+import { EnvironmentSettings } from './environment-settings';
 import { PrivacyStatement } from './privacy-statement/privacy-statement';
 import { ReleaseNotesDialog } from './release-notes-dialog/release-notes-dialog';
 import { SupportDialog } from './support-dialog/support-dialog';
@@ -104,6 +105,11 @@ export class App {
   ];
 
   protected supportOpener: HTMLButtonElement | undefined;
+
+  constructor() {
+
+    inject(EnvironmentSettings).load();
+  }
 
   protected onSupportHide(optionsButton: HTMLButtonElement): void {
 
