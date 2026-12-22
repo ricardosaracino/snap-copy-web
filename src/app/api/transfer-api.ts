@@ -2,11 +2,11 @@ import { HttpClient, HttpEvent, HttpHeaders } from '@angular/common/http';
 import { inject } from '@angular/core';
 import { map, Observable } from 'rxjs';
 import {
-  EncodedFilename,
+  FileResponse,
   ListFilesResponse,
   readFileList,
+  Slug,
   TransferGrant,
-  UploadFileResponse,
   UploadPayload,
 } from './api.models';
 import { serverTime, transferDeadline } from './transfer-expiry';
@@ -61,7 +61,7 @@ export abstract class TransferApi {
     uuid: string,
     { file, filename, thumbnail }: UploadPayload,
     writeToken: string,
-  ): Observable<HttpEvent<UploadFileResponse>> {
+  ): Observable<HttpEvent<FileResponse>> {
 
     const body = new FormData();
 
@@ -71,7 +71,7 @@ export abstract class TransferApi {
       body.append('thumbnail', thumbnail, filename);
     }
 
-    return this.http.post<UploadFileResponse>(this.url('upload', uuid), body, {
+    return this.http.post<FileResponse>(this.url('upload', uuid), body, {
       observe: 'events',
       reportUploadProgress: true,
       headers: this.authorization(writeToken),
@@ -83,28 +83,27 @@ export abstract class TransferApi {
     return this.http.get<ListFilesResponse>(this.url('download', uuid)).pipe(map(readFileList));
   }
 
-  downloadFileEvents(uuid: string, encFilename: EncodedFilename): Observable<HttpEvent<Blob>> {
+  downloadFileEvents(uuid: string, slug: Slug): Observable<HttpEvent<Blob>> {
 
-    return this.http.get(this.url('download', uuid, encFilename), {
+    return this.http.get(this.url('download', uuid, slug), {
       observe: 'events',
       responseType: 'blob',
       reportDownloadProgress: true,
     });
   }
 
-  downloadThumbnail(uuid: string, encFilename: EncodedFilename): Observable<Blob> {
+  downloadThumbnail(uuid: string, slug: Slug): Observable<Blob> {
 
-    return this.http.get(this.url('thumbnail', uuid, encFilename), { responseType: 'blob' });
+    return this.http.get(this.url('thumbnail', uuid, slug), { responseType: 'blob' });
   }
 
-  deleteFile(uuid: string, encFilename: EncodedFilename, writeToken: string): Observable<void> {
+  deleteFile(uuid: string, slug: Slug, writeToken: string): Observable<void> {
 
-    return this.remove(this.url('upload', uuid, encFilename), writeToken);
-  }
-
-  deleteTransfer(uuid: string, writeToken: string): Observable<void> {
-
-    return this.remove(this.url('transfer', uuid), writeToken);
+    return this.http
+      .delete<void>(this.url('upload', uuid, slug), {
+        headers: this.authorization(writeToken),
+      })
+      .pipe(map(() => undefined));
   }
 
   protected authorization(writeToken: string): HttpHeaders {
@@ -115,12 +114,5 @@ export abstract class TransferApi {
   protected url(...segments: string[]): string {
 
     return this.baseUrl + '/' + segments.map(encodeURIComponent).join('/');
-  }
-
-  private remove(url: string, writeToken: string): Observable<void> {
-
-    return this.http
-      .delete<void>(url, { headers: this.authorization(writeToken) })
-      .pipe(map(() => undefined));
   }
 }

@@ -15,3 +15,26 @@
 }
 
 @custom-variant dark (&:where(.app-dark, .app-dark *));
+
+@layer components {
+  .p-dialog {
+    --p-dialog-border-radius: var(--radius-2xl);
+  }
+
+  button,
+  .p-button {
+    border-radius: var(--radius-lg);
+  }
+
+  .p-button-secondary {
+    --p-button-secondary-background: var(--color-black);
+    --p-button-secondary-color: var(--color-white);
+    --p-button-secondary-border-color: var(--p-surface-700);
+    --p-button-secondary-hover-background: var(--p-surface-950);
+    --p-button-secondary-hover-color: var(--p-button-secondary-color);
+    --p-button-secondary-hover-border-color: var(--p-surface-600);
+    --p-button-secondary-active-background: var(--p-button-secondary-hover-background);
+    --p-button-secondary-active-color: var(--p-button-secondary-hover-color);
+    --p-button-secondary-active-border-color: var(--p-button-secondary-hover-border-color);
+  }
+}

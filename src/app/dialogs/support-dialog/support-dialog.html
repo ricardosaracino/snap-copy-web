@@ -27,18 +27,20 @@
   >
     <p class="m-0 text-muted-color">To: support&#64;snapcopy.cc</p>
 
+    @let fieldClass =
+      'w-full rounded-lg p-3 shadow-none focus-visible:outline-2 focus-visible:outline-primary aria-[invalid=false]:border-surface-600';
     @let fromField = supportForm.controls.from;
     @let fromInvalid = fromField.touched && fromField.invalid;
 
     <div class="flex flex-col gap-2">
-      <label for="support-from">Your email</label>
+      <label class="font-medium" for="support-from">Your email</label>
       <input
         #fromInput
         [attr.aria-describedby]="fromInvalid ? 'support-from-error' : null"
         [attr.aria-invalid]="fromInvalid"
+        [class]="fieldClass"
         [class.p-invalid]="fromInvalid"
         autocomplete="email"
-        class="w-full"
         formControlName="from"
         id="support-from"
         name="from"
@@ -57,12 +59,12 @@
     @let subjectInvalid = subjectField.touched && subjectField.invalid;
 
     <div class="flex flex-col gap-2">
-      <label for="support-subject">Subject</label>
+      <label class="font-medium" for="support-subject">Subject</label>
       <input
         [attr.aria-describedby]="subjectInvalid ? 'support-subject-error' : null"
         [attr.aria-invalid]="subjectInvalid"
+        [class]="fieldClass"
         [class.p-invalid]="subjectInvalid"
-        class="w-full"
         formControlName="subject"
         id="support-subject"
         name="subject"
@@ -81,12 +83,13 @@
     @let bodyInvalid = bodyField.touched && bodyField.invalid;
 
     <div class="flex flex-col gap-2">
-      <label for="support-body">Message</label>
+      <label class="font-medium" for="support-body">Message</label>
       <textarea
         [attr.aria-describedby]="bodyInvalid ? 'support-body-error' : null"
         [attr.aria-invalid]="bodyInvalid"
+        [class]="fieldClass"
         [class.p-invalid]="bodyInvalid"
-        class="w-full resize-y"
+        class="resize-y"
         formControlName="body"
         id="support-body"
         name="body"

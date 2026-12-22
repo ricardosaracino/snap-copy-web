@@ -40,7 +40,7 @@
     pButton
     type="button"
   >
-    <i aria-hidden="true" class="pi pi-list text-2xl/none" pButtonIcon></i>
+    <i aria-hidden="true" class="pi pi-bars text-2xl/none" pButtonIcon></i>
   </button>
 </nav>
 
@@ -58,85 +58,92 @@
   <router-outlet/>
 </main>
 
-<footer
-  class="z-1 flex shrink-0 flex-wrap items-center justify-end gap-x-4 gap-y-2 bg-surface-900 p-3 shadow-[0_-16px_16px] shadow-black ring-1 ring-white/8 max-[360px]:px-2 min-[448px]:gap-x-7"
->
-  <small class="me-auto hidden text-sm text-muted-color sm:block">© {{ year }} Ricardo Saracino</small>
+<ng-template #privacyAction>
+  <button
+    #privacyButton
+    (click)="dialogOpener = privacyButton; privacyVisible.set(true)"
+    aria-haspopup="dialog"
+    class="inline-flex min-h-7 cursor-pointer items-center gap-1.5 rounded-sm text-sm whitespace-nowrap text-muted-color transition-colors hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+    title="Open Privacy Policy"
+    type="button"
+  >
+    <i aria-hidden="true" class="pi pi-lock text-xs/none"></i>
+    Private by design
+  </button>
+</ng-template>
 
-  <div
-    aria-label="Downloads"
-    class="flex items-center max-[360px]:*:size-9 min-[384px]:gap-1 min-[448px]:gap-3"
-    role="group"
-  >
-    @for (link of downloads; track link.href) {
-      @let label = link.label + ' (opens in a new tab)';
-      <a
-        [attr.aria-label]="label"
-        [href]="link.href"
-        [rounded]="true"
-        [text]="true"
-        [title]="label"
-        class="size-10 p-0 min-[60rem]:w-auto min-[60rem]:px-2"
-        pButton
-        rel="noopener noreferrer"
-        target="_blank"
-      >
-        @if (link.image) {
-          <img [ngSrc]="link.image" alt="" height="24" loading="eager" pButtonIcon width="24"/>
-        } @else {
-          <i [class]="link.icon" aria-hidden="true" class="text-2xl/none" pButtonIcon></i>
-        }
-        <span class="hidden text-base/none whitespace-nowrap min-[60rem]:inline" pButtonLabel>
-          {{ link.shortLabel }}
-        </span>
-      </a>
-    }
+<footer
+  class="z-1 flex shrink-0 flex-wrap items-center justify-between gap-x-4 bg-surface-900 p-3 shadow-[0_-16px_16px] shadow-black ring-1 ring-white/8 max-[360px]:px-2 max-[38rem]:py-1.5 min-[448px]:gap-x-7"
+>
+  <div class="@container flex-1 max-[38rem]:order-last max-[38rem]:basis-full">
+    <div class="flex flex-col items-start text-muted-color @xs:flex-row @xs:items-center @xs:gap-2">
+      <small class="hidden text-sm sm:block">© {{ year }} Ricardo Saracino</small>
+      <span aria-hidden="true" class="hidden sm:@xs:inline">·</span>
+      <ng-container [ngTemplateOutlet]="privacyAction"/>
+    </div>
   </div>
-  <div
-    aria-label="Social links and support"
-    class="flex items-center max-[360px]:*:size-9 min-[384px]:gap-1 min-[448px]:gap-3"
-    role="group"
-  >
-    @for (link of profiles; track link.href) {
-      @let label = link.label + ' (opens in a new tab)';
-      <a
-        [attr.aria-label]="label"
-        [href]="link.href"
-        [rounded]="true"
-        [text]="true"
-        [title]="label"
-        pButton
-        rel="noopener noreferrer"
-        target="_blank"
-      >
-        <i [class]="link.icon" aria-hidden="true" class="text-2xl/none" pButtonIcon></i>
-      </a>
-    }
-    <button
-      #supportButton
-      (click)="supportOpener = supportButton; supportVisible.set(true)"
-      [rounded]="true"
-      [text]="true"
-      aria-haspopup="dialog"
-      aria-label="Email Snap Copy support"
-      title="Email Snap Copy support"
-      pButton
-      type="button"
+
+  @for (group of footerGroups; track group.label) {
+    <div
+      [attr.aria-label]="group.label"
+      class="flex items-center max-[360px]:*:size-9 min-[384px]:gap-1 min-[448px]:gap-3"
+      role="group"
     >
-      <i aria-hidden="true" class="pi pi-envelope text-2xl/none" pButtonIcon></i>
-    </button>
-  </div>
+      @for (link of group.links; track link.href) {
+        @let label = link.label + ' (opens in a new tab)';
+        <a
+          [attr.aria-label]="label"
+          [class]="link.shortLabel ? 'size-10 p-0 min-[60rem]:w-auto min-[60rem]:px-2' : ''"
+          [href]="link.href"
+          [rounded]="true"
+          [text]="true"
+          [title]="label"
+          pButton
+          rel="noopener noreferrer"
+          target="_blank"
+        >
+          @if (link.image) {
+            <img [ngSrc]="link.image" alt="" height="24" loading="eager" pButtonIcon width="24"/>
+          } @else {
+            <i [class]="link.icon" aria-hidden="true" class="text-2xl/none" pButtonIcon></i>
+          }
+          @if (link.shortLabel) {
+            <span class="hidden text-base/none whitespace-nowrap min-[60rem]:inline" pButtonLabel>
+              {{ link.shortLabel }}
+            </span>
+          }
+        </a>
+      }
+      @if (group.support) {
+        <button
+          #supportButton
+          (click)="dialogOpener = supportButton; supportVisible.set(true)"
+          [rounded]="true"
+          [text]="true"
+          aria-haspopup="dialog"
+          aria-label="Email Snap Copy support"
+          title="Email Snap Copy support"
+          pButton
+          type="button"
+        >
+          <i aria-hidden="true" class="pi pi-envelope text-2xl/none" pButtonIcon></i>
+        </button>
+      }
+    </div>
+  }
 </footer>
 
 @defer (when aboutVisible()) {
-  <app-about-dialog (hidden)="optionsButton.focus()" [(visible)]="aboutVisible" [year]="year"/>
+  <app-about-dialog (hidden)="optionsButton.focus()" [(visible)]="aboutVisible" [year]="year">
+    <ng-container [ngTemplateOutlet]="privacyAction"/>
+  </app-about-dialog>
 }
 @defer (when releaseNotesVisible()) {
   <app-release-notes-dialog (hidden)="optionsButton.focus()" [(visible)]="releaseNotesVisible"/>
 }
 @defer (when privacyVisible()) {
-  <app-privacy-policy-dialog (hidden)="optionsButton.focus()" [(visible)]="privacyVisible"/>
+  <app-privacy-policy-dialog (hidden)="restoreDialogFocus(optionsButton)" [(visible)]="privacyVisible"/>
 }
 @defer (when supportVisible()) {
-  <app-support-dialog (hidden)="onSupportHide(optionsButton)" [(visible)]="supportVisible"/>
+  <app-support-dialog (hidden)="restoreDialogFocus(optionsButton)" [(visible)]="supportVisible"/>
 }

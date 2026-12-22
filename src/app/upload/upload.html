@@ -50,11 +50,13 @@
       [disabled]="upload.deleting()"
       [multiple]="true"
       [pt]="{
-        root: { class: 'flex grow flex-col' },
-        header: { class: 'flex-wrap px-3 pt-4 sm:px-8 sm:pt-8' },
-        content: { class: 'min-h-40 grow' },
-        pcChooseButton: { icon: { 'aria-hidden': 'true' } },
-        pcUploadButton: { icon: { 'aria-hidden': 'true' } },
+        root: { class: 'flex grow flex-col rounded-lg' },
+        header: {
+          class: 'flex-wrap px-3 pt-4 max-md:[&_button]:size-10.5 max-md:[&_button]:p-0 max-md:[&_.p-button-label]:sr-only sm:px-8 sm:pt-8',
+        },
+        content: { class: 'min-h-40 grow max-[360px]:px-2' },
+        pcChooseButton: { root: { title: 'Choose files' }, icon: { 'aria-hidden': 'true' } },
+        pcUploadButton: { root: { title: 'Retry failed uploads' }, icon: { 'aria-hidden': 'true' } },
       }"
       [showCancelButton]="false"
       [uploadButtonProps]="retryButtonOptions()"
@@ -63,22 +65,57 @@
       uploadLabel="Retry"
     >
       <ng-template #toolbar>
-        <p-button
-          #shareButton
-          (onClick)="shareDialogVisible.set(true)"
-          [disabled]="!canShare()"
-          [icon]="upload.secure ? 'pi pi-lock' : 'pi pi-lock-open'"
-          [label]="shareLabel"
-          [pt]="{ root: { 'aria-haspopup': 'dialog' }, icon: { 'aria-hidden': 'true' } }"
-          class="ms-auto"
-          type="button"
-        />
+        @let paused = upload.paused();
+        <div class="ms-auto flex max-w-full items-center gap-2">
+          @if (!upload.uploading() && displayFiles().length > 0) {
+            <p-button
+              (onClick)="confirmDelete($event)"
+              [disabled]="upload.deleting()"
+              [loading]="upload.deletingAll()"
+              [pt]="{
+                root: { title: 'Delete all files', 'aria-haspopup': 'dialog' },
+                icon: { 'aria-hidden': 'true' },
+              }"
+              ariaLabel="Delete all files"
+              icon="pi pi-trash"
+              label="Delete All"
+              styleClass="md:min-w-30.5"
+              type="button"
+            />
+          }
+          @if (upload.uploading() || paused) {
+            @let queueLabel = paused ? 'Continue' : 'Cancel';
+            <p-button
+              (onClick)="toggleUploads()"
+              [disabled]="upload.deleting()"
+              [icon]="paused ? 'pi pi-angle-double-right' : 'pi pi-times'"
+              [label]="queueLabel"
+              [pt]="{ root: { title: queueLabel }, icon: { 'aria-hidden': 'true' } }"
+              styleClass="md:min-w-30.5"
+              type="button"
+            />
+          }
+          <p-button
+            #shareButton
+            (onClick)="shareDialogVisible.set(true)"
+            [disabled]="!upload.canShare()"
+            [label]="shareLabel"
+            [loading]="upload.uploading()"
+            [pt]="{
+              root: { title: shareLabel, 'aria-haspopup': 'dialog' },
+              icon: { 'aria-hidden': 'true' },
+            }"
+            icon="pi pi-share-alt"
+            type="button"
+          />
+        </div>
 
         <app-share-dialog
           (hidden)="shareButton.el.nativeElement.querySelector('button')?.focus()"
           [(visible)]="shareDialogVisible"
           [uuid]="upload.uuid()"
           [secure]="upload.secure"
+          class="absolute"
         />
       </ng-template>
 
@@ -91,10 +128,11 @@
       <ng-template #content let-files let-messages="messages">
         @let completed = upload.results().length;
         @let total = files.length + completed;
+        @let expiredFiles = upload.expiredFiles();
         @if (total > 0) {
           <app-transfer-summary
             [completed]="completed"
-            [expired]="upload.expiredFiles().size"
+            [expired]="expiredFiles.size"
             [failed]="upload.failures().length"
             [total]="total"
             action="uploaded"
@@ -116,32 +154,21 @@
         }
         @if (completed > 0 && upload.manifestStatus() === 'failed') {
           <app-transfer-message severity="error">
-            Could not save the encryption details. Retry to enable sharing.
-            <p-button
-              (onClick)="upload.retryManifest()"
-              label="Retry Secure Share"
-              size="small"
-              type="button"
-            />
+            <span class="flex flex-wrap items-center gap-2">
+              <span>Could not save the encryption details. Retry to enable sharing.</span>
+              <p-button
+                (onClick)="upload.retryManifest()"
+                [disabled]="upload.deleting()"
+                [pt]="{ icon: { 'aria-hidden': 'true' } }"
+                icon="pi pi-refresh"
+                label="Retry Secure Share"
+                type="button"
+              />
+            </span>
           </app-transfer-message>
         }
-        @if (upload.unverifiedFiles().size > 0) {
-          <app-transfer-message severity="warn">
-            Couldn’t verify when some files expire. You can retry without uploading them again.
-            <p-button
-              (onClick)="upload.refreshExpiries()"
-              [disabled]="upload.checkingExpiries() || upload.deleting()"
-              [loading]="upload.checkingExpiries()"
-              label="Retry expiration check"
-              size="small"
-              type="button"
-            />
-          </app-transfer-message>
-        }
-        @if (deleteFailed()) {
-          <app-transfer-message severity="error">
-            The file could not be deleted. Try removing it again.
-          </app-transfer-message>
+        @if (deleteError(); as error) {
+          <app-transfer-message severity="error">{{ error }}</app-transfer-message>
         }
         @for (rejection of rejections(); track rejection.filename) {
           <app-transfer-message severity="error">
@@ -156,36 +183,35 @@
         }
 
         @if (displayFiles().length > 0) {
+          @let completedFiles = upload.completedFiles();
+          @let failedFiles = upload.failedFiles();
           <div class="p-fileupload-file-list @container">
             @for (file of displayFiles(); track file) {
-              @let expiresAt = completedFiles().get(file);
-              @let expired = upload.expiredFiles().has(file);
+              @let expired = expiredFiles.has(file);
               <div
                 [attr.aria-busy]="upload.deletingFile() === file"
                 class="p-fileupload-file flex-col flex-nowrap items-stretch sm:flex-row sm:items-center"
               >
                 <app-file-details
                   [expired]="expired"
-                  [expiresAt]="expiresAt"
+                  [expiresAt]="completedFiles.get(file)"
                   [filename]="file.name"
                   [size]="file.size"
                   [src]="file.type.startsWith('image/') ? file.objectURL : null"
                 />
                 <div class="flex shrink-0 items-center gap-4 self-end sm:self-auto">
                   <app-transfer-status
-                    [completed]="completedFiles().has(file)"
-                    [completedLabel]="expiresAt ? uploader.completedLabel() : 'Checking expiration…'"
+                    [completed]="completedFiles.has(file)"
                     [expired]="expired"
-                    [failed]="failedFiles().has(file)"
+                    [failed]="failedFiles.has(file)"
                     [pendingLabel]="uploader.pendingLabel"
-                    [unverified]="upload.unverifiedFiles().has(file)"
                   />
                   <p-button
-                    (onClick)="remove($event, file)"
+                    (onClick)="confirmDelete($event, file)"
                     [ariaLabel]="'Remove ' + file.name"
                     [disabled]="upload.uploading() || upload.deleting()"
                     [loading]="upload.uploadingFile() === file || upload.deletingFile() === file"
-                    [pt]="{ icon: { 'aria-hidden': 'true' } }"
+                    [pt]="{ root: { 'aria-haspopup': 'dialog' }, icon: { 'aria-hidden': 'true' } }"
                     [rounded]="true"
                     [text]="true"
                     icon="pi pi-times"
@@ -199,6 +225,8 @@
         }
       </ng-template>
     </p-fileupload>
+
+    <app-transfer-confirmation-dialog class="absolute"/>
 
     <section aria-labelledby="how-it-works" class="mt-8">
       <h2 class="m-0 text-xl font-semibold" id="how-it-works">How it works</h2>

@@ -15,6 +15,7 @@ import { Observable } from 'rxjs';
 import { v4 as uuidv4 } from 'uuid';
 import { FileDetails } from '../files/file-details/file-details';
 import { syncSecureTransferTitle } from '../page-seo';
+import { TransferConfirmationDialog } from '../transfer/transfer-confirmation-dialog/transfer-confirmation-dialog';
 import { TransferKeyPrompt } from '../transfer/transfer-key-prompt/transfer-key-prompt';
 import { TransferMessage } from '../transfer/transfer-message/transfer-message';
 import { TransferProgressBar } from '../transfer/transfer-progress-bar/transfer-progress-bar';
@@ -69,6 +70,7 @@ function droppedFolders({ originalEvent, files }: FileSelectEvent): Set<File> {
     FileDetails,
     FileUpload,
     ShareDialog,
+    TransferConfirmationDialog,
     TransferKeyPrompt,
     TransferMessage,
     TransferProgressBar,
@@ -80,12 +82,6 @@ export class Upload {
 
   protected readonly upload = uploadSignal(uuidv4());
 
-  protected readonly completedFiles = this.upload.completedFiles;
-
-  protected readonly canShare = this.upload.canShare;
-
-  protected readonly failedFiles = this.upload.failedFiles;
-
   // The widget keeps pending files in arrival order. Display newer selections first.
   protected readonly displayFiles = signal<readonly PreviewFile[]>([]);
 
@@ -95,13 +91,15 @@ export class Upload {
 
   protected readonly rejections = signal<readonly { filename: string; message: string }[]>([]);
 
-  protected readonly deleteFailed = signal(false);
+  protected readonly deleteError = signal<string | null>(null);
 
   protected readonly retryButtonOptions = computed(() => ({
     disabled: !this.upload.canRetry(),
   }));
 
   private readonly sanitizer = inject(DomSanitizer);
+
+  private readonly confirmation = viewChild(TransferConfirmationDialog);
 
   private readonly previews = new Map<File, string>();
 
@@ -119,8 +117,15 @@ export class Upload {
 
     effect(() => {
 
-      if (!this.canShare()) {
+      if (!this.upload.canShare()) {
         this.shareDialogVisible.set(false);
+      }
+    });
+
+    effect(() => {
+
+      for (const file of this.upload.expiredFiles()) {
+        this.releasePreview(file);
       }
     });
 
@@ -134,11 +139,9 @@ export class Upload {
 
       uuid = this.upload.uuid();
 
-      this.foldersSkipped.set(false);
+      this.confirmation()?.close();
 
-      this.rejections.set([]);
-
-      this.deleteFailed.set(false);
+      this.clearFeedback();
 
       this.displayFiles.set([]);
 
@@ -155,17 +158,22 @@ export class Upload {
     });
   }
 
+  private clearFeedback(foldersSkipped = false): void {
+
+    this.foldersSkipped.set(foldersSkipped);
+
+    this.rejections.set([]);
+
+    this.deleteError.set(null);
+  }
+
   protected onSelect(event: FileSelectEvent): void {
 
     const { currentFiles } = event;
 
     const folders = droppedFolders(event);
 
-    this.foldersSkipped.set(folders.size > 0);
-
-    this.rejections.set([]);
-
-    this.deleteFailed.set(false);
+    this.clearFeedback(folders.size > 0);
 
     const accepted = this.upload.filterSelection(currentFiles.filter((file) => !folders.has(file)));
 
@@ -209,16 +217,99 @@ export class Upload {
     this.trackUploads(this.upload.retryFailed(event.files));
   }
 
-  protected remove(event: Event, file: File): void {
+  protected toggleUploads(): void {
 
-    if (this.upload.uploading() || this.upload.deleting()) {
-      return;
+    if (this.upload.paused()) {
+      this.trackUploads(this.upload.resumeUploads());
+    } else {
+      this.upload.cancelUploads();
     }
+  }
+
+  protected confirmDelete(event: Event, file?: File): void {
+
+    const files = this.displayFiles();
+
+    this.confirmation()?.open({
+      ...this.deletePrompt(file),
+      opener: event.currentTarget,
+      accept: () => {
+
+        // A confirmation only applies to the list shown when the dialog opened.
+        if (files !== this.displayFiles() || this.upload.uploading() || this.upload.deleting()) {
+          return;
+        }
+
+        if (file) {
+          this.remove(event, file);
+        } else {
+          this.deleteAll();
+        }
+      },
+    });
+  }
+
+  private deletePrompt(file?: File) {
+
+    if (file) {
+      return this.upload.completedFiles().has(file)
+        ? {
+          header: 'Delete file?',
+          message: `“${file.name}” will be deleted from the server. Anyone with the link will lose access to this file.`,
+          acceptLabel: 'Delete',
+        }
+        : {
+          header: 'Remove file?',
+          message: `“${file.name}” will be removed from the upload list.`,
+          acceptLabel: 'Remove',
+        };
+    }
+
+    const count = this.displayFiles().length;
+
+    const uploaded = this.upload.results().length;
+
+    let message = `This will remove ${count} ${count === 1 ? 'file' : 'files'} from the upload list.`;
+
+    if (uploaded) {
+      message += ` It will also delete ${uploaded} uploaded ${uploaded === 1 ? 'file' : 'files'} from the server.`;
+    }
+
+    return { header: 'Delete all files?', message, acceptLabel: 'Delete All' };
+  }
+
+  private deleteAll(): void {
+
+    this.clearFeedback();
+
+    this.upload.deleteAll(this.displayFiles()).subscribe(({ file, deleted }) => {
+
+      if (!deleted) {
+        this.deleteError.set('Some files could not be deleted. Try again.');
+
+        return;
+      }
+
+      if (this.removeFromQueue(file)) {
+        this.removeRow(file);
+        this.fileUpload().cd.markForCheck();
+      } else {
+        this.syncAfterDeletion();
+      }
+    });
+  }
+
+  private remove(event: Event, file: File): void {
 
     const uploader = this.fileUpload();
 
-    if (this.completedFiles().has(file)) {
-      this.removeUploadedFile(file);
+    if (this.upload.completedFiles().has(file)) {
+      this.deleteError.set(null);
+
+      this.upload.deleteUploadedFile(file).subscribe({
+        next: () => this.syncAfterDeletion(),
+        error: () => this.deleteError.set('The file could not be deleted. Try removing it again.'),
+      });
 
       return;
     }
@@ -232,36 +323,16 @@ export class Upload {
 
   protected onRemoveFile(file: File): void {
 
-    this.upload.dismissFailure(file);
+    this.upload.removePendingFile(file);
+
+    this.removeRow(file);
+  }
+
+  private removeRow(file: File): void {
 
     this.displayFiles.update((files) => files.filter((item) => item !== file));
 
     this.releasePreview(file);
-  }
-
-  private removeUploadedFile(file: File): void {
-
-    this.deleteFailed.set(false);
-
-    this.upload.deleteUploadedFile(file).subscribe({
-      next: () => {
-
-        this.syncUploadedFiles();
-
-        const uploader = this.fileUpload();
-
-        const remaining = new Set([...uploader.files, ...uploader.uploadedFiles]);
-
-        this.displayFiles.update((files) => files.filter((item) => remaining.has(item)));
-
-        for (const preview of this.previews.keys()) {
-          if (!remaining.has(preview)) {
-            this.releasePreview(preview);
-          }
-        }
-      },
-      error: () => this.deleteFailed.set(true),
-    });
   }
 
   private trackPreview(file: PreviewFile): void {
@@ -298,13 +369,38 @@ export class Upload {
     this.previews.clear();
   }
 
-  private syncUploadedFiles(): void {
+  private removeFromQueue(file: File): boolean {
+
+    const files = this.fileUpload().files;
+
+    const index = files.indexOf(file);
+
+    if (index === -1) {
+      return false;
+    }
+
+    files.splice(index, 1);
+
+    return true;
+  }
+
+  private syncAfterDeletion(): void {
 
     const uploader = this.fileUpload();
 
     uploader.uploadedFiles = this.upload.results().map((result) => result.file);
 
     uploader.cd.markForCheck();
+
+    const remaining = new Set([...uploader.files, ...uploader.uploadedFiles]);
+
+    this.displayFiles.update((files) => files.filter((item) => remaining.has(item)));
+
+    for (const preview of this.previews.keys()) {
+      if (!remaining.has(preview)) {
+        this.releasePreview(preview);
+      }
+    }
   }
 
   private trackUploads(outcomes: Observable<UploadOutcome>): void {
@@ -319,15 +415,10 @@ export class Upload {
 
       const { file } = outcome;
 
-      const index = uploader.files.indexOf(file);
-
-      if (index !== -1) {
-        uploader.files.splice(index, 1);
-      }
+      this.removeFromQueue(file);
 
       if (outcome.status === 'rejected') {
-        this.displayFiles.update((items) => items.filter((item) => item !== file));
-        this.releasePreview(file);
+        this.removeRow(file);
         this.rejections.update((items) => [
           ...items,
           { filename: file.name, message: outcome.message },

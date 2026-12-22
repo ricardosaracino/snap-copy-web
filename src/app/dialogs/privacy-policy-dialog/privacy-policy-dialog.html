@@ -1,20 +1,7 @@
-<p-dialog
-  (onHide)="hidden.emit()"
+<app-information-dialog
+  (hidden)="hidden.emit()"
   [(visible)]="visible"
-  [blockScroll]="true"
-  [closeAriaLabel]="'Close ' + title"
-  [dismissableMask]="true"
-  [draggable]="false"
-  [header]="title"
-  [modal]="true"
-  [pt]="{ footer: { class: 'flex-wrap items-center justify-between gap-3 pt-4' } }"
-  [resizable]="false"
-  appendTo="body"
-  styleClass="max-h-[calc(100dvh-2rem)] w-144 max-w-[calc(100vw-2rem)]"
+  [heading]="title"
 >
   <app-privacy-policy-content idPrefix="privacy"/>
-
-  <ng-template #footer>
-    <p-button (onClick)="visible.set(false)" [autofocus]="true" class="ms-auto" label="Close"/>
-  </ng-template>
-</p-dialog>
+</app-information-dialog>

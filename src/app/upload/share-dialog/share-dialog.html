@@ -7,9 +7,15 @@
   [resizable]="false"
   appendTo="body"
   closeAriaLabel="Close share dialog"
-  header="Share Files"
-  styleClass="w-96 max-w-[calc(100vw-2rem)]"
+  styleClass="max-h-[calc(100dvh-2rem)] w-96 max-w-[calc(100vw-2rem)]"
 >
+  <ng-template #header let-titleId="ariaLabelledBy">
+    <h2 [id]="titleId" class="m-0 flex items-center gap-3 text-2xl font-semibold">
+      <i class="pi pi-share-alt text-xl text-primary" aria-hidden="true"></i>
+      Share Files
+    </h2>
+  </ng-template>
+
   @if (visible()) {
     <div class="flex flex-col items-center gap-4">
       @if (secure()) {

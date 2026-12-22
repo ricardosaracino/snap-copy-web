@@ -11,11 +11,16 @@ passphrase or enter and confirm your own key. The browser encrypts files, names 
 before upload. Select Secure Share and send the key separately from the link or QR code.
 Recipients need both to open files. Snap Copy can’t recover the key.
 
-The server checks upload limits in both modes. Rejected files leave the queue. Failed uploads
-can be retried. Recipients can preview supported images and download checked files individually
-or in a batch.
+The API sets and enforces upload limits in both modes. The browser can skip oversized files
+using the limits the API publishes. Rejected files leave the queue. Failed uploads can be retried.
+Select Cancel to pause uploads and Continue to restart the interrupted file. You can share
+confirmed files once uploads finish or pause.
 
-Only the sender can add or remove files. Leaving or refreshing the upload page ends that access.
+Recipients can preview supported images and download checked files individually or in a batch.
+Download skips completed files while any checked files remain unfinished.
+
+Only the sender can add or remove files. Confirm removal of one file or use Delete All to
+clear the list and delete completed uploads. Leaving or refreshing the upload page ends that access.
 Each file is available for up to one hour after its upload finishes unless removed earlier.
 Adding files does not extend earlier deadlines. Expired files are skipped during downloads.
 

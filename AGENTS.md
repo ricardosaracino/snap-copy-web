@@ -5,13 +5,20 @@ and the Angular guidance below when adding or changing application code.
 
 ## Project scope
 
-- Treat other projects as read-only, including when running scripts or tools. The only exception
-  is `../snap-copy-ops/README.md`.
-- When a change affects production setup or operation, update the relevant sections of that README
-  as part of the same task. This includes environment variables, Nginx and CORS settings, build
-  and runtime requirements, deployment, verification and rollback. Leave accurate guidance unchanged.
-- Follow the documentation and validation instructions in `../snap-copy-ops/AGENTS.md`. Preserve
-  existing edits and use placeholders for secrets.
+- Work in `snap-copy-web` only by default. Change another repository or run its tools only
+  when the user explicitly includes that repository in the current task. This applies to
+  the API, Ops and every other project, including their documentation.
+- Permission covers only the requested work and ends with that task. Never carry it forward
+  to a later request. “Continue” keeps the current scope. “All instances” means all instances
+  within the authorized repositories. A shared API contract does not expand that scope.
+- When another project needs a matching change outside the current scope, finish the Web work
+  and report the dependency. Leave that project for its own maintainer.
+- When a change affects the architecture shown in the [project README](README.md#architecture),
+  update the Mermaid diagram and accompanying text in the same task. Check node names, connections
+  and API paths against the implementation and verify that the updated diagram renders.
+- When the user explicitly includes Ops in the current task, follow `../snap-copy-ops/AGENTS.md`.
+  Update the relevant sections of `../snap-copy-ops/README.md` for changes to production settings,
+  deployment, verification or rollback. Preserve existing edits and use placeholders for secrets.
 - Never stage, commit or push changes in `snap-copy-ops`. If you update its README, tell the user
   in the final response what changed and that it needs manual review. If you cannot update it,
   report what still needs to change and why.
@@ -29,13 +36,17 @@ and the Angular guidance below when adding or changing application code.
 
 ## Standard and Secure transfers
 
-- The API owns all request validation, transfer rules and configurable limits. Do not duplicate
-  server configuration, defaults or validation logic in the web app. Do not fetch limits or use
-  file sizes, `Content-Length` or progress events to enforce them. Use size data for display and
-  progress reporting.
-- Send the request and use the HTTP status to decide what to display and whether to retry.
-  For example, report an upload rejected with `413` and skip automatic retries. Do not parse
-  error messages or infer which limit was exceeded.
+- The API is the source of truth for validation, limits, retention and transfer availability.
+  Never copy server defaults into the web app. Use the API's file and transfer deadlines for expiry.
+- Load public settings from `GET /environment` under the configured API base URL. Only use valid
+  API values to skip a file that exceeds the published file limit or cannot fit in a transfer by
+  itself. Include Secure Share overhead in the transfer size check. If settings are pending,
+  missing or invalid, send the upload. Leave live file counts, aggregate transfer size and
+  storage capacity to the API.
+- Use HTTP status to decide whether to retry. For example, report a `413` rejection without
+  retrying. A documented error code matching the status can refine the displayed message.
+  Fall back to the status message. Never parse server text or infer limits from `Content-Length`
+  or progress events.
 - Keep Standard and Secure behavior consistent. Share status handling, feedback and retry logic.
   Test the same outcomes in both modes, including failures and cancellation, using HTTP responses.
 - Preserve the local encryption, integrity checks and preview generation required by Secure Share.
@@ -84,8 +95,10 @@ In the final response, briefly report which checks passed, failed, or could not 
   under `src/app/`. Place other files in the folder of the feature that owns them.
 - Keep shared file components and the file size pipe in `files/`, shared transfer components and
   helpers in `transfer/`, and browser settings in `environment/`. Keep HTTP clients in `api/`.
-- Put dialogs opened by the app shell in `dialogs/`. Keep feature-specific dialogs with their
-  feature, such as `upload/share-dialog/` and `download/download-confirmation-dialog/`.
+- Put dialogs opened by the app shell in `dialogs/`. About, Release Notes and Privacy Policy use
+  `dialogs/information-dialog/` for their shared layout and controls. Keep feature-specific dialogs
+  with their feature, such as `upload/share-dialog/`. Both transfer pages use
+  `transfer/transfer-confirmation-dialog/` for confirmations.
 - Use the `-dialog` suffix for every dialog's folder, file base name and selector. End the
   class name with `Dialog`. For example, `dialogs/privacy-policy-dialog/` contains
   `PrivacyPolicyDialog` (`app-privacy-policy-dialog`). The routed `PrivacyPolicy` page and the
@@ -100,9 +113,13 @@ Key locations:
 - `src/app/api/transfer-api.ts`: shared HTTP methods and injection token. `app.config.ts` provides
   `StandardApi` by default and `app.routes.ts` provides `SecureApi` on secure routes.
 - `src/app/api/email-api.ts`: support requests in both sharing modes.
+- `src/app/environment/environment-settings.ts`: optional public settings from the API, loaded
+  once per browser app instance without blocking startup.
 - `src/app/upload/upload-error.ts`: HTTP status mapping for upload feedback and retries.
 - `src/app/transfer/transfer-expiry-signal.ts`: transfer access checks and per-file deadlines.
-  `src/app/upload/upload-expiry-signal.ts` refreshes sender listings after uploads.
+  Both upload endpoints return the saved file's listing entry. Read `expiresAt` directly from
+  that response. Never call a download endpoint from the sender to look up file metadata,
+  including after retries or if the response is incomplete. Only recipients fetch listings.
 - `src/app/upload/sender-signal.ts` and `src/app/secure/secure-session-signal.ts`: sender credentials,
   manifest publication and the lifetime of each secure session.
 - `src/app/secure/secure.worker.ts`: Secure Share worker. The [v2 format](README.md#secure-share-v2-format)
@@ -249,7 +266,7 @@ matches the Angular version installed in this repository and the project convent
 - Leave all changes uncommitted for manual review.
 - Always provide a suggested commit message after completing changes.
 - For similar changes across Snap Copy projects, follow the user's example or a recent matching
-  commit in a related repository. Reuse the title, bullet wording, and order for shared changes.
+  commit in an authorized repository. Reuse the title, bullet wording, and order for shared changes.
 - Adapt only the version and project-specific details. Include only changes made during this task.
 - Start with a concise, descriptive title summarizing the overall changes.
 - Separate the title from the bullet points with a blank line.

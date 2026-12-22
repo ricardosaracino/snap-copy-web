@@ -1,19 +1,18 @@
-import { Component, DestroyRef, effect, inject, signal } from '@angular/core';
+import { Component, DestroyRef, effect, inject, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute } from '@angular/router';
-import { ConfirmationService } from '@openng/optimus-ui/api';
 import { Button } from '@openng/optimus-ui/button';
 import { Card } from '@openng/optimus-ui/card';
 import NoSleepApp from 'no-sleep-app';
 import { FileDetails } from '../files/file-details/file-details';
 import { syncSecureTransferTitle } from '../page-seo';
+import { TransferConfirmationDialog } from '../transfer/transfer-confirmation-dialog/transfer-confirmation-dialog';
 import { TransferKeyPrompt } from '../transfer/transfer-key-prompt/transfer-key-prompt';
 import { TransferMessage } from '../transfer/transfer-message/transfer-message';
 import { TransferProgressBar } from '../transfer/transfer-progress-bar/transfer-progress-bar';
 import { resetTransferScroll } from '../transfer/transfer-scroll';
 import { TransferStatus } from '../transfer/transfer-status/transfer-status';
 import { TransferSummary } from '../transfer/transfer-summary/transfer-summary';
-import { DownloadConfirmationDialog } from './download-confirmation-dialog/download-confirmation-dialog';
 import { downloadSignal } from './download-signal';
 
 @Component({
@@ -26,15 +25,14 @@ import { downloadSignal } from './download-signal';
   imports: [
     Button,
     Card,
-    DownloadConfirmationDialog,
     FileDetails,
+    TransferConfirmationDialog,
     TransferKeyPrompt,
     TransferMessage,
     TransferProgressBar,
     TransferStatus,
     TransferSummary,
   ],
-  providers: [ConfirmationService],
   selector: 'app-download',
   styleUrl: './download.scss',
   templateUrl: './download.html',
@@ -47,9 +45,7 @@ export class Download {
 
   protected readonly downloads = downloadSignal(this.uuid());
 
-  protected readonly hasStartedBatch = signal(false);
-
-  private readonly confirmation = inject(ConfirmationService);
+  private readonly confirmation = viewChild(TransferConfirmationDialog);
 
   private readonly destroyRef = inject(DestroyRef);
 
@@ -90,9 +86,13 @@ export class Download {
     });
   }
 
-  protected onDownloadAll(): void {
+  protected onDownloadAll(event: Event): void {
 
-    if (!this.hasStartedBatch()) {
+    if (!this.downloads.canDownloadAll()) {
+      return;
+    }
+
+    if (!this.downloads.confirmDownloadAll()) {
       this.startDownloadBatch();
 
       return;
@@ -100,25 +100,20 @@ export class Download {
 
     const count = this.downloads.selectedCount();
 
-    if (!this.downloads.canDownloadAll()) {
-      return;
-    }
-
-    this.confirmation.confirm({
+    this.confirmation()?.open({
       header: 'Download selected files again?',
       message: `This will download ${count} selected ${count === 1 ? 'file' : 'files'} again, including files already downloaded.`,
       acceptLabel: 'Download again',
-      rejectLabel: 'Cancel',
-      rejectButtonProps: { autofocus: true },
-      accept: () => this.startDownloadBatch(),
+      opener: event.currentTarget,
+      accept: () => this.startDownloadBatch('repeat'),
     });
   }
 
-  protected startDownloadBatch(retryFailed = false): void {
+  protected startDownloadBatch(mode: 'remaining' | 'repeat' | 'retry' = 'remaining'): void {
 
     if (
       this.destroyRef.destroyed ||
-      !(retryFailed ? this.downloads.canRetry() : this.downloads.canDownloadAll())
+      !(mode === 'retry' ? this.downloads.canRetry() : this.downloads.canDownloadAll())
     ) {
       return;
     }
@@ -127,19 +122,16 @@ export class Download {
 
     void this.preventSleep();
 
-    if (retryFailed) {
+    if (mode === 'retry') {
       this.downloads.retryFailed();
     } else {
-      this.hasStartedBatch.set(true);
-      this.downloads.downloadAll();
+      this.downloads.downloadAll(mode);
     }
   }
 
   private resetBatch(): void {
 
-    this.confirmation.close();
-
-    this.hasStartedBatch.set(false);
+    this.confirmation()?.close();
 
     this.stopNoSleep();
   }

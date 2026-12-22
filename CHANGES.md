@@ -2,16 +2,56 @@
 
 ## Unreleased
 
+### Added
+
+- Add **Private by design** to the footer and About to open the Privacy Policy without leaving the current transfer. Update About to explain pausing uploads, reusing links and keeping keys on the device.
+- Add **Cancel** and **Continue** beside **Standard Share** and **Secure Share**. Match the primary button style and use a double right chevron for **Continue**. Stop the current upload and pause the queue, then restart the interrupted file and continue in order without resending completed files.
+- Add **Delete all** when uploads are idle or paused. After one confirmation, clear pending and failed files locally and send one delete request per completed file, working from the bottom of the list up. Keep files that could not be deleted available for retry.
+
 ### Improved
 
+- Ask before removing an individual file or clearing the upload list. Explain which files will be deleted from the server and focus **Cancel** by default.
+- Use the same share icon for **Standard Share**, **Secure Share** and the **Share Files** heading above the QR code. Disable the share button and show a spinner during uploads. Allow sharing confirmed files while the queue is paused.
+- Replace the bulleted list icon on **More options** with three horizontal lines.
 - Show specific upload messages for file size, transfer size, file count, storage, long filenames and busy servers in both modes. Keep messages above the list and fall back to HTTP status messages when details are unavailable.
 - Skip files that exceed the published size limits before queueing or encryption. Continue with the other files and keep rejected files out of totals and retries.
+- Clarify the Secure Copy instructions. Tell senders and recipients that the key stays on their device. Explain the four-character minimum, matching key requirement and recommendation to use 16 or more characters. Tell recipients which key unlocks the files.
+- Update the [Privacy Policy](PRIVACY.md) to explain link reuse after Delete All, cancelled uploads, downloads already in progress at expiration, local passphrase generation and support messages.
+- Use Tailwind v4 fuchsia 400 (`#ED6AFF`) for primary buttons, icons, links, progress bars, desktop scrollbars and focus outlines. Keep `#09090B` text and icons on filled primary buttons and lighten the background slightly on hover and press.
+- Refresh the Snap Copy and Snap Scrape icons. Use the Snap Copy SVG for browser tabs with an ICO fallback and the PNG for the Apple touch icon.
+- Use a single 1200 × 630 JPEG for Open Graph, Twitter cards and structured data. Update the preview description to match the new artwork.
+- Match the upload and download toolbar spacing. Show only the button icons on phones and keep their labels available to screen readers. Use 8px corners on buttons, transfer cards and the hover area for file selection.
+- Remove the backgrounds from transfer status badges while preserving their text colors and spacing.
+- Match the padding, rounded corners and keyboard focus outline of Support fields to the Secure Copy key fields.
+- Match all modal dialogs to the 16px corners of the Secure Copy key prompt.
+- Shorten **Relock files** to **Relock** and give it the same filled primary style as **Download**.
+- Use the same filled **Retry** button as uploads for file list errors and failed downloads. Place it first in the download controls, before **Relock** in Secure Copy.
+- Give **Retry Secure Share** the standard button size and refresh icon.
+- Show **Completed** and the file's expiration time directly from each Standard or Secure upload response. Remove the sender's file listing requests, verification status and expiration retry controls.
+- Style **Close** and **Cancel** in dialogs as black secondary buttons with white text. Lighten the background and border on hover and press.
+
+### Fixed
+
+- Remove the duplicate alert dialog role from file removal and repeat download confirmations.
+- Skip completed files when downloading the rest of a selection in Standard and Secure Share. Ask before repeating a completed selection, even after individual downloads or retries.
+
+### Breaking Changes
+
+- Read the file identifier from `slug` in Standard and Secure upload responses and listings. Deploy the web app with the matching API. Existing file URLs and stored names stay the same.
 
 ### Technical Changes
 
+- Limit agent changes to the web repository unless the user explicitly includes another repository in the current task.
 - Fetch public settings once per browser session from `GET /api/v2/environment` without blocking startup or prerendering. Keep retry behavior based on HTTP status.
 - Update the version shown in **About** to 2.0.1 and synchronize the npm lockfile.
 - Group app-wide dialogs, environment settings, file components and transfer helpers by feature. Rename the privacy dialog to `PrivacyPolicyDialog` to distinguish it from the routed page.
+- Track new upload deadlines without rebuilding the full list. Release each local image preview URL when its file expires.
+- Calculate download counts alongside row availability and prepare each download batch in one pass.
+- Share upload queue cleanup, footer link rendering, informational dialog controls, confirmation dialog test helpers and browser URL mocks.
+- Keep shared test helpers and their Vitest dependencies in the test TypeScript project.
+- Remove the unused whole-transfer delete method and redundant Secure Share worker fields. Keep one delete request per completed file.
+- Document the API as the source of transfer limits and deadlines. Show manifest publication and transfer access checks in the README architecture diagram and require updates when the architecture changes.
+- Add screenshots of uploads, sharing, downloads, Secure Copy and both Privacy Policy views to the README.
 - Fix formatting in Secure Share code, configuration files, Android App Links metadata and documentation so lint and Prettier checks pass.
 
 ## [2.0.0] - Draft

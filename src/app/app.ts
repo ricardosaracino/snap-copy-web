@@ -1,4 +1,4 @@
-import { NgOptimizedImage } from '@angular/common';
+import { NgOptimizedImage, NgTemplateOutlet } from '@angular/common';
 import { Component, inject, signal } from '@angular/core';
 import { isActive, Router, RouterLink, RouterOutlet } from '@angular/router';
 import { MenuItem } from '@openng/optimus-ui/api';
@@ -9,6 +9,18 @@ import { PrivacyPolicyDialog } from './dialogs/privacy-policy-dialog/privacy-pol
 import { ReleaseNotesDialog } from './dialogs/release-notes-dialog/release-notes-dialog';
 import { SupportDialog } from './dialogs/support-dialog/support-dialog';
 import { EnvironmentSettings } from './environment/environment-settings';
+
+interface FooterGroup {
+  readonly label: string;
+  readonly support?: boolean;
+  readonly links: readonly {
+    href: string;
+    label: string;
+    shortLabel?: string;
+    icon?: string;
+    image?: string;
+  }[];
+}
 
 @Component({
   host: {
@@ -21,6 +33,7 @@ import { EnvironmentSettings } from './environment/environment-settings';
     ButtonLabel,
     Menu,
     NgOptimizedImage,
+    NgTemplateOutlet,
     PrivacyPolicyDialog,
     ReleaseNotesDialog,
     RouterLink,
@@ -60,61 +73,69 @@ export class App {
     },
   ];
 
-  protected readonly downloads = [
+  protected readonly footerGroups: readonly FooterGroup[] = [
     {
-      href: 'https://github.com/ricardosaracino/snapcopy-android/raw/refs/heads/main/releases/latest/download/snapcopy.apk',
-      label: 'Download the Android app',
-      shortLabel: 'Android App',
-      icon: 'pi pi-android',
+      label: 'Downloads',
+      links: [
+        {
+          href: 'https://github.com/ricardosaracino/snapcopy-android/raw/refs/heads/main/releases/latest/download/snapcopy.apk',
+          label: 'Download the Android app',
+          shortLabel: 'Android App',
+          icon: 'pi pi-android',
+        },
+        {
+          href: 'https://apps.microsoft.com/detail/9n5r51nhg5rn?hl=en-US&gl=CA',
+          label: 'Download the Windows app from the Microsoft Store',
+          shortLabel: 'Windows App',
+          icon: 'pi pi-microsoft',
+        },
+        {
+          href: 'https://chromewebstore.google.com/detail/snap-scrape/phjhhaebghiidafogammhkgmnodakgfa',
+          label: 'Get Snap Scrape from the Chrome Web Store',
+          shortLabel: 'Snap Scrape',
+          image: 'snap-scrape.svg',
+        },
+      ],
     },
     {
-      href: 'https://apps.microsoft.com/detail/9n5r51nhg5rn?hl=en-US&gl=CA',
-      label: 'Download the Windows app from the Microsoft Store',
-      shortLabel: 'Windows App',
-      icon: 'pi pi-microsoft',
-    },
-    {
-      href: 'https://chromewebstore.google.com/detail/snap-scrape/phjhhaebghiidafogammhkgmnodakgfa',
-      label: 'Get Snap Scrape from the Chrome Web Store',
-      shortLabel: 'Snap Scrape',
-      image: 'snap-scrape.svg',
+      label: 'Social links and support',
+      support: true,
+      links: [
+        {
+          href: 'https://github.com/ricardosaracino',
+          label: 'GitHub profile for ricardosaracino',
+          icon: 'pi pi-github',
+        },
+        {
+          href: 'https://www.linkedin.com/in/ricardo-saracino/',
+          label: 'LinkedIn profile for Ricardo Saracino',
+          icon: 'pi pi-linkedin',
+        },
+        {
+          href: 'https://www.facebook.com/profile.php?id=100025263383397',
+          label: 'Facebook profile for Ricardo Saracino',
+          icon: 'pi pi-facebook',
+        },
+        {
+          href: 'https://x.com/ricardosaracino',
+          label: 'X profile for Ricardo Saracino',
+          icon: 'pi pi-twitter',
+        },
+      ],
     },
   ];
 
-  protected readonly profiles = [
-    {
-      href: 'https://github.com/ricardosaracino',
-      label: 'GitHub profile for ricardosaracino',
-      icon: 'pi pi-github',
-    },
-    {
-      href: 'https://www.linkedin.com/in/ricardo-saracino/',
-      label: 'LinkedIn profile for Ricardo Saracino',
-      icon: 'pi pi-linkedin',
-    },
-    {
-      href: 'https://www.facebook.com/profile.php?id=100025263383397',
-      label: 'Facebook profile for Ricardo Saracino',
-      icon: 'pi pi-facebook',
-    },
-    {
-      href: 'https://x.com/ricardosaracino',
-      label: 'X profile for Ricardo Saracino',
-      icon: 'pi pi-twitter',
-    },
-  ];
-
-  protected supportOpener: HTMLButtonElement | undefined;
+  protected dialogOpener: HTMLButtonElement | undefined;
 
   constructor() {
 
     inject(EnvironmentSettings).load();
   }
 
-  protected onSupportHide(optionsButton: HTMLButtonElement): void {
+  protected restoreDialogFocus(optionsButton: HTMLButtonElement): void {
 
-    (this.supportOpener ?? optionsButton).focus();
+    (this.dialogOpener ?? optionsButton).focus();
 
-    this.supportOpener = undefined;
+    this.dialogOpener = undefined;
   }
 }

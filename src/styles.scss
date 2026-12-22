@@ -24,7 +24,7 @@ body {
   main,
   .p-dialog-content,
   textarea {
-    $thumb-color: var(--p-surface-500, #71717a);
+    $thumb-color: var(--p-primary-color, #ed6aff);
 
     // Standard scrollbar properties override the pseudo-element styles in Chromium.
     @supports not selector(::-webkit-scrollbar) {
@@ -45,7 +45,7 @@ body {
 
     &::-webkit-scrollbar-thumb:hover,
     &::-webkit-scrollbar-thumb:active {
-      background-color: var(--p-primary-color, #e879f9);
+      background-color: var(--p-primary-hover-color, $thumb-color);
     }
   }
 }

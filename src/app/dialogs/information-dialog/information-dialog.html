@@ -1,0 +1,34 @@
+<p-dialog
+  (onHide)="hidden.emit()"
+  [(visible)]="visible"
+  [blockScroll]="true"
+  [closeAriaLabel]="closeLabel() ?? 'Close ' + heading()"
+  [dismissableMask]="true"
+  [draggable]="false"
+  [focusOnShow]="false"
+  [header]="heading()"
+  [modal]="true"
+  [pt]="{
+    content: {
+      tabindex: focusableContent() ? '0' : null,
+      class: 'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary',
+    },
+    footer: { class: 'flex-wrap items-center justify-between gap-3 pt-4' },
+  }"
+  [resizable]="false"
+  appendTo="body"
+  styleClass="max-h-[calc(100dvh-2rem)] w-144 max-w-[calc(100vw-2rem)]"
+>
+  <ng-content/>
+
+  <ng-template #footer>
+    <p-button
+      (onClick)="visible.set(false)"
+      [autofocus]="true"
+      class="ms-auto"
+      label="Close"
+      severity="secondary"
+      type="button"
+    />
+  </ng-template>
+</p-dialog>

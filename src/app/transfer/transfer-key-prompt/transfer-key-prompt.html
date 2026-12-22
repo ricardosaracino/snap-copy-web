@@ -3,7 +3,7 @@
   class="rounded-2xl border border-surface-700 bg-surface-900 p-6 sm:p-8"
 >
   <h1 id="secure-share-label" class="m-0 flex items-center gap-3 text-2xl font-semibold">
-    <i class="pi pi-lock text-xl text-fuchsia-300" aria-hidden="true"></i>
+    <i class="pi pi-lock text-xl text-primary" aria-hidden="true"></i>
     Secure Copy
   </h1>
   <div
@@ -11,13 +11,13 @@
     id="transfer-key-hint"
   >
     @if (creating()) {
+      <p>Your key encrypts your files before upload. Your key stays on this device.</p>
       <p>
-        Your key encrypts your files before upload. We recommend using at least 16 characters
-        and storing your key securely, as it cannot be recovered.
+        Both fields must match and contain at least {{ minimumKeyLength }} characters.
+        We recommend 16 or more characters for stronger protection.
       </p>
-      <p>For added security, share your key separately from the download link.</p>
     } @else {
-      <p>Use the key the sender shared separately from the link.</p>
+      <p>Enter the key used to encrypt these files to unlock them. Your key stays on this device.</p>
     }
   </div>
   <form
@@ -35,7 +35,7 @@
         @if (creating()) {
           <button
             type="button"
-            class="text-sm text-fuchsia-300 hover:underline"
+            class="text-sm text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
             [disabled]="busy()"
             (click)="generate(key.input)"
           >
@@ -70,7 +70,8 @@
       type="submit"
       [disabled]="busy() || (creating() && !confirmed())"
       [attr.aria-busy]="busy()"
-      class="flex items-center justify-center gap-2 rounded-lg bg-fuchsia-400 p-3 font-semibold text-surface-950 enabled:hover:bg-fuchsia-300 disabled:opacity-60"
+      class="border-0 p-3 font-semibold disabled:opacity-60"
+      pButton
     >
       @if (busy()) {
         <i class="pi pi-spinner pi-spin" aria-hidden="true"></i>

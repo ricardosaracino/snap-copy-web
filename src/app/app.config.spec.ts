@@ -1,10 +1,25 @@
 import { XhrFactory } from '@angular/common';
 import { HttpEvent, HttpEventType } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
-import { UploadFileResponse } from './api/api.models';
+import colors from 'tailwindcss/colors';
+import { FileResponse } from './api/api.models';
 import { StandardApi } from './api/standard-api';
 import { TransferApi } from './api/transfer-api';
 import { appConfig } from './app.config';
+import { appTheme } from './theme';
+
+describe('Theme configuration', () => {
+  it('uses Tailwind v4 fuchsia 400 for primary controls in both color schemes', () => {
+    const primary = { color: '{primary.400}', contrastColor: '#09090b' };
+    expect(appTheme).toMatchObject({
+      primitive: { fuchsia: colors.fuchsia },
+      semantic: {
+        primary: colors.fuchsia,
+        colorScheme: { light: { primary }, dark: { primary } },
+      },
+    });
+  });
+});
 
 describe('HTTP configuration', () => {
   afterEach(() => {
@@ -18,7 +33,7 @@ describe('HTTP configuration', () => {
     const send = vi.spyOn(xhr, 'send').mockImplementation(() => {
     });
     vi.spyOn(TestBed.inject(XhrFactory), 'build').mockReturnValue(xhr);
-    const events: HttpEvent<UploadFileResponse>[] = [];
+    const events: HttpEvent<FileResponse>[] = [];
     const subscription = TestBed.inject(TransferApi)
       .uploadFileEvents('group', { file: new Blob(['contents']), filename: 'file.txt' }, 'token')
       .subscribe((event) => events.push(event));

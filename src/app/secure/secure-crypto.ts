@@ -157,13 +157,13 @@ export function encryptName(keys: TransferKeys, name: string) {
   return sodium.to_base64(join(nonce, ciphertext), sodium.base64_variants.URLSAFE_NO_PADDING);
 }
 
-export function decryptName(keys: TransferKeys, token: string) {
+export function decryptName(keys: TransferKeys, slug: string) {
 
-  if (!/^[A-Za-z0-9_-]{55,}$/.test(token)) {
+  if (!/^[A-Za-z0-9_-]{55,}$/.test(slug)) {
     throw new Error('Invalid encrypted filename.');
   }
 
-  const bytes = sodium.from_base64(token, sodium.base64_variants.URLSAFE_NO_PADDING);
+  const bytes = sodium.from_base64(slug, sodium.base64_variants.URLSAFE_NO_PADDING);
 
   const plaintext = sodium.crypto_aead_xchacha20poly1305_ietf_decrypt(
     null,
@@ -228,7 +228,7 @@ export async function openManifest(uuid: string, userSecret: Uint8Array, manifes
 
 function objectContext(keys: TransferKeys, entry: SecureFile, preview: boolean): Uint8Array {
 
-  const path = (preview ? 'preview/' : 'file/') + entry.encFilename;
+  const path = (preview ? 'preview/' : 'file/') + entry.slug;
 
   return new Uint8Array(encoder.encode(`snap-copy/v2/${keys.uuid}/${path}`).buffer);
 }

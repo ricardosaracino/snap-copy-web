@@ -30,72 +30,73 @@
         Files stay available for up to one hour.
       </h1>
       <p class="mt-3 mb-0 text-muted-color">
-        Uncheck files to ignore them. Download checked files individually or use the button above
-        the list to download them all.
+        Uncheck files to ignore them. Download files individually or select Download to save
+        the remaining checked files.
       </p>
     </header>
 
-    <p-card class="grow rounded-lg border border-surface-700">
+    <p-card
+      [pt]="{
+        header: {
+          class: 'flex flex-wrap items-center gap-2 px-3 pt-4 pb-4.5 empty:hidden max-md:[&_button]:size-10.5 max-md:[&_button]:p-0 max-md:[&_.p-button-label]:sr-only sm:px-8 sm:pt-8',
+        },
+        body: { class: 'pt-0' },
+      }"
+      class="grow rounded-lg border border-surface-700"
+    >
       @let files = downloads.files();
-      <div class="flex flex-wrap items-center justify-end gap-2 p-4 empty:hidden">
+      @let listError = downloads.error();
+      @let failed = downloads.failedCount();
+      <ng-template #header>
+        @if (listError || failed > 0) {
+          @let retryLabel = listError ? 'Retry loading files' : 'Retry failed files';
+          <p-button
+            (onClick)="listError ? downloads.load() : startDownloadBatch('retry')"
+            [ariaLabel]="retryLabel"
+            [disabled]="!listError && !downloads.canRetry()"
+            [pt]="{ root: { title: retryLabel }, icon: { 'aria-hidden': 'true' } }"
+            class="shrink-0"
+            icon="pi pi-refresh"
+            label="Retry"
+            type="button"
+          />
+        }
         @if (downloads.secure) {
           <p-button
             (onClick)="downloads.lock()"
-            [outlined]="true"
+            [pt]="{ root: { title: 'Relock files' }, icon: { 'aria-hidden': 'true' } }"
             ariaLabel="Relock files"
-            class="me-auto shrink-0"
+            class="shrink-0"
             icon="pi pi-lock"
-            label="Relock files"
+            label="Relock"
           />
         }
         @if (files.length > 0) {
-          @if (downloads.failedCount() > 0) {
-            <p-button
-              (onClick)="startDownloadBatch(true)"
-              [disabled]="!downloads.canRetry()"
-              [outlined]="true"
-              ariaLabel="Retry failed files"
-              class="shrink-0"
-              icon="pi pi-refresh"
-              label="Retry {{ downloads.failedCount() }} {{
-                downloads.failedCount() === 1 ? 'File' : 'Files'
-              }}"
-            />
-          }
           <p-button
-            #downloadAllButton
-            (onClick)="onDownloadAll()"
+            (onClick)="onDownloadAll($event)"
             [disabled]="!downloads.canDownloadAll()"
             [loading]="downloads.queuing()"
-            [pt]="{ root: { 'aria-haspopup': hasStartedBatch() ? 'dialog' : null } }"
+            [pt]="{
+              root: {
+                title: 'Download selected files',
+                'aria-haspopup': downloads.confirmDownloadAll() ? 'dialog' : null,
+              },
+              icon: { 'aria-hidden': 'true' },
+            }"
             ariaLabel="Download selected files"
-            class="shrink-0"
+            class="ms-auto shrink-0"
             icon="pi pi-download"
             label="Download"
-            title="Download selected files"
-          />
-          <app-download-confirmation-dialog
-            (hidden)="downloadAllButton.el.nativeElement.querySelector('button')?.focus()"
-            class="absolute"
           />
         }
-      </div>
+      </ng-template>
 
       @if (files.length === 0) {
         <div class="p-4">
           @if (downloads.loading()) {
             <p class="m-0 text-muted-color" role="status">Loading files…</p>
-          } @else if (downloads.error(); as error) {
-            <app-transfer-message severity="error">{{ error }}</app-transfer-message>
-            <p-button
-              (onClick)="downloads.load()"
-              [outlined]="true"
-              [pt]="{ icon: { 'aria-hidden': 'true' } }"
-              class="mt-3"
-              icon="pi pi-refresh"
-              label="Try again"
-              type="button"
-            />
+          } @else if (listError) {
+            <app-transfer-message severity="error">{{ listError }}</app-transfer-message>
           } @else {
             <p class="m-0 text-muted-color" role="status">
               No files to download. They may have expired or been removed. Ask the sender to upload
@@ -106,7 +107,6 @@
       } @else {
         <div class="flex flex-col gap-4 pb-4">
           @let total = downloads.selectedCount();
-          @let failed = downloads.failedCount();
           @let expired = downloads.expiredCount();
           <app-transfer-summary
             [completed]="downloads.downloadedCount()"
@@ -127,7 +127,7 @@
           aria-label="Downloadable files"
           class="@container m-0 list-none divide-y divide-surface-700 p-0"
         >
-          @for (file of files; track file.encFilename) {
+          @for (file of files; track file.slug) {
             <li
               [attr.aria-busy]="file.downloading"
               class="flex flex-col gap-4 p-4 sm:flex-row sm:items-center"
@@ -157,7 +157,7 @@
                     [attr.aria-label]="'Include ' + file.filename + ' in downloads'"
                     [checked]="file.selected"
                     [disabled]="file.expired || downloads.queuing()"
-                    class="peer size-full cursor-pointer appearance-none rounded-full transition-colors enabled:hover:bg-(--p-button-text-primary-hover-background) enabled:active:bg-(--p-button-text-primary-active-background) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed"
+                    class="peer size-full cursor-pointer appearance-none rounded-lg transition-colors enabled:hover:bg-(--p-button-text-primary-hover-background) enabled:active:bg-(--p-button-text-primary-active-background) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed"
                     type="checkbox"
                   />
                   <i
@@ -182,5 +182,6 @@
         </ul>
       }
     </p-card>
+    <app-transfer-confirmation-dialog class="absolute"/>
   </section>
 }

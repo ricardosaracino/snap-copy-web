@@ -17,7 +17,7 @@ import {
   tap,
   timer,
 } from 'rxjs';
-import { FileListItem } from '../api/api.models';
+import { FileResponse, readFileExpiry, Slug } from '../api/api.models';
 import { SecureApi } from '../api/secure-api';
 import { StandardApi } from '../api/standard-api';
 import { TransferApi } from '../api/transfer-api';
@@ -27,7 +27,11 @@ import { TransferExpirySignal } from '../transfer/transfer-expiry-signal';
 import { appendTransferBatch, Transfer, transferProgress } from '../transfer/transfer-progress';
 import { browserDownload } from './browser-download';
 
-interface DownloadItem extends Omit<FileListItem, 'thumbnailUrl' | 'thumbnailLargeUrl'> {
+interface DownloadItem extends Omit<
+  FileResponse,
+  'expiresAt' | 'thumbnailUrl' | 'thumbnailLargeUrl'
+> {
+  readonly expiresAt: string | undefined;
   readonly hasPreview: boolean;
   readonly thumbnailSrc: Signal<string | null>;
   readonly thumbnailLargeSrc: string | null;
@@ -53,6 +57,7 @@ export interface DownloadSignal {
   readonly loading: Signal<boolean>;
   readonly queuing: Signal<boolean>;
   readonly canDownloadAll: Signal<boolean>;
+  readonly confirmDownloadAll: Signal<boolean>;
   readonly canRetry: Signal<boolean>;
   readonly progress: Signal<number>;
   readonly error: Signal<string | null>;
@@ -67,7 +72,7 @@ export interface DownloadSignal {
 
   download(file: DownloadItem): void;
 
-  downloadAll(): void;
+  downloadAll(mode?: 'remaining' | 'repeat'): void;
 
   retryFailed(): void;
 }
@@ -111,41 +116,53 @@ export function downloadSignal(uuid: string): DownloadSignal {
       ),
   );
 
-  const files = computed(() =>
-    state().files.map((file) =>
-      expiry.isExpired(file.expiresAt) ? { ...file, expired: true, selected: false } : file,
-    ),
-  );
-
   const transfers = computed(() => state().transfers);
 
-  const counts = computed(() => {
+  const listing = computed(() => {
 
+    const rows = state().files;
+
+    let expiredRows: DownloadItem[] | undefined;
     let selected = 0;
     let downloaded = 0;
     let failed = 0;
     let expired = 0;
     let queued = false;
 
-    for (const file of files()) {
-      queued ||= file.queued;
-      expired += Number(file.expired);
+    for (let index = 0; index < rows.length; index++) {
+      const file = rows[index];
 
-      if (file.selected) {
+      queued ||= file.queued;
+
+      if (expiry.isExpired(file.expiresAt)) {
+        // Keep the original list when all files are available.
+        expiredRows ??= [...rows];
+        expiredRows[index] = { ...file, expired: true, selected: false };
+        expired++;
+      } else if (file.selected) {
         selected++;
         downloaded += Number(file.downloaded);
         failed += Number(file.failed);
       }
     }
 
-    return { selected, downloaded, failed, expired, queued };
+    return { files: expiredRows ?? rows, selected, downloaded, failed, expired, queued };
   });
 
-  const queuing = computed(() => counts().queued);
+  const files = computed(() => listing().files);
 
-  const canDownloadAll = computed(() => !state().loading && !queuing() && counts().selected > 0);
+  const queuing = computed(() => listing().queued);
 
-  const canRetry = computed(() => canDownloadAll() && counts().failed > 0);
+  const canDownloadAll = computed(() => !state().loading && !queuing() && listing().selected > 0);
+
+  const confirmDownloadAll = computed(() => {
+
+    const { selected, downloaded, failed } = listing();
+
+    return selected > 0 && (downloaded === selected || failed === selected);
+  });
+
+  const canRetry = computed(() => canDownloadAll() && listing().failed > 0);
 
   function reset(message: string | null = null): void {
 
@@ -177,14 +194,9 @@ export function downloadSignal(uuid: string): DownloadSignal {
     }));
   });
 
-  function secureEntry(file: DownloadItem): SecureFile {
+  function secureEntry({ slug, size }: DownloadItem): SecureFile {
 
-    return {
-      encFilename: file.encFilename,
-      name: file.filename,
-      size: file.size,
-      preview: file.hasPreview,
-    };
+    return { slug, size };
   }
 
   function showPreview(
@@ -231,7 +243,7 @@ export function downloadSignal(uuid: string): DownloadSignal {
                 return EMPTY;
               }
 
-              return api.downloadThumbnail(uuid, row.encFilename).pipe(
+              return api.downloadThumbnail(uuid, row.slug).pipe(
                 concatMap((bytes) => {
 
                   if (!bytes || !expiry.canDownload(expiresAt)) {
@@ -280,14 +292,15 @@ export function downloadSignal(uuid: string): DownloadSignal {
       concatMap(({ files }) => (secure ? secure.decodeFiles(files) : of(files))),
     );
 
-    const listing =
+    const request =
       secure && locked() ? secure.unlock(userSecret).pipe(concatMap(() => list)) : list;
 
-    listing.pipe(takeUntil(cancel), takeUntilDestroyed(destroyRef)).subscribe({
+    request.pipe(takeUntil(cancel), takeUntilDestroyed(destroyRef)).subscribe({
       next: (files) => {
 
         const rows = files.map(({ thumbnailUrl, thumbnailLargeUrl, ...file }) => ({
           ...file,
+          expiresAt: readFileExpiry(file.expiresAt),
           hasPreview: !!thumbnailUrl,
           thumbnailSrc: signal(thumbnail(thumbnailUrl)),
           thumbnailLargeSrc: thumbnail(thumbnailLargeUrl),
@@ -299,7 +312,7 @@ export function downloadSignal(uuid: string): DownloadSignal {
           failed: false,
         }));
 
-        expiry.watchFiles(rows.map((row) => row.expiresAt));
+        expiry.watchFiles(rows);
 
         state.update((current) => ({ ...current, files: rows, loading: false }));
 
@@ -353,7 +366,7 @@ export function downloadSignal(uuid: string): DownloadSignal {
 
     transfer.status.set(status === 'expired' ? 'failed' : status);
 
-    const filename = transfer.file.encFilename;
+    const { slug } = transfer.file;
 
     const failed = status === 'failed';
 
@@ -361,7 +374,7 @@ export function downloadSignal(uuid: string): DownloadSignal {
 
       const files = [...current.files];
 
-      const index = files.findIndex((file) => file.encFilename === filename);
+      const index = files.findIndex((file) => file.slug === slug);
 
       files[index] = {
         ...files[index],
@@ -392,31 +405,32 @@ export function downloadSignal(uuid: string): DownloadSignal {
 
     const current = state();
 
-    // Snapshot the displayed top-to-bottom order before failed rows can move.
-    const batch = current.files
-      .filter(
-        (file) =>
-          file.selected && !file.queued && matches(file) && expiry.canDownload(file.expiresAt),
-      )
-      .map((file) => new Transfer(file));
+    // Snapshot the visible order and mark the whole batch before a request can finish.
+    const batch: Transfer<DownloadItem>[] = [];
 
-    if (batch.length === 0) {
+    const accepted = new Set<Slug>();
+
+    const files = current.files.map((file) => {
+
+      if (!file.selected || file.queued || !matches(file) || !expiry.canDownload(file.expiresAt)) {
+        return file;
+      }
+
+      batch.push(new Transfer(file));
+
+      accepted.add(file.slug);
+
+      return { ...file, downloaded: false, queued: true, downloading: false, failed: false };
+    });
+
+    if (!batch.length) {
       return;
     }
 
-    const accepted = new Set(batch.map((transfer) => transfer.file.encFilename));
-
-    // Register the whole selection before any request can finish synchronously.
     state.set({
       ...current,
-      files: current.files.map((file) =>
-        accepted.has(file.encFilename)
-          ? { ...file, downloaded: false, queued: true, downloading: false, failed: false }
-          : file,
-      ),
-      transfers: appendTransferBatch(current.transfers, batch, (file) =>
-        accepted.has(file.encFilename),
-      ),
+      files,
+      transfers: appendTransferBatch(current.transfers, batch, (file) => accepted.has(file.slug)),
     });
 
     from(batch)
@@ -444,7 +458,7 @@ export function downloadSignal(uuid: string): DownloadSignal {
     state.update((current) => ({
       ...current,
       files: current.files.map((file) =>
-        file.encFilename === transfer.file.encFilename ? { ...file, downloading: true } : file,
+        file.slug === transfer.file.slug ? { ...file, downloading: true } : file,
       ),
     }));
 
@@ -456,7 +470,7 @@ export function downloadSignal(uuid: string): DownloadSignal {
           throw new Error('File expired.');
         }
 
-        return api.downloadFileEvents(uuid, file.encFilename);
+        return api.downloadFileEvents(uuid, file.slug);
       })
       .pipe(
         concatMap(({ body, headers }) => {
@@ -502,20 +516,20 @@ export function downloadSignal(uuid: string): DownloadSignal {
     state.update((current) => ({
       ...current,
       files: current.files.map((entry) =>
-        entry.encFilename === file.encFilename ? { ...entry, selected } : entry,
+        entry.slug === file.slug ? { ...entry, selected } : entry,
       ),
     }));
   }
 
   function download(file: DownloadItem): void {
 
-    startDownloads((entry) => entry.encFilename === file.encFilename);
+    startDownloads((entry) => entry.slug === file.slug);
   }
 
-  function downloadAll(): void {
+  function downloadAll(mode: 'remaining' | 'repeat' = 'remaining'): void {
 
     if (canDownloadAll()) {
-      startDownloads(() => true);
+      startDownloads((file) => !file.downloaded || mode === 'repeat');
     }
   }
 
@@ -531,15 +545,16 @@ export function downloadSignal(uuid: string): DownloadSignal {
     locked,
     unlocking: computed(() => secure?.unlocking() ?? false),
     canDownloadAll,
+    confirmDownloadAll,
     canRetry,
     load,
     changeUuid,
     lock: () => reset(),
     files,
-    selectedCount: computed(() => counts().selected),
-    downloadedCount: computed(() => counts().downloaded),
-    failedCount: computed(() => counts().failed),
-    expiredCount: computed(() => counts().expired),
+    selectedCount: computed(() => listing().selected),
+    downloadedCount: computed(() => listing().downloaded),
+    failedCount: computed(() => listing().failed),
+    expiredCount: computed(() => listing().expired),
     loading: computed(() => state().loading),
     queuing,
     progress: transferProgress(transfers),

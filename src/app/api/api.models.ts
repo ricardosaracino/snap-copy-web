@@ -1,7 +1,7 @@
-/** An opaque, unpadded Base64URL filename token returned by the API. */
-export type EncodedFilename = string;
+/** An opaque, unpadded Base64URL file identifier returned by the API. */
+export type Slug = string;
 
-export function isEncodedFilename(value: unknown): value is EncodedFilename {
+export function isSlug(value: unknown): value is Slug {
 
   return typeof value === 'string' && /^[A-Za-z0-9_-]+$/.test(value);
 }
@@ -17,42 +17,40 @@ export interface UploadPayload {
   thumbnail?: Blob;
 }
 
-export interface UploadFileResponse {
-  encFilename: EncodedFilename;
-  filename: string;
-}
-
-export interface FileListItem {
-  encFilename: EncodedFilename;
+/** A saved file, returned by an upload or as one entry in a listing. */
+export interface FileResponse {
+  slug: Slug;
   filename: string;
 
-  /** Stored bytes on the wire. Secure listings include encryption overhead. */
+  /** Stored bytes on the wire, including encryption overhead for Secure Share. */
   size: number;
-
-  /** A missing or invalid deadline makes only this file unavailable. */
-  expiresAt?: string;
+  expiresAt: string;
   thumbnailUrl: string | null;
   thumbnailLargeUrl: string | null;
 }
 
 export interface ListFilesResponse {
-  files: FileListItem[];
+  files: FileResponse[];
 }
 
-// Both modes use tokens for row identity and requests. Quotas belong to the API.
+export function readFileExpiry(value: unknown): string | undefined {
+
+  return typeof value === 'string' && Number.isFinite(Date.parse(value)) ? value : undefined;
+}
+
+// Both modes use slugs for row identity and requests. Quotas belong to the API.
 export function readFileList(response: ListFilesResponse): ListFilesResponse {
 
   if (!Array.isArray(response?.files)) {
     throw new Error('Missing file list.');
   }
 
-  const tokens = new Set<EncodedFilename>();
+  const slugs = new Set<Slug>();
 
-  const files = response.files.map((file) => {
-
+  for (const file of response.files) {
     if (
-      !isEncodedFilename(file?.encFilename) ||
-      tokens.has(file.encFilename) ||
+      !isSlug(file?.slug) ||
+      slugs.has(file.slug) ||
       typeof file.filename !== 'string' ||
       !file.filename ||
       !Number.isSafeInteger(file.size) ||
@@ -63,14 +61,10 @@ export function readFileList(response: ListFilesResponse): ListFilesResponse {
       throw new Error('Invalid file metadata.');
     }
 
-    tokens.add(file.encFilename);
+    slugs.add(file.slug);
+  }
 
-    return typeof file.expiresAt === 'string' && Number.isFinite(Date.parse(file.expiresAt))
-      ? file
-      : { ...file, expiresAt: undefined };
-  });
-
-  return { files };
+  return response;
 }
 
 export interface SendSupportEmailRequest {

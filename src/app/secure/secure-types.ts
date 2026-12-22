@@ -65,13 +65,11 @@ export function isSecureManifest(value: unknown): value is SecureManifest {
 }
 
 export interface SecureFile {
-  encFilename: string;
-  name: string;
+  slug: string;
   size: number;
-  preview: boolean;
 }
 
-export interface EncryptedUpload {
+interface EncryptedUpload {
   entry: SecureFile;
   original: Blob;
   preview?: Blob;
@@ -83,7 +81,7 @@ export interface CryptoJobs {
     input: { userSecret: Uint8Array<ArrayBuffer>; manifest: SecureManifest };
     output: null;
   };
-  names: { input: { tokens: string[] }; output: string[] };
+  names: { input: { slugs: string[] }; output: string[] };
   encrypt: { input: { file: File }; output: EncryptedUpload };
   decrypt: {
     input: { entry: SecureFile; bytes: Blob } & (

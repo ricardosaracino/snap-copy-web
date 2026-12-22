@@ -1,4 +1,5 @@
 import { Component, effect, ElementRef, input, output, signal, viewChild } from '@angular/core';
+import { ButtonDirective } from '@openng/optimus-ui/button';
 import { wordlist } from '@scure/bip39/wordlists/english.js';
 import {
   encodeUserSecret,
@@ -19,7 +20,7 @@ interface KeyValidation {
     class: 'mx-auto block max-w-lg px-5 py-10',
     '(window:pagehide)': 'clear()',
   },
-  imports: [KeyField, TransferMessage],
+  imports: [ButtonDirective, KeyField, TransferMessage],
   templateUrl: './transfer-key-prompt.html',
   styleUrl: './transfer-key-prompt.scss',
 })
@@ -34,6 +35,8 @@ export class TransferKeyPrompt {
   readonly transferId = input.required<string>();
 
   readonly submitted = output<string>();
+
+  protected readonly minimumKeyLength = MIN_USER_SECRET_LENGTH;
 
   protected readonly visible = signal(false);
 

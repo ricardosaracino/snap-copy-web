@@ -79,7 +79,7 @@ async function processJob(request: CryptoRequest) {
   if (op === 'names') {
     const session = keys;
 
-    return data.tokens.map((token) => decryptName(session, token));
+    return data.slugs.map((slug) => decryptName(session, slug));
   }
 
   if (op === 'decrypt') {
@@ -94,16 +94,11 @@ async function processJob(request: CryptoRequest) {
 
   const { file } = data;
 
-  const encFilename = encryptName(keys, file.name);
+  const slug = encryptName(keys, file.name);
 
   const image = await previewFor(file);
 
-  const entry: SecureFile = {
-    encFilename,
-    name: file.name,
-    size: file.size,
-    preview: !!image,
-  };
+  const entry: SecureFile = { slug, size: file.size };
 
   const original = await encryptObject(keys, entry, false, file);
 

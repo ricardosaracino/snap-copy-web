@@ -1,11 +1,10 @@
 import { DatePipe } from '@angular/common';
 import { Component, input, model, output } from '@angular/core';
-import { Button } from '@openng/optimus-ui/button';
-import { Dialog } from '@openng/optimus-ui/dialog';
 import { version } from '../../../../package.json';
+import { InformationDialog } from '../information-dialog/information-dialog';
 
 @Component({
-  imports: [Button, DatePipe, Dialog],
+  imports: [DatePipe, InformationDialog],
   selector: 'app-about-dialog',
   styleUrl: './about-dialog.scss',
   templateUrl: './about-dialog.html',

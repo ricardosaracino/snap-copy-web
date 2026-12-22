@@ -1,6 +1,13 @@
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { appConfig } from '../../app.config';
+import {
+  dialogButton,
+  fillSupport,
+  supportDialog,
+  supportInput,
+  waitForSupport,
+} from '../test/dialog';
 import { SupportDialog } from './support-dialog';
 
 describe('SupportDialog', () => {
@@ -34,48 +41,10 @@ describe('SupportDialog', () => {
     }
   });
 
-  function supportDialog(): HTMLElement | null {
-    return document.querySelector<HTMLElement>('[role="dialog"][aria-modal="true"]');
-  }
-
-  function supportInput(
-    field: 'from' | 'subject' | 'body',
-  ): HTMLInputElement | HTMLTextAreaElement {
-    return supportDialog()!.querySelector<HTMLInputElement | HTMLTextAreaElement>(
-      `#support-${field}`,
-    )!;
-  }
-
-  function dialogButton(dialog: HTMLElement, label: string): HTMLButtonElement {
-    return Array.from(dialog.querySelectorAll('button')).find(
-      (button) => button.textContent?.trim() === label,
-    )!;
-  }
-
   async function openSupport(): Promise<HTMLElement> {
     opener.focus();
     fixture.componentInstance.visible.set(true);
-    await fixture.whenStable();
-    expect(supportDialog()).not.toBeNull();
-    await vi.waitFor(() => expect(document.activeElement).toBe(supportInput('from')));
-    return supportDialog()!;
-  }
-
-  async function fillSupport(
-    subject: string,
-    body: string,
-    from = 'user@example.com',
-  ): Promise<void> {
-    for (const [field, value] of [
-      ['from', from],
-      ['subject', subject],
-      ['body', body],
-    ] as const) {
-      const input = supportInput(field);
-      input.value = value;
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-    }
-    await fixture.whenStable();
+    return waitForSupport(fixture);
   }
 
   it.each([
@@ -86,7 +55,7 @@ describe('SupportDialog', () => {
     ['A support subject', ' \n\t '],
   ])('rejects an incomplete support form (%j, %j)', async (subject, body) => {
     const dialog = await openSupport();
-    await fillSupport(subject, body);
+    await fillSupport(fixture, subject, body);
 
     dialogButton(dialog, 'Send email').click();
     await fixture.whenStable();
@@ -113,7 +82,7 @@ describe('SupportDialog', () => {
     'rejects an invalid reply address %j and focuses the email field',
     async (from) => {
       const dialog = await openSupport();
-      await fillSupport('A support subject', 'A support message', from);
+      await fillSupport(fixture, 'A support subject', 'A support message', from);
       dialogButton(dialog, 'Send email').click();
       await fixture.whenStable();
 
@@ -130,7 +99,7 @@ describe('SupportDialog', () => {
 
   it('disables editing and dismissal while sending and prevents duplicate submissions', async () => {
     const dialog = await openSupport();
-    await fillSupport('A support subject', 'A support message');
+    await fillSupport(fixture, 'A support subject', 'A support message');
     const send = dialogButton(dialog, 'Send email');
     send.click();
     const request = http.expectOne('/api/v2/mail');
@@ -165,7 +134,7 @@ describe('SupportDialog', () => {
     'retains form values after %i and allows retrying them unchanged',
     async (status) => {
       const dialog = await openSupport();
-      await fillSupport('A support subject', 'A support message');
+      await fillSupport(fixture, 'A support subject', 'A support message');
       dialogButton(dialog, 'Send email').click();
       const request = http.expectOne('/api/v2/mail');
       if (status === 0) {
@@ -206,7 +175,7 @@ describe('SupportDialog', () => {
 
   it('clears send errors when dismissed and reopened', async () => {
     const dialog = await openSupport();
-    await fillSupport('A support subject', 'A support message');
+    await fillSupport(fixture, 'A support subject', 'A support message');
     dialogButton(dialog, 'Send email').click();
     http.expectOne('/api/v2/mail').error(new ProgressEvent('error'));
     await fixture.whenStable();
@@ -222,7 +191,7 @@ describe('SupportDialog', () => {
 
   it('cancels an active send when destroyed', async () => {
     const dialog = await openSupport();
-    await fillSupport('A support subject', 'A support message');
+    await fillSupport(fixture, 'A support subject', 'A support message');
     dialogButton(dialog, 'Send email').click();
     const request = http.expectOne('/api/v2/mail');
     fixture.destroy();
@@ -236,7 +205,7 @@ describe('SupportDialog', () => {
     'clears the support form and validation when dismissed with %s',
     async (action) => {
       const dialog = await openSupport();
-      await fillSupport('', 'A message that should be cleared');
+      await fillSupport(fixture, '', 'A message that should be cleared');
       dialogButton(dialog, 'Send email').click();
       await fixture.whenStable();
       expect(dialog.querySelector('#support-subject-error')).not.toBeNull();

@@ -1,7 +1,34 @@
 ## Release 2.0.1
 
+- Open the Privacy Policy from Private by design in the footer or About.
+- Select Cancel to pause uploads. Continue restarts the interrupted file and skips completed files.
+- Use Delete all when uploads finish or pause to clear pending and failed files and delete uploaded files from the server.
+- Confirm before removing one file or clearing the upload list.
+- Improve screen reader support when confirming file removal or repeat downloads.
+- Both Share buttons and the heading above the QR code now use the same share icon.
+- The More options button now shows three horizontal lines.
+- Share shows a spinner during uploads. You can share completed files while paused.
+- See Completed and the expiration time as soon as each file uploads.
 - See which limit stopped an upload or when the server is busy.
 - Skip oversized files before upload and continue with the rest of your selection.
+- Secure Copy explains how to choose a key for uploads and which key unlocks downloads.
+- Both prompts remind you that your key stays on your device.
+- The Privacy Policy explains who can access files you add after Delete All and what happens to downloads already in progress when a file expires.
+- Primary buttons, links, icons, progress bars, desktop scrollbars and focus outlines now share the same fuchsia color.
+- Browser tabs and home-screen shortcuts now use the updated Snap Copy icon.
+- Shared links now show a new preview of a laptop and phone displaying the same photo.
+- Primary buttons have darker text and icons for better contrast.
+- Buttons brighten slightly on hover so they’re easier to distinguish from disabled buttons.
+- Cancel and Continue now match the Share button. Look for the double chevron to continue uploading.
+- Upload and download controls have matching spacing and rounded corners. On phones, the toolbars show only icons.
+- Transfer status badges now have transparent backgrounds.
+- Support fields now match the Secure Copy key fields.
+- Share Files and other dialogs now have the same rounded corners as the Secure Copy key prompt.
+- Download the remaining checked files without saving another copy of files you already downloaded.
+- Use Retry at the top of the download card to reload the file list or retry failed downloads.
+- Retry buttons now share the same size and refresh icon.
+- The Relock button now matches Download and keeps its lock icon.
+- Close and Cancel buttons in dialogs now have white text on a black background.
 
 ## Release 2.0.0
 

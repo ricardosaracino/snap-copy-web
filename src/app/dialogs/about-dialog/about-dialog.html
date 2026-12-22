@@ -1,22 +1,14 @@
-<p-dialog
-  (onHide)="hidden.emit()"
+<app-information-dialog
+  (hidden)="hidden.emit()"
   [(visible)]="visible"
-  [blockScroll]="true"
-  [dismissableMask]="true"
-  [draggable]="false"
-  [modal]="true"
-  [pt]="{ footer: { class: 'flex-wrap items-center justify-between gap-3 pt-4' } }"
-  [resizable]="false"
-  appendTo="body"
-  closeAriaLabel="Close About"
-  header="About Snap Copy"
-  styleClass="max-h-[calc(100dvh-2rem)] w-144 max-w-[calc(100vw-2rem)]"
+  closeLabel="Close About"
+  heading="About Snap Copy"
 >
   <p class="m-0 text-muted-color">
     Share files between devices using a link or QR code. No account required.
   </p>
 
-  <div class="mt-6">
+  <div class="@container mt-6">
     <p class="m-0 text-sm text-muted-color">Version {{ version }}</p>
     @if (buildTimestamp) {
       <p class="m-0 mt-1 text-sm text-muted-color">
@@ -26,26 +18,33 @@
         </time>
       </p>
     }
-    <small class="mt-2 block text-sm text-muted-color">© {{ year() }} Ricardo Saracino</small>
+    <div class="mt-2 flex flex-col items-start text-muted-color @xs:flex-row @xs:items-center @xs:gap-2">
+      <small class="text-sm">© {{ year() }} Ricardo Saracino</small>
+      <span aria-hidden="true" class="hidden @xs:inline">·</span>
+      <ng-content/>
+    </div>
   </div>
 
   <section aria-labelledby="about-sharing" class="mt-6">
     <h2 class="m-0 mb-2 text-base font-semibold" id="about-sharing">File sharing</h2>
     <ul class="m-0 list-disc space-y-2 pl-5 text-sm leading-relaxed text-muted-color">
       <li>Choose or drop files to start uploading. The server checks upload limits.</li>
+      <li>Use Cancel to pause uploads and Continue to restart the interrupted file.</li>
       <li>
         Preview images and download files individually or in a batch, with retry controls for failed
         transfers.
       </li>
       <li>Each file is available for up to one hour after its upload finishes.</li>
       <li>Keep the upload page open to add or remove files. Refreshing it starts a new transfer.</li>
+      <li>Delete All leaves the transfer open. The same link works for files you add later.</li>
     </ul>
     <p class="m-0 mt-2 text-sm leading-relaxed text-muted-color">
       With Standard Share, anyone with the link can access the files while they’re available.
     </p>
     <p class="m-0 mt-2 text-sm leading-relaxed text-muted-color">
       With Secure Share, send the transfer key separately from the link. Your browser encrypts
-      files, filenames, and previews before upload. Snap Copy can’t recover your transfer key.
+      files, filenames, and previews before upload. Your key stays on your device. Snap Copy
+      cannot recover it.
     </p>
   </section>
 
@@ -85,8 +84,4 @@
       </section>
     }
   </div>
-
-  <ng-template #footer>
-    <p-button (onClick)="visible.set(false)" [autofocus]="true" class="ms-auto" label="Close"/>
-  </ng-template>
-</p-dialog>
+</app-information-dialog>

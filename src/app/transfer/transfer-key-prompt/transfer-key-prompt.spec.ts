@@ -38,9 +38,9 @@ describe('TransferKeyPrompt', () => {
     expect(confirm.labels?.[0]?.textContent.trim()).toBe('Confirm key');
     const hints = element.querySelectorAll('#' + input.getAttribute('aria-describedby') + ' p');
     expect(Array.from(hints, (hint) => hint.textContent.trim())).toEqual([
-      'Your key encrypts your files before upload. We recommend using at least 16 ' +
-      'characters and storing your key securely, as it cannot be recovered.',
-      'For added security, share your key separately from the download link.',
+      'Your key encrypts your files before upload. Your key stays on this device.',
+      'Both fields must match and contain at least 4 characters. ' +
+      'We recommend 16 or more characters for stronger protection.',
     ]);
     expect(submit.textContent.trim()).toBe('Continue');
   });
@@ -199,6 +199,7 @@ describe('TransferKeyPrompt', () => {
       if (creating) {
         await enter(confirm, 'test key');
       }
+      expect(submit.classList).toContain('p-button');
       expect(submit.disabled).toBe(false);
       fixture.componentRef.setInput('busy', true);
       await fixture.whenStable();
@@ -236,9 +237,12 @@ describe('TransferKeyPrompt', () => {
     await fixture.whenStable();
     expect(element.querySelector('h1')?.textContent.trim()).toBe('Secure Copy');
     expect(element.querySelector('a')).toBeNull();
-    expect(element.textContent).toContain('Use the key the sender shared separately from the link.');
+    expect(element.querySelector('#transfer-key-hint')?.textContent.trim()).toBe(
+      'Enter the key used to encrypt these files to unlock them. Your key stays on this device.',
+    );
     expect(submit.textContent.trim()).toBe('Continue');
-    expect(element.textContent).not.toContain('16 characters');
+    expect(element.textContent).not.toContain('at least 4 characters');
+    expect(element.textContent).not.toContain('16 or more characters');
     expect(input.labels?.[0]?.textContent.trim()).toBe('Key');
     expect(element.textContent).not.toContain('Generate passphrase');
     expect(confirm.disabled).toBe(true);

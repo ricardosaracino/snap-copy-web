@@ -3,6 +3,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
   catchError,
   concatMap,
+  defer,
   EMPTY,
   from,
   map,
@@ -15,19 +16,20 @@ import {
   tap,
 } from 'rxjs';
 import { v4 as uuidv4 } from 'uuid';
-import { EncodedFilename, isEncodedFilename } from '../api/api.models';
+import { isSlug, readFileExpiry, Slug } from '../api/api.models';
 import { TransferApi } from '../api/transfer-api';
 import { EnvironmentSettings } from '../environment/environment-settings';
 import { encryptedSize } from '../secure/secure-types';
+import { TransferExpirySignal } from '../transfer/transfer-expiry-signal';
 import { appendTransferBatch, Transfer, transferProgress } from '../transfer/transfer-progress';
 import { ManifestStatus, senderSignal } from './sender-signal';
 import { sizeLimitMessage, uploadError } from './upload-error';
-import { uploadExpirySignal } from './upload-expiry-signal';
 
-export interface UploadSuccess {
+interface UploadSuccess {
   readonly status: 'uploaded';
   readonly file: File;
-  readonly encFilename: EncodedFilename;
+  readonly slug: Slug;
+  readonly expiresAt: string | undefined;
 }
 
 interface UploadFailure {
@@ -44,6 +46,11 @@ interface UploadRejection {
 
 export type UploadOutcome = UploadSuccess | UploadFailure | UploadRejection;
 
+interface DeleteOutcome {
+  readonly file: File;
+  readonly deleted: boolean;
+}
+
 export interface UploadSignal {
   readonly secure: boolean;
   readonly uuid: Signal<string>;
@@ -56,11 +63,11 @@ export interface UploadSignal {
   readonly failedFiles: Signal<ReadonlySet<File>>;
   readonly completedFiles: Signal<ReadonlyMap<File, string | undefined>>;
   readonly expiredFiles: Signal<ReadonlySet<File>>;
-  readonly unverifiedFiles: Signal<ReadonlySet<File>>;
-  readonly checkingExpiries: Signal<boolean>;
   readonly uploading: Signal<boolean>;
+  readonly paused: Signal<boolean>;
   readonly uploadingFile: Signal<File | null>;
   readonly deleting: Signal<boolean>;
+  readonly deletingAll: Signal<boolean>;
   readonly deletingFile: Signal<File | null>;
   readonly progress: Signal<number>;
   readonly results: Signal<readonly UploadSuccess[]>;
@@ -72,17 +79,21 @@ export interface UploadSignal {
 
   lock(): void;
 
-  refreshExpiries(): void;
-
   filterSelection(files: readonly File[]): Set<File>;
 
   retryFailed(files: readonly File[]): Observable<UploadOutcome>;
 
   upload(files: FileList | readonly File[]): Observable<UploadOutcome>;
 
+  cancelUploads(): void;
+
+  resumeUploads(): Observable<UploadOutcome>;
+
   deleteUploadedFile(file: File): Observable<void>;
 
-  dismissFailure(file: File): void;
+  deleteAll(files: readonly File[]): Observable<DeleteOutcome>;
+
+  removePendingFile(file: File): void;
 }
 
 interface UploadState {
@@ -109,36 +120,46 @@ export function uploadSignal(uuid: string): UploadSignal {
 
   const cancel = new Subject<void>();
 
+  const interruptUploads = new Subject<void>();
+
+  const paused = signal(false);
+
   let resetting = false;
 
   const destroyRef = inject(DestroyRef);
 
   const queue = new Subject<() => Observable<unknown>>();
 
-  const state = signal<UploadState>({
+  const initialState: UploadState = {
     deletingFile: null,
     transfers: [],
     results: [],
     failures: [],
-  });
+  };
+
+  const state = signal(initialState);
 
   const transfers = computed(() => state().transfers);
 
   const results = computed(() => state().results);
 
-  const uploading = computed(() => transfers().some((transfer) => transfer.pending()));
+  const uploading = computed(() => !paused() && transfers().some((transfer) => transfer.pending()));
+
+  const active = computed(() => transfers().find((transfer) => transfer.status() === 'active'));
 
   const deletingFile = computed(() => state().deletingFile);
 
-  const deleting = computed(() => deletingFile() !== null);
+  const deletingAll = signal(false);
+
+  const deleting = computed(() => deletingAll() || deletingFile() !== null);
 
   const failures = computed(() => state().failures);
 
   const failedFiles = computed(() => new Set(failures().map(({ file }) => file)));
 
-  const canRetry = computed(() => !deleting() && failures().length > 0);
+  const canRetry = computed(() => !paused() && !deleting() && failures().length > 0);
 
-  const expiry = uploadExpirySignal(api, currentUuid, results, cancel, (reason) =>
+  const expiry = new TransferExpirySignal(currentUuid, (reason) =>
     reset(
       reason === 'expired'
         ? null
@@ -146,15 +167,36 @@ export function uploadSignal(uuid: string): UploadSignal {
     ),
   );
 
+  const completedFiles = computed(() => {
+
+    const completed = new Map<File, string | undefined>();
+
+    for (const { file, expiresAt } of results()) {
+      completed.set(file, expiresAt);
+    }
+
+    return completed;
+  });
+
+  const expiredFiles = computed(() => {
+
+    const expired = new Set<File>();
+
+    for (const [file, expiresAt] of completedFiles()) {
+      if (expiry.isExpired(expiresAt)) {
+        expired.add(file);
+      }
+    }
+
+    return expired;
+  });
+
   const canShare = computed(
     () =>
+      !uploading() &&
+      !deletingAll() &&
       manifestStatus() === 'ready' &&
-      results().some(
-        ({ file }) =>
-          file !== deletingFile() &&
-          expiry.completedFiles().get(file) &&
-          !expiry.expiredFiles().has(file),
-      ),
+      results().some(({ file }) => file !== deletingFile() && !expiredFiles().has(file)),
   );
 
   function reset(message: string | null = null): void {
@@ -168,7 +210,9 @@ export function uploadSignal(uuid: string): UploadSignal {
 
     sender.reset();
 
-    state.set({ deletingFile: null, transfers: [], results: [], failures: [] });
+    state.set(initialState);
+
+    paused.set(false);
 
     resetting = false;
 
@@ -214,12 +258,20 @@ export function uploadSignal(uuid: string): UploadSignal {
 
     sender.reset();
 
+    paused.set(false);
+
     state.update((current) => ({
       ...current,
       deletingFile: null,
       transfers: [],
     }));
   });
+
+  // Every queue subscription belongs to this transfer and its owning component.
+  function queueOperation<T>(start: (subscriber: Subscriber<T>) => void): Observable<T> {
+
+    return new Observable<T>(start).pipe(takeUntil(cancel), takeUntilDestroyed(destroyRef));
+  }
 
   function enqueue<T>(
     subscriber: Subscriber<T>,
@@ -287,14 +339,15 @@ export function uploadSignal(uuid: string): UploadSignal {
     return transfer.request(sender.upload).pipe(
       map((response): UploadOutcome => {
 
-        if (!isEncodedFilename(response.body?.encFilename)) {
-          throw new Error('Invalid upload file token.');
+        if (!isSlug(response.body?.slug)) {
+          throw new Error('Invalid upload slug.');
         }
 
         return {
           status: 'uploaded',
           file: transfer.file,
-          encFilename: response.body.encFilename,
+          slug: response.body.slug,
+          expiresAt: readFileExpiry(response.body.expiresAt),
         };
       }),
       retry({
@@ -337,7 +390,7 @@ export function uploadSignal(uuid: string): UploadSignal {
         }));
 
         if (outcome.status === 'uploaded') {
-          expiry.refreshExpiries();
+          expiry.watchFile(outcome.expiresAt);
         }
       }),
     );
@@ -365,11 +418,78 @@ export function uploadSignal(uuid: string): UploadSignal {
     return canRetry() ? upload(files.filter((file) => failedFiles().has(file))) : EMPTY;
   }
 
+  function cancelUploads(): void {
+
+    if (!uploading()) {
+      return;
+    }
+
+    // Pausing the queue leaves the sender session and file deadlines intact.
+    paused.set(true);
+
+    active()?.status.set('queued');
+
+    interruptUploads.next();
+  }
+
+  function resumeUploads(): Observable<UploadOutcome> {
+
+    return queueOperation<UploadOutcome>((subscriber) => {
+
+      if (!paused() || deleting()) {
+        subscriber.complete();
+
+        return;
+      }
+
+      paused.set(false);
+
+      enqueueUploads(
+        subscriber,
+        transfers().filter((transfer) => transfer.pending()),
+      );
+    });
+  }
+
+  function enqueueUploads(
+    subscriber: Subscriber<UploadOutcome>,
+    batch: readonly Transfer<File>[],
+  ): void {
+
+    if (!batch.length || paused()) {
+      subscriber.complete();
+
+      return;
+    }
+
+    // Interrupting the active batch releases the next selection synchronously.
+    const operation = defer(() => (paused() ? EMPTY : from(batch))).pipe(
+      concatMap(uploadFile),
+      takeUntil(interruptUploads),
+    );
+
+    enqueue(subscriber, operation, () => {
+
+      if (paused() || !batch.some((transfer) => transfer.pending())) {
+        return;
+      }
+
+      const cancelled = new Set(batch);
+
+      state.update((current) => ({
+        ...current,
+        transfers: current.transfers.filter(
+          (transfer) => !transfer.pending() || !cancelled.has(transfer),
+        ),
+      }));
+    });
+  }
+
   function upload(files: FileList | readonly File[]): Observable<UploadOutcome> {
 
     const selection = Array.from(files);
 
-    return new Observable<UploadOutcome>((subscriber) => {
+    return queueOperation<UploadOutcome>((subscriber) => {
 
       if (resetting || locked()) {
         subscriber.complete();
@@ -415,33 +535,55 @@ export function uploadSignal(uuid: string): UploadSignal {
         transfers: appendTransferBatch(current.transfers, batch, (file) => accepted.has(file)),
       }));
 
-      if (!batch.length) {
-        subscriber.complete();
+      enqueueUploads(subscriber, batch);
+    });
+  }
 
-        return;
-      }
+  function deleteResult(result: UploadSuccess): Observable<void> {
 
-      enqueue(subscriber, from(batch).pipe(concatMap(uploadFile)), () => {
+    state.update((current) => ({ ...current, deletingFile: result.file }));
 
-        if (!batch.some((transfer) => transfer.pending())) {
-          return;
-        }
+    return defer(() => sender.deleteFile(result.slug)).pipe(
+      tap(() => {
 
-        const cancelled = new Set(batch);
+        state.update((current) => {
 
-        state.update((current) => ({
-          ...current,
-          transfers: current.transfers.filter(
-            (transfer) => !transfer.pending() || !cancelled.has(transfer),
-          ),
-        }));
-      });
-    }).pipe(takeUntil(cancel), takeUntilDestroyed(destroyRef));
+          const deletedFiles = new Set<File>();
+
+          const remaining: UploadSuccess[] = [];
+
+          for (const uploaded of current.results) {
+            if (uploaded.slug === result.slug) {
+              deletedFiles.add(uploaded.file);
+            } else {
+              remaining.push(uploaded);
+            }
+          }
+
+          return {
+            ...current,
+            results: remaining,
+            transfers: current.transfers.filter(
+              (transfer) => transfer.status() !== 'complete' || !deletedFiles.has(transfer.file),
+            ),
+          };
+        });
+
+        expiry.watchFiles(results());
+      }),
+    );
+  }
+
+  function finishDeletion(): void {
+
+    deletingAll.set(false);
+
+    state.update((current) => ({ ...current, deletingFile: null }));
   }
 
   function deleteUploadedFile(file: File): Observable<void> {
 
-    return new Observable<void>((subscriber) => {
+    return queueOperation<void>((subscriber) => {
 
       if (uploading() || deleting()) {
         throw new Error('Wait for the current upload or deletion to finish.');
@@ -449,50 +591,50 @@ export function uploadSignal(uuid: string): UploadSignal {
 
       const result = results().find((uploaded) => uploaded.file === file);
 
-      if (!result?.encFilename) {
+      if (!result?.slug) {
         throw new Error('The uploaded file could not be found.');
       }
 
-      const deletion = sender.deleteFile(result.encFilename);
-
-      state.update((current) => ({ ...current, deletingFile: file }));
-
-      enqueue(
-        subscriber,
-        deletion.pipe(
-          tap(() => {
-
-            state.update((current) => {
-
-              const deletedFiles = new Set<File>();
-
-              const remaining: UploadSuccess[] = [];
-
-              for (const uploaded of current.results) {
-                if (uploaded.encFilename === result.encFilename) {
-                  deletedFiles.add(uploaded.file);
-                } else {
-                  remaining.push(uploaded);
-                }
-              }
-
-              return {
-                ...current,
-                results: remaining,
-                transfers: current.transfers.filter(
-                  (transfer) =>
-                    transfer.status() !== 'complete' || !deletedFiles.has(transfer.file),
-                ),
-              };
-            });
-          }),
-        ),
-        () => state.update((current) => ({ ...current, deletingFile: null })),
-      );
-    }).pipe(takeUntil(cancel), takeUntilDestroyed(destroyRef));
+      enqueue(subscriber, deleteResult(result), finishDeletion);
+    });
   }
 
-  function dismissFailure(file: File): void {
+  function deleteAll(files: readonly File[]): Observable<DeleteOutcome> {
+
+    return queueOperation<DeleteOutcome>((subscriber) => {
+
+      if (resetting || locked() || uploading() || deleting() || !files.length) {
+        subscriber.complete();
+
+        return;
+      }
+
+      deletingAll.set(true);
+
+      // New selections appear above older ones. Remove rows from the bottom of the visible list.
+      const operation = from([...files].reverse()).pipe(
+        concatMap((file) => {
+
+          const result = results().find((uploaded) => uploaded.file === file);
+
+          if (!result) {
+            removePendingFile(file);
+
+            return of({ file, deleted: true });
+          }
+
+          return deleteResult(result).pipe(
+            map(() => ({ file, deleted: true })),
+            catchError(() => of({ file, deleted: false })),
+          );
+        }),
+      );
+
+      enqueue(subscriber, operation, finishDeletion);
+    });
+  }
+
+  function removePendingFile(file: File): void {
 
     if (destroyRef.destroyed || uploading()) {
       return;
@@ -502,9 +644,13 @@ export function uploadSignal(uuid: string): UploadSignal {
       ...current,
       failures: current.failures.filter((failure) => failure.file !== file),
       transfers: current.transfers.filter(
-        (transfer) => transfer.status() !== 'failed' || transfer.file !== file,
+        (transfer) => transfer.status() === 'complete' || transfer.file !== file,
       ),
     }));
+
+    if (!transfers().some((transfer) => transfer.pending())) {
+      paused.set(false);
+    }
   }
 
   return {
@@ -518,18 +664,15 @@ export function uploadSignal(uuid: string): UploadSignal {
     canShare,
     canRetry,
     failedFiles,
-    completedFiles: expiry.completedFiles,
-    expiredFiles: expiry.expiredFiles,
-    unverifiedFiles: expiry.unverifiedFiles,
-    checkingExpiries: expiry.checkingExpiries,
-    refreshExpiries: expiry.refreshExpiries,
+    completedFiles,
+    expiredFiles,
     lock: () => reset(),
     initialize,
     uploading,
-    uploadingFile: computed(
-      () => transfers().find((transfer) => transfer.status() === 'active')?.file ?? null,
-    ),
+    paused: paused.asReadonly(),
+    uploadingFile: computed(() => active()?.file ?? null),
     deleting,
+    deletingAll: deletingAll.asReadonly(),
     deletingFile,
     progress: transferProgress(transfers),
     results,
@@ -537,7 +680,10 @@ export function uploadSignal(uuid: string): UploadSignal {
     filterSelection,
     retryFailed,
     upload,
+    cancelUploads,
+    resumeUploads,
     deleteUploadedFile,
-    dismissFailure,
+    deleteAll,
+    removePendingFile,
   };
 }

@@ -1,10 +1,9 @@
 import { Component, model, output } from '@angular/core';
-import { Button } from '@openng/optimus-ui/button';
-import { Dialog } from '@openng/optimus-ui/dialog';
 import markdown from '../../../../CHANGES_STORE.md' with { loader: 'text' };
+import { InformationDialog } from '../information-dialog/information-dialog';
 
 @Component({
-  imports: [Button, Dialog],
+  imports: [InformationDialog],
   selector: 'app-release-notes-dialog',
   styleUrl: './release-notes-dialog.scss',
   templateUrl: './release-notes-dialog.html',

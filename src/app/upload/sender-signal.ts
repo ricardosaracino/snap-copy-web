@@ -12,7 +12,7 @@ import {
   takeUntil,
   tap,
 } from 'rxjs';
-import { EncodedFilename, TransferGrant, UploadPayload } from '../api/api.models';
+import { Slug, TransferGrant, UploadPayload } from '../api/api.models';
 import { SecureApi } from '../api/secure-api';
 import { TransferApi } from '../api/transfer-api';
 import { secureSessionSignal } from '../secure/secure-session-signal';
@@ -109,7 +109,7 @@ export function senderSignal(api: TransferApi, uuid: () => string) {
     return secure.encrypt(file).pipe(
       map(({ original, entry, preview }) => ({
         file: original,
-        filename: entry.encFilename,
+        filename: entry.slug,
         thumbnail: preview,
       })),
       tap((payload) => staged.set(file, payload)),
@@ -133,7 +133,7 @@ export function senderSignal(api: TransferApi, uuid: () => string) {
           tap((event) => {
 
             if (secure && event.type === HttpEventType.Response) {
-              if (event.body?.encFilename !== payload.filename) {
+              if (event.body?.slug !== payload.filename) {
                 throw new Error('Invalid saved filename.');
               }
 
@@ -145,13 +145,13 @@ export function senderSignal(api: TransferApi, uuid: () => string) {
     );
   }
 
-  function deleteFile(encFilename: EncodedFilename): Observable<void> {
+  function deleteFile(slug: Slug): Observable<void> {
 
     if (!writeToken) {
       throw new Error('Read-only transfer.');
     }
 
-    return api.deleteFile(uuid(), encFilename, writeToken).pipe(
+    return api.deleteFile(uuid(), slug, writeToken).pipe(
       catchError((error: unknown) => {
 
         // A deleted file and an already missing file have the same outcome for the sender.

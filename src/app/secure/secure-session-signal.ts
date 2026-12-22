@@ -1,6 +1,6 @@
 import { computed, signal } from '@angular/core';
 import { concatMap, defer, finalize, map, Observable, of, tap } from 'rxjs';
-import { FileListItem } from '../api/api.models';
+import { FileResponse } from '../api/api.models';
 import { SecureApi } from '../api/secure-api';
 import { CryptoJobs, encodeUserSecret, originalSize } from './secure-types';
 import { SecureWorker } from './secure-worker';
@@ -83,16 +83,16 @@ export function secureSessionSignal(api: SecureApi, uuid: () => string) {
     return worker;
   }
 
-  function decodeFiles(files: FileListItem[]): Observable<FileListItem[]> {
+  function decodeFiles(files: FileResponse[]): Observable<FileResponse[]> {
 
     if (!files.length) {
       return of([]);
     }
 
-    const tokens = files.map((file) => file.encFilename);
+    const slugs = files.map((file) => file.slug);
 
     return active()
-      .run('names', { tokens })
+      .run('names', { slugs })
       .pipe(
         map((names) =>
           files.map((file, index) => ({

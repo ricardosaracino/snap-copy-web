@@ -9,14 +9,20 @@ import { TransferApi } from '../api/transfer-api';
 import { transferExpiryInterceptor } from '../api/transfer-expiry';
 import { downloadSignal } from '../download/download-signal';
 import { EnvironmentSettings } from '../environment/environment-settings';
+import { mockObjectUrls } from '../files/test/object-urls';
 import { uploadSignal } from '../upload/upload-signal';
 import { encryptedSize, SecureFile } from './secure-types';
 import { TestWorker } from './test/worker';
 
+interface ListedFile extends SecureFile {
+  name: string;
+  preview: boolean;
+}
+
 const uuid = '00000000-0000-4000-8000-000000000001';
 const other = '00000000-0000-4000-8000-000000000002';
-const entry: SecureFile = {
-  encFilename: 'A'.repeat(72),
+const entry: ListedFile = {
+  slug: 'A'.repeat(72),
   name: 'private 北.png',
   size: 100,
   preview: true,
@@ -116,21 +122,21 @@ describe('Secure Share signals', () => {
     expect(sender.error()).toContain('Could not start Secure Copy.');
   });
 
-  function list(entries: SecureFile[], unlock = true) {
-    if (unlock) {
-      TestWorker.current.finish('unlock', null);
-    }
+  function storedFile({ slug, size, preview }: ListedFile) {
+    return {
+      slug, filename: slug, size: encryptedSize(size), expiresAt,
+      thumbnailUrl: preview ? '/secure/thumbnail/' + uuid + '/' + slug : null,
+      thumbnailLargeUrl: null,
+    };
+  }
+
+  function list(entries: ListedFile[]) {
+    TestWorker.current.finish('unlock', null);
     const listing = http.expectOne({ method: 'GET', url: base + '/download/' + uuid });
     expect(listing.request.headers.has('Authorization')).toBe(false);
-    listing.flush({
-      files: entries.map(({ encFilename, size, preview }) => ({
-        encFilename, filename: encFilename, size: encryptedSize(size), expiresAt,
-        thumbnailUrl: preview ? '/secure/thumbnail/' + uuid + '/' + encFilename : null,
-        thumbnailLargeUrl: null,
-      })),
-    });
-    if (unlock && entries.length) {
-      expect(TestWorker.current.jobs[0].data).toEqual({ tokens: entries.map(e => e.encFilename) });
+    listing.flush({ files: entries.map(storedFile) });
+    if (entries.length) {
+      expect(TestWorker.current.jobs[0].data).toEqual({ slugs: entries.map(e => e.slug) });
       TestWorker.current.finish('names', entries.map(e => e.name));
     }
   }
@@ -168,10 +174,53 @@ describe('Secure Share signals', () => {
     expect(sender.canShare()).toBe(false);
     sender.upload([file]).subscribe();
     expect(worker.jobs).toHaveLength(0);
-    mutation(upload, 'POST').flush({ encFilename: entry.encFilename });
-    list([entry], false);
+    mutation(upload, 'POST').flush(storedFile(entry));
     expect(sender.canShare()).toBe(true);
     http.expectNone(() => true);
+  });
+
+  it('continues with the same encrypted upload and shares confirmed files while paused', () => {
+    const { sender, worker, setup } = startUpload();
+    const next = new File(['second'], 'second.txt');
+    const second = { ...entry, slug: 'B'.repeat(72), name: next.name, preview: false };
+    sender.upload([next]).subscribe();
+    setup.flush(null);
+    mutation(upload, 'POST').flush(storedFile(entry));
+    worker.finish('encrypt', { entry: second, original });
+    const pending = mutation(upload, 'POST');
+    expect(sender.canShare()).toBe(false);
+
+    sender.cancelUploads();
+    expect(pending.cancelled).toBe(true);
+    expect(sender.paused()).toBe(true);
+    expect(sender.canShare()).toBe(true);
+    expect(sender.failures()).toEqual([]);
+    expect(worker.terminate).not.toHaveBeenCalled();
+
+    sender.resumeUploads().subscribe();
+    expect(sender.canShare()).toBe(false);
+    expect(worker.jobs).toHaveLength(0);
+    const resumed = mutation(upload, 'POST');
+    expect((resumed.request.body.get('file') as File).name).toBe(second.slug);
+    resumed.flush(storedFile(second));
+    expect(sender.canShare()).toBe(true);
+    expect(sender.results().map((result) => result.file)).toEqual([file, next]);
+  });
+
+  it('ignores encryption results arriving after Cancel', () => {
+    const { sender, worker } = initializeSender();
+    sender.upload([file]).subscribe();
+    sender.cancelUploads();
+    worker.finish('encrypt', { entry, original, preview });
+    http.expectNone(() => true);
+    expect(sender.paused()).toBe(true);
+    expect(sender.canShare()).toBe(false);
+    sender.resumeUploads().subscribe();
+    worker.finish('encrypt', { entry, original, preview });
+    http.expectOne(transfer).flush({ expiresAt, writeToken });
+    mutation(url).flush(null);
+    mutation(upload, 'POST').flush(storedFile(entry));
+    expect(sender.canShare()).toBe(true);
   });
 
   it('keeps key setup local until a file is ready to upload', () => {
@@ -189,14 +238,12 @@ describe('Secure Share signals', () => {
   it('lets the first and subsequent files finish before the single manifest request', () => {
     const { sender, worker, setup } = startUpload();
     const next = new File(['second'], 'second.txt');
-    const second = { ...entry, encFilename: 'B'.repeat(72), name: next.name, preview: false };
+    const second = { ...entry, slug: 'B'.repeat(72), name: next.name, preview: false };
     sender.upload([next]).subscribe();
-    mutation(upload, 'POST').flush({ encFilename: entry.encFilename });
-    list([entry], false);
+    mutation(upload, 'POST').flush(storedFile(entry));
     expect(sender.results()).toHaveLength(1);
     worker.finish('encrypt', { entry: second, original });
-    mutation(upload, 'POST').flush({ encFilename: second.encFilename });
-    list([entry, second], false);
+    mutation(upload, 'POST').flush(storedFile(second));
     expect(sender.canShare()).toBe(false);
     expect(sender.results()).toHaveLength(2);
     expect(sender.uploading()).toBe(false);
@@ -219,8 +266,7 @@ describe('Secure Share signals', () => {
     retry.error(new ProgressEvent('error'));
     expect(sender.manifestStatus()).toBe('failed');
     expect(pending.cancelled).toBe(false);
-    pending.flush({ encFilename: entry.encFilename });
-    list([entry], false);
+    pending.flush(storedFile(entry));
     expect(sender.results()).toHaveLength(1);
     expect(sender.failures()).toHaveLength(0);
     sender.retryManifest();
@@ -243,8 +289,7 @@ describe('Secure Share signals', () => {
     http.expectNone(upload);
     http.expectOne(transfer).flush({ expiresAt, writeToken });
     mutation(url).flush(null);
-    mutation(upload, 'POST').flush({ encFilename: entry.encFilename });
-    list([entry], false);
+    mutation(upload, 'POST').flush(storedFile(entry));
     expect(sender.results()).toHaveLength(1);
     expect(worker.jobs).toHaveLength(0);
   });
@@ -341,51 +386,97 @@ describe('Secure Share signals', () => {
     setup.flush(null);
     const form = first.request.body as FormData;
     expect(Array.from(form.keys())).toEqual(['file', 'thumbnail']);
-    expect((form.get('file') as File).name).toBe(entry.encFilename);
-    expect((form.get('thumbnail') as File).name).toBe(entry.encFilename);
+    expect((form.get('file') as File).name).toBe(entry.slug);
+    expect((form.get('thumbnail') as File).name).toBe(entry.slug);
     expect(first.request.headers.has('Content-Type')).toBe(false);
     first.event({ type: HttpEventType.UploadProgress, loaded: 50, total: 100 });
     expect(sender.progress()).toBe(50);
     first.error(new ProgressEvent('error'));
     const retry = mutation(upload, 'POST');
-    expect((retry.request.body.get('file') as File).name).toBe(entry.encFilename);
-    retry.flush({ encFilename: entry.encFilename, filename: entry.encFilename });
-    expect(sender.results()).toEqual([{ status: 'uploaded', file, encFilename: entry.encFilename }]);
-    list([entry], false);
+    expect((retry.request.body.get('file') as File).name).toBe(entry.slug);
+    retry.flush(storedFile(entry));
+    expect(sender.results()).toEqual([{ status: 'uploaded', file, slug: entry.slug, expiresAt }]);
+    http.expectNone((request) => request.url.includes('/download/'));
     expect(sender.completedFiles().get(file)).toBe(expiresAt);
     sender.deleteUploadedFile(file).subscribe();
-    mutation(upload + '/' + entry.encFilename, 'DELETE').flush(null);
+    mutation(upload + '/' + entry.slug, 'DELETE').flush(null);
     expect(sender.results()).toEqual([]);
     expect(worker.jobs).toEqual([]);
     http.expectNone(url);
   });
 
-  it('rechecks a secure upload after verification fails without sending the file again', () => {
+  it('clears failed and paused files locally and deletes encrypted uploads in reverse display order', () => {
+    const { sender, worker, setup } = startUpload();
+    const next = new File(['second'], 'second.txt');
+    const second = { ...entry, slug: 'B'.repeat(72), name: next.name, preview: false };
+    const failed = new File([], 'failed.txt');
+    const pending = new File([], 'paused.txt');
+    setup.flush(null);
+    mutation(upload, 'POST').flush(storedFile(entry));
+    sender.upload([next, failed, pending]).subscribe();
+    worker.finish('encrypt', { entry: second, original });
+    mutation(upload, 'POST').flush(storedFile(second));
+    worker.finish('encrypt', {
+      entry: { ...second, slug: 'C'.repeat(72), name: failed.name },
+      original,
+    });
+    mutation(upload, 'POST').flush(null, { status: 500, statusText: 'Server Error' });
+    mutation(upload, 'POST').flush(null, { status: 500, statusText: 'Server Error' });
+    sender.cancelUploads();
+    expect(sender.failures()[0].file).toBe(failed);
+
+    const outcomes = vi.fn();
+    sender.deleteAll([next, failed, pending, file]).subscribe(outcomes);
+    expect(sender.deletingAll()).toBe(true);
+    expect(sender.canShare()).toBe(false);
+    const firstDelete = mutation(upload + '/' + entry.slug, 'DELETE');
+    sender.deleteAll([file]).subscribe(outcomes);
+    sender.resumeUploads().subscribe();
+    http.expectNone(() => true);
+    expect(sender.paused()).toBe(true);
+    firstDelete.flush(null, { status: 500, statusText: 'Server Error' });
+    mutation(upload + '/' + second.slug, 'DELETE').flush(null);
+
+    expect(outcomes.mock.calls).toEqual([
+      [{ file, deleted: false }],
+      [{ file: pending, deleted: true }],
+      [{ file: failed, deleted: true }],
+      [{ file: next, deleted: true }],
+    ]);
+    expect(sender.failures()).toEqual([]);
+    expect(sender.paused()).toBe(false);
+    expect(sender.deleting()).toBe(false);
+    expect(sender.results().map((result) => result.file)).toEqual([file]);
+    expect(sender.canShare()).toBe(true);
+    sender.deleteAll([file]).subscribe();
+    mutation(upload + '/' + entry.slug, 'DELETE').flush(null, {
+      status: 404, statusText: 'Not Found',
+    });
+    expect(sender.results()).toEqual([]);
+    expect(sender.locked()).toBe(false);
+    http.expectNone(() => true);
+  });
+
+  it('uses the Secure upload response without fetching the listing or exposing the encrypted name', () => {
     const { sender, setup, worker } = startUpload();
     setup.flush(null);
-    mutation(upload, 'POST').flush({ encFilename: entry.encFilename });
-    const path = base + '/download/' + uuid;
-    http.expectOne(path).error(new ProgressEvent('error'));
-    http.expectOne(path).error(new ProgressEvent('error'));
-    expect(sender.unverifiedFiles().has(file)).toBe(true);
-    expect(sender.expiredFiles().size).toBe(0);
-
-    sender.refreshExpiries();
-    list([entry], false);
-    expect(sender.unverifiedFiles().size).toBe(0);
+    mutation(upload, 'POST').flush(storedFile(entry));
     expect(sender.completedFiles().get(file)).toBe(expiresAt);
+    expect(sender.results()[0].file.name).toBe(entry.name);
+    expect(sender.canShare()).toBe(true);
     expect(worker.jobs).toHaveLength(0);
     http.expectNone(() => true);
   });
 
-  it('preserves the sender’s uploaded names across a stale expiry refresh', () => {
+  it('keeps the encrypted slug for removal when the upload deadline is invalid', () => {
     const { sender, setup } = startUpload();
     setup.flush(null);
-    mutation(upload, 'POST').flush({ encFilename: entry.encFilename, filename: entry.encFilename });
-    list([], false);
+    mutation(upload, 'POST').flush({ ...storedFile(entry), expiresAt: 'invalid' });
+    http.expectNone(() => true);
+    expect(sender.canShare()).toBe(false);
     expect(sender.expiredFiles().has(file)).toBe(true);
     sender.deleteUploadedFile(file).subscribe();
-    mutation(upload + '/' + entry.encFilename, 'DELETE').flush(null);
+    mutation(upload + '/' + entry.slug, 'DELETE').flush(null);
     expect(sender.results()).toEqual([]);
   });
 
@@ -396,7 +487,7 @@ describe('Secure Share signals', () => {
     TestWorker.current.finish('unlock', null);
     http.expectOne(base + '/download/' + uuid).flush({
       files: [undefined, 'invalid', expiresAt].map((deadline, i) => ({
-        encFilename: String(i).repeat(72), filename: String(i).repeat(72),
+        slug: String(i).repeat(72), filename: String(i).repeat(72),
         size: 141, expiresAt: deadline, thumbnailUrl: i === 2 ? null : 'preview',
       })),
     });
@@ -407,13 +498,13 @@ describe('Secure Share signals', () => {
     http.expectNone(() => true);
   });
 
-  it('unlocks before requesting the encrypted list and rejects duplicate tokens', () => {
+  it('unlocks before requesting the encrypted list and rejects duplicate slugs', () => {
     const receiver = TestBed.runInInjectionContext(() => downloadSignal(uuid));
     receiver.load(userSecret);
     getManifest();
     http.expectNone(base + '/download/' + uuid);
     TestWorker.current.finish('unlock', null);
-    const item = { encFilename: entry.encFilename, filename: entry.encFilename, size: 141, expiresAt };
+    const item = { slug: entry.slug, filename: entry.slug, size: 141, expiresAt };
     http.expectOne(base + '/download/' + uuid).flush({ files: [item, item] });
     expect(receiver.locked()).toBe(false);
     expect(receiver.error()).toBe('Could not load the file list.');
@@ -435,7 +526,7 @@ describe('Secure Share signals', () => {
     receiver.load();
     http.expectOne(base + '/download/' + uuid).flush({
       files: [{
-        encFilename: entry.encFilename, filename: entry.encFilename, size: 141,
+        slug: entry.slug, filename: entry.slug, size: 141,
         expiresAt, thumbnailUrl: {},
       }],
     });
@@ -444,11 +535,11 @@ describe('Secure Share signals', () => {
 
     receiver.load();
     const entries = Array.from({ length: 1001 }, (_, i) => ({
-      encFilename: String(i).padStart(72, '0'), name: String(i), size: 100_000_001, preview: false,
+      slug: String(i).padStart(72, '0'), name: String(i), size: 100_000_001, preview: false,
     }));
     http.expectOne(base + '/download/' + uuid).flush({
-      files: entries.map(({ encFilename, size }) => ({
-        encFilename, filename: encFilename, size: encryptedSize(size), expiresAt,
+      files: entries.map(({ slug, size }) => ({
+        slug, filename: slug, size: encryptedSize(size), expiresAt,
       })),
     });
     worker.finish('names', entries.map(({ name }) => name));
@@ -463,20 +554,16 @@ describe('Secure Share signals', () => {
     const { sender, setup, worker } = startUpload();
     const renewed = new Date(Date.now() + 120_000).toISOString();
     mutation(upload, 'POST').flush(
-      { encFilename: entry.encFilename },
+      storedFile(entry),
       { headers: { 'Transfer-Expires-At': renewed } },
     );
     setup.flush(null, { headers: { 'Transfer-Expires-At': expiresAt } });
-    list([entry], false);
     expect(sender.completedFiles().get(file)).toBe(expiresAt);
     vi.advanceTimersByTime(60_000);
     expect(sender.expiredFiles().has(file)).toBe(true);
     expect(sender.locked()).toBe(false);
     http.expectNone(() => true);
 
-    sender.refreshExpiries();
-    list([], false);
-    expect(sender.expiredFiles().has(file)).toBe(true);
     vi.advanceTimersByTime(60_000);
     http.expectOne({ method: 'HEAD', url: transfer }).flush(null, {
       status: 404, statusText: 'Expired',
@@ -504,11 +591,11 @@ describe('Secure Share signals', () => {
     });
     const worker = TestWorker.current;
     worker.finish('unlock', null);
-    const second = { ...entry, name: 'new.txt', encFilename: 'B'.repeat(72) };
+    const second = { ...entry, name: 'new.txt', slug: 'B'.repeat(72) };
     const firstExpires = new Date(Date.now() + 1000).toISOString();
     http.expectOne(base + '/download/' + uuid).flush({
-      files: [entry, second].map(({ encFilename, size }, index) => ({
-        encFilename, filename: encFilename, size: size + 41, expiresAt: index ? expiresAt : firstExpires,
+      files: [entry, second].map(({ slug, size }, index) => ({
+        slug, filename: slug, size: size + 41, expiresAt: index ? expiresAt : firstExpires,
       })),
     });
     worker.finish('names', [entry.name, second.name]);
@@ -528,7 +615,7 @@ describe('Secure Share signals', () => {
     expect(receiver.locked()).toBe(false);
     expect(receiver.files()[0].expired).toBe(true);
     receiver.downloadAll();
-    http.expectOne(download + second.encFilename).flush(original);
+    http.expectOne(download + second.slug).flush(original);
     expect(worker.jobs[0].op).toBe('decrypt');
     receiver.lock();
     expect(worker.terminate).toHaveBeenCalledOnce();
@@ -539,11 +626,10 @@ describe('Secure Share signals', () => {
   it('keeps the secure deadline when removing a file already missing on the server', () => {
     const { sender, setup, worker } = startUpload();
     setup.flush(null);
-    mutation(upload, 'POST').flush({ encFilename: entry.encFilename });
-    list([entry], false);
+    mutation(upload, 'POST').flush(storedFile(entry));
     vi.advanceTimersByTime(30_000);
     sender.deleteUploadedFile(file).subscribe();
-    mutation(upload + '/' + entry.encFilename, 'DELETE').flush(null, {
+    mutation(upload + '/' + entry.slug, 'DELETE').flush(null, {
       status: 404, statusText: 'Missing file',
       headers: { 'Transfer-Expires-At': new Date(Date.now() + 60_000).toISOString() },
     });
@@ -565,10 +651,9 @@ describe('Secure Share signals', () => {
     const checking = http.expectOne({ method: 'HEAD', url: transfer });
     const renewed = new Date(Date.now() + 30_000).toISOString();
     pending.flush(
-      { encFilename: entry.encFilename },
+      { ...storedFile(entry), expiresAt: renewed },
       { headers: { 'Transfer-Expires-At': renewed } },
     );
-    list([entry], false);
     expect(checking.cancelled).toBe(true);
     expect(sender.locked()).toBe(false);
     vi.advanceTimersByTime(30_000);
@@ -680,31 +765,27 @@ describe('Secure Share signals', () => {
   });
 
   it('generates local previews and revokes them when the unlocked transfer expires', () => {
-    const revoke = vi.fn();
-    vi.stubGlobal(
-      'URL',
-      class extends URL {
-        static override createObjectURL = () => 'blob:preview';
-        static override revokeObjectURL = revoke;
-      },
-    );
+    const { revoke } = mockObjectUrls(() => 'blob:preview');
     const receiver = TestBed.runInInjectionContext(() => downloadSignal(uuid));
     receiver.load(userSecret);
     getManifest();
     list([entry]);
-    const image = http.expectOne(thumb + entry.encFilename);
+    const image = http.expectOne(thumb + entry.slug);
     expect(image.request.headers.has('Authorization')).toBe(false);
     expect(receiver.files()[0].thumbnailSrc()).toBeNull();
     receiver.setSelected(receiver.files()[0], false);
     const rows = receiver.files();
     image.flush(preview);
+    expect(TestWorker.current.jobs[0].data).toHaveProperty('entry', {
+      slug: entry.slug, size: entry.size,
+    });
     TestWorker.current.finish('decrypt', new Blob(['decoded']));
     expect(receiver.files()).toBe(rows);
     expect(receiver.files()[0].thumbnailSrc()).toBe('blob:preview');
     expect(receiver.selectedCount()).toBe(0);
     receiver.setSelected(receiver.files()[0], true);
     receiver.downloadAll();
-    const pending = http.expectOne(download + entry.encFilename);
+    const pending = http.expectOne(download + entry.slug);
     expect(pending.request.headers.has('Authorization')).toBe(false);
     vi.advanceTimersByTime(60_001);
     const status = http.expectOne({ method: 'HEAD', url: transfer });
@@ -723,18 +804,18 @@ describe('Secure Share signals', () => {
     getManifest();
     const images = Array.from({ length: 4 }, (_, i) => ({
       ...entry,
-      encFilename: String(i).repeat(72),
+      slug: String(i).repeat(72),
       name: `photo-${i}.png`,
       preview: true,
     }));
     const document = { ...entry, name: 'report.pdf', preview: false };
     list([document, ...images]);
-    const first = http.expectOne(thumb + images[0].encFilename);
-    const second = http.expectOne(thumb + images[1].encFilename);
+    const first = http.expectOne(thumb + images[0].slug);
+    const second = http.expectOne(thumb + images[1].slug);
     http.expectNone(() => true);
 
     first.flush(null, { status: 404, statusText: 'Missing preview' });
-    const third = http.expectOne(thumb + images[2].encFilename);
+    const third = http.expectOne(thumb + images[2].slug);
     http.expectNone(() => true);
     expect(receiver.files()).toHaveLength(5);
     receiver.lock();
@@ -745,31 +826,26 @@ describe('Secure Share signals', () => {
   });
 
   it('releases, cancels and skips expired previews while later files remain available', () => {
-    const revoke = vi.fn();
-    const create = vi.fn(() => 'blob:preview');
-    vi.stubGlobal('URL', class extends URL {
-      static override createObjectURL = create;
-      static override revokeObjectURL = revoke;
-    });
+    const { create, revoke } = mockObjectUrls(() => 'blob:preview');
     const receiver = TestBed.runInInjectionContext(() => downloadSignal(uuid));
     receiver.load(userSecret);
     getManifest();
     const worker = TestWorker.current;
     worker.finish('unlock', null);
     const early = new Date(Date.now() + 1000).toISOString();
-    const tokens = ['A', 'B', 'C', 'D', 'E'].map((letter) => letter.repeat(72));
+    const slugs = ['A', 'B', 'C', 'D', 'E'].map((letter) => letter.repeat(72));
     http.expectOne(base + '/download/' + uuid).flush({
-      files: tokens.map((token, i) => ({
-        encFilename: token, filename: token, size: 141,
+      files: slugs.map((slug, i) => ({
+        slug, filename: slug, size: 141,
         expiresAt: i === 4 ? expiresAt : early, thumbnailUrl: 'preview',
       })),
     });
     worker.finish('names', ['one', 'two', 'three', 'four', 'five']);
-    http.expectOne(thumb + tokens[0]).flush(preview);
+    http.expectOne(thumb + slugs[0]).flush(preview);
     expect(worker.jobs[0].data).toMatchObject({ preview: true, deadline: Date.parse(early) });
     worker.finish('decrypt', preview);
-    const pending = http.expectOne(thumb + tokens[1]);
-    http.expectOne(thumb + tokens[2]).flush(preview);
+    const pending = http.expectOne(thumb + slugs[1]);
+    http.expectOne(thumb + slugs[2]).flush(preview);
     expect(receiver.files()[0].thumbnailSrc()).toBe('blob:preview');
     vi.advanceTimersByTime(1000);
     expect(receiver.files()[0].thumbnailSrc()).toBeNull();
@@ -777,8 +853,8 @@ describe('Secure Share signals', () => {
     expect(pending.cancelled).toBe(true);
     worker.finish('decrypt', preview);
     expect(create).toHaveBeenCalledOnce();
-    http.expectNone(thumb + tokens[3]);
-    const last = http.expectOne(thumb + tokens[4]);
+    http.expectNone(thumb + slugs[3]);
+    const last = http.expectOne(thumb + slugs[4]);
     expect(receiver.selectedCount()).toBe(1);
     expect(receiver.locked()).toBe(false);
     receiver.lock();
@@ -787,12 +863,7 @@ describe('Secure Share signals', () => {
   });
 
   it('saves only decrypted bytes under the decoded filename', () => {
-    const create = vi.fn(() => 'blob:download');
-    const revoke = vi.fn();
-    vi.stubGlobal('URL', class extends URL {
-      static override createObjectURL = create;
-      static override revokeObjectURL = revoke;
-    });
+    const { create, revoke } = mockObjectUrls(() => 'blob:download');
     const saved: string[] = [];
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
       this: HTMLAnchorElement,
@@ -805,11 +876,14 @@ describe('Secure Share signals', () => {
     getManifest();
     list([{ ...entry, preview: false }]);
     receiver.downloadAll();
-    http.expectOne(download + entry.encFilename).flush(original, {
+    http.expectOne(download + entry.slug).flush(original, {
       headers: { 'Content-Disposition': 'attachment; filename=encrypted.bin' },
     });
     expect(create).not.toHaveBeenCalled();
     expect(receiver.downloadedCount()).toBe(0);
+    expect(TestWorker.current.jobs[0].data).toHaveProperty('entry', {
+      slug: entry.slug, size: entry.size,
+    });
     const decoded = new Blob(['decoded']);
     TestWorker.current.finish('decrypt', decoded);
     expect(saved).toEqual([entry.name]);
@@ -819,6 +893,30 @@ describe('Secure Share signals', () => {
     expect(revoke).toHaveBeenCalledExactlyOnceWith('blob:download');
   });
 
+  it('skips a file already saved individually and cancels the remaining download on relock', () => {
+    mockObjectUrls(() => 'blob:download');
+    const save = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {
+    });
+    const receiver = TestBed.runInInjectionContext(() => downloadSignal(uuid));
+    receiver.load(userSecret);
+    getManifest();
+    const first = { ...entry, preview: false };
+    const second = { ...first, slug: 'B'.repeat(72), name: 'report.pdf' };
+    list([first, second]);
+    receiver.download(receiver.files()[0]);
+    http.expectOne(download + first.slug).flush(original);
+    TestWorker.current.finish('decrypt', new Blob(['decoded']));
+
+    receiver.downloadAll();
+    http.expectNone(download + first.slug);
+    const pending = http.expectOne(download + second.slug);
+    expect(receiver.downloadedCount()).toBe(1);
+    expect(receiver.files()[0].queued).toBe(false);
+    receiver.lock();
+    expect(pending.cancelled).toBe(true);
+    expect(save).toHaveBeenCalledOnce();
+  });
+
   it('keeps an empty HTTP response out of the worker and allows a retry', () => {
     const receiver = TestBed.runInInjectionContext(() => downloadSignal(uuid));
     receiver.load(userSecret);
@@ -826,12 +924,12 @@ describe('Secure Share signals', () => {
     const worker = TestWorker.current;
     list([{ ...entry, preview: false }]);
     receiver.downloadAll();
-    http.expectOne(download + entry.encFilename).flush(null);
-    http.expectOne(download + entry.encFilename).flush(null);
+    http.expectOne(download + entry.slug).flush(null);
+    http.expectOne(download + entry.slug).flush(null);
     expect(worker.jobs).toHaveLength(0);
     expect(receiver.failedCount()).toBe(1);
     receiver.retryFailed();
-    const pending = http.expectOne(download + entry.encFilename);
+    const pending = http.expectOne(download + entry.slug);
     receiver.lock();
     expect(pending.cancelled).toBe(true);
   });
@@ -844,11 +942,11 @@ describe('Secure Share signals', () => {
     getManifest();
     const worker = TestWorker.current;
     list([entry]);
-    http.expectOne(thumb + entry.encFilename).flush(null, { status: 404, statusText: 'Missing' });
+    http.expectOne(thumb + entry.slug).flush(null, { status: 404, statusText: 'Missing' });
     expect(receiver.files()[0].thumbnailSrc()).toBeNull();
     receiver.downloadAll();
     for (let attempt = 0; attempt < 2; attempt++) {
-      http.expectOne(download + entry.encFilename).flush(original);
+      http.expectOne(download + entry.slug).flush(original);
       worker.finish('decrypt', null, true);
     }
     expect(click).not.toHaveBeenCalled();

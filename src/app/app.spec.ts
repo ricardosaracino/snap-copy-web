@@ -2,12 +2,20 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { Router, RouterOutlet } from '@angular/router';
-import { of, throwError } from 'rxjs';
+import { of } from 'rxjs';
 import { SecureApi } from './api/secure-api';
 import { environmentFixture } from './api/test/environment';
 import { manifestFixture } from './api/test/manifest';
 import { App } from './app';
 import { appConfig } from './app.config';
+import {
+  dialogButton,
+  dialogWithTitle,
+  fillSupport,
+  supportDialog,
+  supportInput,
+  waitForSupport,
+} from './dialogs/test/dialog';
 import { encryptedSize } from './secure/secure-types';
 import { TestWorker } from './secure/test/worker';
 
@@ -75,16 +83,6 @@ describe('App', () => {
     );
   }
 
-  function dialogWithTitle(title: string): HTMLElement | null {
-    return (
-      Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]')).find(
-        (dialog) =>
-          document.getElementById(dialog.getAttribute('aria-labelledby')!)?.textContent?.trim() ===
-          title,
-      ) ?? null
-    );
-  }
-
   function aboutDialog(): HTMLElement | null {
     return dialogWithTitle('About Snap Copy');
   }
@@ -97,27 +95,9 @@ describe('App', () => {
     return dialogWithTitle('Privacy Policy');
   }
 
-  function supportDialog(): HTMLElement | null {
-    return dialogWithTitle('Support');
-  }
-
   function footerSupportButton(): HTMLButtonElement {
     return element.querySelector<HTMLButtonElement>(
       'footer button[aria-label="Email Snap Copy support"]',
-    )!;
-  }
-
-  function supportInput(
-    field: 'from' | 'subject' | 'body',
-  ): HTMLInputElement | HTMLTextAreaElement {
-    return supportDialog()!.querySelector<HTMLInputElement | HTMLTextAreaElement>(
-      `#support-${field}`,
-    )!;
-  }
-
-  function dialogButton(dialog: HTMLElement, label: string): HTMLButtonElement {
-    return Array.from(dialog.querySelectorAll('button')).find(
-      (button) => button.textContent?.trim() === label,
     )!;
   }
 
@@ -161,27 +141,7 @@ describe('App', () => {
       footerSupportButton().focus();
       footerSupportButton().click();
     }
-    await fixture.whenStable();
-    expect(supportDialog()).not.toBeNull();
-    await vi.waitFor(() => expect(document.activeElement).toBe(supportInput('from')));
-    return supportDialog()!;
-  }
-
-  async function fillSupport(
-    subject: string,
-    body: string,
-    from = 'user@example.com',
-  ): Promise<void> {
-    for (const [field, value] of [
-      ['from', from],
-      ['subject', subject],
-      ['body', body],
-    ] as const) {
-      const input = supportInput(field);
-      input.value = value;
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-    }
-    await fixture.whenStable();
+    return waitForSupport(fixture);
   }
 
   it('renders labeled navigation with the welcome title and Home logo link', () => {
@@ -242,6 +202,11 @@ describe('App', () => {
     ]);
     const downloads = element.querySelector('footer [role="group"][aria-label="Downloads"]')!;
     expect(Array.from(downloads.querySelectorAll('a'))).toEqual([android, windows, snapScrape]);
+    const social = element.querySelector(
+      'footer [role="group"][aria-label="Social links and support"]',
+    )!;
+    expect(Array.from(social.querySelectorAll('a'))).toEqual(links.slice(3));
+    expect(social.contains(footerSupportButton())).toBe(true);
     expect(android.textContent.trim()).toBe('Android App');
     expect(windows.textContent.trim()).toBe('Windows App');
     expect(snapScrape.textContent.trim()).toBe('Snap Scrape');
@@ -325,11 +290,11 @@ describe('App', () => {
     expect(element.querySelector('app-upload input[type="file"]')).not.toBeNull();
   });
 
-  it('uses the matching title, share label and lock icon for each upload mode', async () => {
+  it('shows the share icon with the matching title and label for each upload mode', async () => {
     const router = TestBed.inject(Router);
     const uploadText = () =>
       element.querySelector('app-upload section[aria-label="Uploads"]')?.textContent.trim();
-    const share = () => element.querySelector('app-upload button[aria-haspopup="dialog"]');
+    const share = () => element.querySelector('app-upload button[aria-haspopup="dialog"]:has(.pi-share-alt)');
     await router.navigateByUrl('/');
     await fixture.whenStable();
     const standardTitle = document.title;
@@ -339,8 +304,8 @@ describe('App', () => {
     expect(standardText).toContain('How it works');
     expect(standardText).toContain('Select Standard Share after uploading');
     expect(share()?.textContent?.trim()).toBe('Standard Share');
-    expect(share()?.querySelector('.pi-lock-open')).not.toBeNull();
-    expect(share()?.querySelector('.pi-lock')).toBeNull();
+    expect(share()?.getAttribute('title')).toBe('Standard Share');
+    expect(share()?.querySelector('.pi-share-alt')?.getAttribute('aria-hidden')).toBe('true');
 
     await router.navigateByUrl('/secure');
     await fixture.whenStable();
@@ -361,8 +326,8 @@ describe('App', () => {
     expect(uploadText()).toContain('Send the transfer key separately from the link.');
     expect(standardText).not.toContain('transfer key');
     expect(share()?.textContent?.trim()).toBe('Secure Share');
-    expect(share()?.querySelector('.pi-lock')).not.toBeNull();
-    expect(share()?.querySelector('.pi-lock-open')).toBeNull();
+    expect(share()?.getAttribute('title')).toBe('Secure Share');
+    expect(share()?.querySelector('.pi-share-alt')?.getAttribute('aria-hidden')).toBe('true');
     expect(element.querySelector('app-upload')?.textContent).not.toContain('End session');
 
     window.dispatchEvent(new Event('pagehide'));
@@ -377,7 +342,7 @@ describe('App', () => {
     const listing = {
       files: [
         {
-          encFilename: 'report',
+          slug: 'report',
           filename: 'report.pdf',
           size: 123,
           expiresAt: '2035-01-01T00:00:00Z',
@@ -435,8 +400,10 @@ describe('App', () => {
     optionsButton().click();
     await fixture.whenStable();
 
-    expect(relock()?.textContent.trim()).toBe('Relock files');
+    expect(relock()?.textContent.trim()).toBe('Relock');
     expect(relock()?.querySelector('.pi-lock')).not.toBeNull();
+    expect(relock()?.classList).not.toContain('p-button-outlined');
+    expect(relock()?.classList).not.toContain('p-button-secondary');
     relock()!.click();
     await fixture.whenStable();
     expectTitle('Secure Copy | Snap Copy');
@@ -457,31 +424,34 @@ describe('App', () => {
 
   it('retries a secure listing without another key and keeps undated rows visible as expired', async () => {
     const unlock = vi.spyOn(SecureApi.prototype, 'getManifest').mockReturnValue(of(manifestFixture));
-    const list = vi.spyOn(SecureApi.prototype, 'listFiles')
-      .mockReturnValueOnce(throwError(() => new Error('Network error')))
-      .mockReturnValueOnce(of({
-        files: [{
-          encFilename: 'photo', filename: 'photo', size: encryptedSize(20),
-          thumbnailUrl: null, thumbnailLargeUrl: null,
-        }],
-      }));
-    await TestBed.inject(Router).navigateByUrl('/secure/download/00000000-0000-4000-8000-000000000001');
+    const path = '/secure/download/00000000-0000-4000-8000-000000000001';
+    const list = { method: 'GET', url: '/api/v2' + path };
+    await TestBed.inject(Router).navigateByUrl(path);
     await fixture.whenStable();
     element.querySelector<HTMLInputElement>('#transfer-key')!.value = 'test transfer key';
     element.querySelector<HTMLButtonElement>('app-transfer-key-prompt button[type="submit"]')!.click();
     TestWorker.current.finish('unlock', null);
+    http.expectOne(list).error(new ProgressEvent('error'));
     await fixture.whenStable();
     const gallery = element.querySelector('app-download')!;
     expect(gallery.textContent).toContain('Could not load the file list.');
     expect(gallery.querySelector('app-transfer-key-prompt')).toBeNull();
-    const retry = Array.from(gallery.querySelectorAll('button')).find(
-      (button) => button.textContent.trim() === 'Try again',
-    );
-    retry!.click();
+    const [retry, relock] = gallery.querySelectorAll('button');
+    expect(retry.textContent.trim()).toBe('Retry');
+    expect(retry.getAttribute('aria-label')).toBe('Retry loading files');
+    expect(retry.classList).not.toContain('p-button-outlined');
+    expect(relock.getAttribute('aria-label')).toBe('Relock files');
+    retry.click();
+    http.expectOne(list).flush({
+      files: [{
+        slug: 'photo', filename: 'photo', size: encryptedSize(20),
+        thumbnailUrl: null, thumbnailLargeUrl: null,
+      }],
+    });
     TestWorker.current.finish('names', ['photo.jpg']);
     await fixture.whenStable();
-    expect(list).toHaveBeenCalledTimes(2);
     expect(unlock).toHaveBeenCalledOnce();
+    expect(gallery.querySelector('button[aria-label="Retry loading files"]')).toBeNull();
     const row = gallery.querySelector('li')!;
     expect(row.textContent).toContain('photo.jpg');
     expect(row.querySelector('app-transfer-status')?.textContent.trim()).toBe('Expired');
@@ -497,7 +467,7 @@ describe('App', () => {
     const userSecretInput = element.querySelector<HTMLInputElement>('#transfer-key')!;
     userSecretInput.value = 'sensitive transfer key';
     const dialog = await openSupport();
-    await fillSupport('Help', 'Request');
+    await fillSupport(fixture, 'Help', 'Request');
     dialogButton(dialog, 'Send email').click();
     const request = http.expectOne('/api/v2/mail');
     expect(request.request.body).toEqual({ from: 'user@example.com', subject: 'Help', body: 'Request' });
@@ -507,13 +477,13 @@ describe('App', () => {
     expect(userSecretInput.value).toBe('sensitive transfer key');
   });
 
-  it('starts with a labeled menu button, a list icon, and closed overlays', () => {
+  it('starts with a labeled menu button, a three-line icon, and closed overlays', () => {
     const button = optionsButton();
 
     expect(button).not.toBeNull();
     expect(button.getAttribute('aria-haspopup')).toBe('menu');
     expect(button.getAttribute('aria-expanded')).toBe('false');
-    expect(button.querySelector('.pi-list')?.getAttribute('aria-hidden')).toBe('true');
+    expect(button.querySelector('.pi-bars')?.getAttribute('aria-hidden')).toBe('true');
     expect(optionsMenu()).toBeNull();
     expect(aboutDialog()).toBeNull();
     expect(releaseNotesDialog()).toBeNull();
@@ -544,14 +514,17 @@ describe('App', () => {
   });
 
   it.each(['About', 'Release Notes', 'Privacy Policy', 'Support'])(
-    'creates only the selected dialog when opening %s',
+    'opens only the selected %s dialog with a secondary Close button',
     async (label) => {
       const menu = await openMenu();
       menu.querySelector<HTMLAnchorElement>(`[aria-label="${label}"] a`)!.click();
       await fixture.whenStable();
 
       expect(element.querySelectorAll(settingsDialogs)).toHaveLength(1);
-      expect(dialogWithTitle(label === 'About' ? 'About Snap Copy' : label)).not.toBeNull();
+      const dialog = dialogWithTitle(label === 'About' ? 'About Snap Copy' : label)!;
+      expect(dialog).not.toBeNull();
+      expect(dialog.querySelector(`button[aria-label="Close ${label}"]`)).not.toBeNull();
+      expect(dialogButton(dialog, 'Close').classList).toContain('p-button-secondary');
     },
   );
 
@@ -564,6 +537,8 @@ describe('App', () => {
 
     const dialog = releaseNotesDialog()!;
     expect(dialog).not.toBeNull();
+    expect(dialog.querySelector('.p-dialog-content')?.getAttribute('tabindex')).toBe('0');
+    expect(dialog.querySelector('[aria-label="Close Release Notes"]')).not.toBeNull();
     expect(optionsMenu()).toBeNull();
     expect(optionsButton().getAttribute('aria-expanded')).toBe('false');
     await vi.waitFor(() => expect(document.activeElement).toBe(dialogButton(dialog, 'Close')));
@@ -587,6 +562,37 @@ describe('App', () => {
     expect(supportDialog()).toBeNull();
     expect(window.open).not.toHaveBeenCalled();
   });
+
+  it.each(['footer', 'About'] as const)(
+    'opens the policy from Private by design in the %s and restores focus on close',
+    async (source) => {
+      const container = source === 'footer' ? element.querySelector('footer')! : await openAbout();
+      const opener = dialogButton(container, 'Private by design');
+      expect(opener.getAttribute('aria-haspopup')).toBe('dialog');
+      expect(opener.querySelector('.pi-lock')?.getAttribute('aria-hidden')).toBe('true');
+      expect(privacyDialog()).toBeNull();
+
+      opener.focus();
+      opener.click();
+      await fixture.whenStable();
+
+      const policy = privacyDialog()!;
+      expect(policy.querySelector('#privacy-files')?.textContent.trim()).toBe('Files and sharing');
+      await vi.waitFor(() => expect(document.activeElement).toBe(dialogButton(policy, 'Close')));
+      dialogButton(policy, 'Close').click();
+      await fixture.whenStable();
+
+      expect(privacyDialog()).toBeNull();
+      expect(document.activeElement).toBe(opener);
+      expect(window.open).not.toHaveBeenCalled();
+      if (source === 'About') {
+        expect(aboutDialog()).toBe(container);
+        closeButton().click();
+        await fixture.whenStable();
+        expect(document.activeElement).toBe(optionsButton());
+      }
+    },
+  );
 
   it.each(['Enter', 'Space'] as const)(
     'opens Privacy Policy using arrow navigation and %s',
@@ -667,7 +673,7 @@ describe('App', () => {
       const dialog = await openSupport(source);
       const subject = '  Upload & download + café? #1  ';
       const body = '  Hello <support> & thanks + 50%.\n\tSecond line: café ☕? #fragment  ';
-      await fillSupport(subject, body, '  user+support@example.com  ');
+      await fillSupport(fixture, subject, body, '  user+support@example.com  ');
 
       dialogButton(dialog, 'Send email').click();
       const request = http.expectOne('/api/v2/mail');

@@ -11,11 +11,10 @@ import { CHUNK_SIZE, encodeUserSecret, encryptedSize, originalSize, SecureFile }
 
 const uuid = '00000000-0000-4000-8000-000000000001';
 const other = '00000000-0000-4000-8000-000000000002';
+const filename = 'résumé 北.txt';
 const file: SecureFile = {
-  encFilename: 'CwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLIyUgTT5AzfxUo55ridBc7A3POpsEoIBPjx1QWZ6KW38',
-  name: 'résumé 北.txt',
+  slug: 'CwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLIyUgTT5AzfxUo55ridBc7A3POpsEoIBPjx1QWZ6KW38',
   size: 0,
-  preview: false,
 };
 const fixtureUserSecret = () => encodeUserSecret('fixture words for café');
 
@@ -43,7 +42,7 @@ describe('Secure Share v2', () => {
     const userSecret = encodeUserSecret('fixture words for cafe\u0301');
     const keys = await openManifest(uuid, userSecret, manifestFixture);
     expect(userSecret.every((value) => value === 0)).toBe(true);
-    expect(decryptName(keys, file.encFilename)).toBe(file.name);
+    expect(decryptName(keys, file.slug)).toBe(filename);
     const blob = await decryptObject(keys, file, false, new Blob([bytes(emptyObject)]));
     expect(blob.size).toBe(0);
     expect(blob.type).toBe('application/octet-stream');
@@ -60,14 +59,14 @@ describe('Secure Share v2', () => {
       wrappedTransferKey: expect.stringMatching(/^[A-Za-z0-9_-]{64}$/),
     });
     expect(first.manifest.salt).not.toBe(second.manifest.salt);
-    const token = encryptName(first, file.name);
-    expect(token).not.toBe(encryptName(first, file.name));
-    expect(token).toMatch(/^[A-Za-z0-9_-]+$/);
+    const slug = encryptName(first, filename);
+    expect(slug).not.toBe(encryptName(first, filename));
+    expect(slug).toMatch(/^[A-Za-z0-9_-]+$/);
     const opened = await openManifest(uuid, fixtureUserSecret(), JSON.parse(JSON.stringify(first.manifest)));
-    expect(decryptName(opened, token)).toBe(file.name);
+    expect(decryptName(opened, slug)).toBe(filename);
     expect(opened.nameKey).not.toEqual(opened.streamKey);
-    expect(() => decryptName(second, token)).toThrow();
-    expect(() => decryptName(first, (token[0] === 'A' ? 'B' : 'A') + token.slice(1))).toThrow();
+    expect(() => decryptName(second, slug)).toThrow();
+    expect(() => decryptName(first, (slug[0] === 'A' ? 'B' : 'A') + slug.slice(1))).toThrow();
     expect(() => encryptName(first, '../outside')).toThrow();
     expect(encryptName(first, 'x'.repeat(151))).toHaveLength(255);
     const longName = 'é'.repeat(76);
@@ -114,7 +113,7 @@ describe('Secure Share v2', () => {
     await expect(
       decryptObject({ ...keys, uuid: other }, entry, false, encrypted),
     ).rejects.toThrow();
-    await expect(decryptObject(keys, { ...entry, encFilename: uuid }, false, encrypted)).rejects.toThrow();
+    await expect(decryptObject(keys, { ...entry, slug: uuid }, false, encrypted)).rejects.toThrow();
     const truncated = encrypted.slice(0, encrypted.size - 18);
     await expect(
       decryptObject(keys, { ...entry, size: CHUNK_SIZE }, false, truncated),
@@ -124,7 +123,7 @@ describe('Secure Share v2', () => {
     const altered = new Uint8Array(await encrypted.arrayBuffer());
     altered[30] ^= 1;
     await expect(decryptObject(keys, entry, false, new Blob([altered]))).rejects.toThrow();
-    const exact = { ...file, size: CHUNK_SIZE, preview: true };
+    const exact = { ...file, size: CHUNK_SIZE };
     const preview = await encryptObject(keys, exact, true, source.slice(0, exact.size));
     expect((await decryptObject(keys, exact, true, preview)).size).toBe(exact.size);
     await expect(decryptObject(keys, exact, true, preview, Date.now())).rejects.toThrow('Preview expired.');

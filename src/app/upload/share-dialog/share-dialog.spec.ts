@@ -49,6 +49,19 @@ describe('ShareDialog', () => {
     expect(fixture.debugElement.query(By.directive(QrCodeStub))).toBeNull();
   });
 
+  it.each([false, true])('labels the QR dialog with its heading (secure=%s)', async (secure) => {
+    fixture.componentRef.setInput('secure', secure);
+    fixture.componentRef.setInput('visible', true);
+    await fixture.whenStable();
+
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"][aria-modal="true"]')!;
+    const heading = dialog.querySelector('h2')!;
+    expect(heading.textContent.trim()).toBe('Share Files');
+    expect(heading.querySelector('.pi-share-alt')?.getAttribute('aria-hidden')).toBe('true');
+    expect(heading.id).toBeTruthy();
+    expect(dialog.getAttribute('aria-labelledby')).toBe(heading.id);
+  });
+
   it('shares a secure path without the transfer key in the link or QR code', async () => {
     vi.spyOn(document, 'baseURI', 'get').mockReturnValue('https://snapcopy.example/');
     fixture.componentRef.setInput('secure', true);

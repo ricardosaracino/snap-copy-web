@@ -1,0 +1,30 @@
+@if (prompt(); as confirmation) {
+  <p-dialog
+    (onHide)="onHide()"
+    [(visible)]="visible"
+    [blockScroll]="true"
+    [draggable]="false"
+    [focusOnShow]="false"
+    [header]="confirmation.header"
+    [modal]="true"
+    [pt]="{ root: { 'aria-describedby': 'transfer-confirmation-message' } }"
+    [resizable]="false"
+    [role]="'alertdialog'"
+    appendTo="body"
+    closeAriaLabel="Cancel confirmation"
+    styleClass="w-96 max-w-[calc(100vw-2rem)]"
+  >
+    <p class="m-0 wrap-anywhere" id="transfer-confirmation-message">{{ confirmation.message }}</p>
+
+    <ng-template #footer>
+      <p-button
+        (onClick)="close()"
+        [autofocus]="true"
+        label="Cancel"
+        severity="secondary"
+        type="button"
+      />
+      <p-button (onClick)="accept()" [label]="confirmation.acceptLabel" type="button"/>
+    </ng-template>
+  </p-dialog>
+}
