@@ -195,7 +195,7 @@ for the distinction between file and transfer deadlines.
 
 1. Select **Secure Copy** (closed lock) or open `/secure` over HTTPS or localhost. On narrow
    screens, only the lock icon appears. **Standard Copy** (open lock) switches back.
-2. Choose **Generate passphrase** for six random words or enter a unique key. We recommend at
+2. Choose **Generate Passphrase** for six random words or enter a unique key. We recommend at
    least 16 characters. The minimum is four. Use the eye icons to check each entry and save
    the key somewhere safe. Snap Copy can’t recover it.
 3. Confirm the key and select **Continue**. This step stays on your device. Choose or drop
@@ -433,7 +433,7 @@ Angular bundles [CHANGES_STORE.md](CHANGES_STORE.md) for the Release Notes dialo
 newest first, with a `## Release VERSION` heading, a blank line and one short bullet per line.
 Include only changes users will notice. The dialog displays plain text.
 
-Select **Private by design** in the footer or About to open the Privacy Policy dialog without
+Select **Private by Design** in the footer or About to open the Privacy Policy dialog without
 leaving the current transfer. The privacy policy is also available as a standalone page at
 [`/privacy-policy`](https://snapcopy.cc/privacy-policy). Edit [PRIVACY.md](PRIVACY.md) to update both
 views. The prerendered page includes the full policy. The browser loads the shared policy content

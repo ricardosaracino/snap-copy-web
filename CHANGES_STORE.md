@@ -1,6 +1,6 @@
 ## Release 2.0.1
 
-- Open the Privacy Policy from Private by design in the footer or About.
+- Open the Privacy Policy from Private by Design in the footer or About.
 - Select Cancel to pause uploads. Continue restarts the interrupted file and skips completed files.
 - Use Delete all when uploads finish or pause to clear pending and failed files and delete uploaded files from the server.
 - Confirm before removing one file or clearing the upload list.
@@ -12,6 +12,8 @@
 - See which limit stopped an upload or when the server is busy.
 - Skip oversized files before upload and continue with the rest of your selection.
 - Secure Copy explains how to choose a key for uploads and which key unlocks downloads.
+- The key generator is now labeled Generate Passphrase.
+- Select Cancel during Secure Copy setup to clear the key and return to Standard Copy.
 - Both prompts remind you that your key stays on your device.
 - The Privacy Policy explains who can access files you add after Delete All and what happens to downloads already in progress when a file expires.
 - Primary buttons, links, icons, progress bars, desktop scrollbars and focus outlines now share the same fuchsia color.

@@ -4,7 +4,8 @@
 
 ### Added
 
-- Add **Private by design** to the footer and About to open the Privacy Policy without leaving the current transfer. Update About to explain pausing uploads, reusing links and keeping keys on the device.
+- Add **Cancel** beside **Continue** during Secure Copy setup. Clear both key fields and return to Standard Copy.
+- Add **Private by Design** to the footer and About to open the Privacy Policy without leaving the current transfer. Update About to explain pausing uploads, reusing links and keeping keys on the device.
 - Add **Cancel** and **Continue** beside **Standard Share** and **Secure Share**. Match the primary button style and use a double right chevron for **Continue**. Stop the current upload and pause the queue, then restart the interrupted file and continue in order without resending completed files.
 - Add **Delete all** when uploads are idle or paused. After one confirmation, clear pending and failed files locally and send one delete request per completed file, working from the bottom of the list up. Keep files that could not be deleted available for retry.
 
@@ -16,6 +17,7 @@
 - Show specific upload messages for file size, transfer size, file count, storage, long filenames and busy servers in both modes. Keep messages above the list and fall back to HTTP status messages when details are unavailable.
 - Skip files that exceed the published size limits before queueing or encryption. Continue with the other files and keep rejected files out of totals and retries.
 - Clarify the Secure Copy instructions. Tell senders and recipients that the key stays on their device. Explain the four-character minimum, matching key requirement and recommendation to use 16 or more characters. Tell recipients which key unlocks the files.
+- Use title case for **Generate Passphrase** in Secure Copy.
 - Update the [Privacy Policy](PRIVACY.md) to explain link reuse after Delete All, cancelled uploads, downloads already in progress at expiration, local passphrase generation and support messages.
 - Use Tailwind v4 fuchsia 400 (`#ED6AFF`) for primary buttons, icons, links, progress bars, desktop scrollbars and focus outlines. Keep `#09090B` text and icons on filled primary buttons and lighten the background slightly on hover and press.
 - Refresh the Snap Copy and Snap Scrape icons. Use the Snap Copy SVG for browser tabs with an ICO fallback and the PNG for the Apple touch icon.

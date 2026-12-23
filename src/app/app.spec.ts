@@ -263,6 +263,38 @@ describe('App', () => {
     http.expectNone(() => true);
   });
 
+  it.each([false, true])(
+    'clears the key and returns to Standard Copy on Cancel (setup started=%s)',
+    async (started) => {
+      const router = TestBed.inject(Router);
+      await router.navigateByUrl('/secure');
+      await fixture.whenStable();
+      const prompt = element.querySelector<HTMLElement>('app-transfer-key-prompt')!;
+      const fields = prompt.querySelectorAll('input');
+      for (const field of fields) {
+        field.value = 'example key';
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      await fixture.whenStable();
+      if (started) {
+        prompt.querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
+        await fixture.whenStable();
+        expect(TestWorker.current.jobs[0].op).toBe('create');
+      }
+
+      dialogButton(prompt, 'Cancel').click();
+      await fixture.whenStable();
+      expect(router.url).toBe('/');
+      expectTransferNavigation(false);
+      expect(element.querySelector('app-upload input[type="file"]')).not.toBeNull();
+      expect(Array.from(fields, (field) => field.value)).toEqual(['', '']);
+      if (started) {
+        expect(TestWorker.current.terminate).toHaveBeenCalledOnce();
+      }
+      http.expectNone(() => true);
+    },
+  );
+
   it('reuses both pages with secure routes and resets the prompt on UUID changes', async () => {
     const router = TestBed.inject(Router);
     await router.navigateByUrl('/secure');
@@ -564,10 +596,10 @@ describe('App', () => {
   });
 
   it.each(['footer', 'About'] as const)(
-    'opens the policy from Private by design in the %s and restores focus on close',
+    'opens the policy from Private by Design in the %s and restores focus on close',
     async (source) => {
       const container = source === 'footer' ? element.querySelector('footer')! : await openAbout();
-      const opener = dialogButton(container, 'Private by design');
+      const opener = dialogButton(container, 'Private by Design');
       expect(opener.getAttribute('aria-haspopup')).toBe('dialog');
       expect(opener.querySelector('.pi-lock')?.getAttribute('aria-hidden')).toBe('true');
       expect(privacyDialog()).toBeNull();

@@ -1,4 +1,5 @@
 import { Component, effect, ElementRef, input, output, signal, viewChild } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { ButtonDirective } from '@openng/optimus-ui/button';
 import { wordlist } from '@scure/bip39/wordlists/english.js';
 import {
@@ -20,7 +21,7 @@ interface KeyValidation {
     class: 'mx-auto block max-w-lg px-5 py-10',
     '(window:pagehide)': 'clear()',
   },
-  imports: [ButtonDirective, KeyField, TransferMessage],
+  imports: [ButtonDirective, KeyField, RouterLink, TransferMessage],
   templateUrl: './transfer-key-prompt.html',
   styleUrl: './transfer-key-prompt.scss',
 })

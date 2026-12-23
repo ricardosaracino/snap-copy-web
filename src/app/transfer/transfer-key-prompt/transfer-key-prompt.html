@@ -39,7 +39,7 @@
             [disabled]="busy()"
             (click)="generate(key.input)"
           >
-            Generate passphrase
+            Generate Passphrase
           </button>
         }
       </div>
@@ -62,21 +62,36 @@
       />
     </div>
     @if (validation()?.message || error(); as message) {
-      <app-transfer-message id="transfer-key-error" severity="error">
+      <!-- Keep Cancel in place when leaving Confirm key triggers a mismatch message. -->
+      <app-transfer-message id="transfer-key-error" severity="error" [class.order-last]="creating()">
         {{ message }}
       </app-transfer-message>
     }
-    <button
-      type="submit"
-      [disabled]="busy() || (creating() && !confirmed())"
-      [attr.aria-busy]="busy()"
-      class="border-0 p-3 font-semibold disabled:opacity-60"
-      pButton
-    >
-      @if (busy()) {
-        <i class="pi pi-spinner pi-spin" aria-hidden="true"></i>
+    <div class="grid auto-cols-fr grid-flow-col gap-2">
+      @if (creating()) {
+        <button
+          type="button"
+          class="font-semibold"
+          pButton
+          severity="secondary"
+          routerLink="/"
+          (click)="clear()"
+        >
+          Cancel
+        </button>
       }
-      Continue
-    </button>
+      <button
+        type="submit"
+        [disabled]="busy() || (creating() && !confirmed())"
+        [attr.aria-busy]="busy()"
+        class="border-0 px-1 py-3 font-semibold disabled:opacity-60"
+        pButton
+      >
+        @if (busy()) {
+          <i class="pi pi-spinner pi-spin" aria-hidden="true"></i>
+        }
+        Continue
+      </button>
+    </div>
   </form>
 </section>

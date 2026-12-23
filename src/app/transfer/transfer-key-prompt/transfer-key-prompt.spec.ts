@@ -1,4 +1,5 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 import { TransferKeyPrompt } from './transfer-key-prompt';
 
 describe('TransferKeyPrompt', () => {
@@ -9,6 +10,7 @@ describe('TransferKeyPrompt', () => {
   let submit: HTMLButtonElement;
 
   beforeEach(async () => {
+    TestBed.configureTestingModule({ providers: [provideRouter([])] });
     fixture = TestBed.createComponent(TransferKeyPrompt);
     fixture.componentRef.setInput('transferId', 'first');
     fixture.componentRef.setInput('creating', true);
@@ -43,6 +45,11 @@ describe('TransferKeyPrompt', () => {
       'We recommend 16 or more characters for stronger protection.',
     ]);
     expect(submit.textContent.trim()).toBe('Continue');
+    const cancel = submit.previousElementSibling as HTMLButtonElement;
+    expect(cancel.textContent.trim()).toBe('Cancel');
+    expect(cancel.type).toBe('button');
+    expect(cancel.disabled).toBe(false);
+    expect(cancel.classList).toContain('p-button-secondary');
   });
 
   it('asks password managers to ignore the transfer key form and both key fields', () => {
@@ -174,7 +181,7 @@ describe('TransferKeyPrompt', () => {
     await enter(confirm, 'previous key');
     expect(submit.disabled).toBe(false);
     Array.from(element.querySelectorAll('button'))
-      .find((button) => button.textContent.trim() === 'Generate passphrase')!
+      .find((button) => button.textContent.trim() === 'Generate Passphrase')!
       .click();
     await fixture.whenStable();
     const userSecret = input.value;
@@ -244,7 +251,8 @@ describe('TransferKeyPrompt', () => {
     expect(element.textContent).not.toContain('at least 4 characters');
     expect(element.textContent).not.toContain('16 or more characters');
     expect(input.labels?.[0]?.textContent.trim()).toBe('Key');
-    expect(element.textContent).not.toContain('Generate passphrase');
+    expect(element.textContent).not.toContain('Generate Passphrase');
+    expect(element.textContent).not.toContain('Cancel');
     expect(confirm.disabled).toBe(true);
     input.value = '1234';
     submit.click();
