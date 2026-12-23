@@ -20,7 +20,8 @@
 - Use Tailwind v4 fuchsia 400 (`#ED6AFF`) for primary buttons, icons, links, progress bars, desktop scrollbars and focus outlines. Keep `#09090B` text and icons on filled primary buttons and lighten the background slightly on hover and press.
 - Refresh the Snap Copy and Snap Scrape icons. Use the Snap Copy SVG for browser tabs with an ICO fallback and the PNG for the Apple touch icon.
 - Use a single 1200 × 630 JPEG for Open Graph, Twitter cards and structured data. Update the preview description to match the new artwork.
-- Match the upload and download toolbar spacing. Show only the button icons on phones and keep their labels available to screen readers. Use 8px corners on buttons, transfer cards and the hover area for file selection.
+- Match the upload and download toolbar spacing. Show only the button icons on phones and keep their labels available to screen readers. Use 8px corners on filled and outlined buttons and transfer cards.
+- Restore circular hover, press and focus areas for inset icons, including file selection, dialog controls and key visibility. Keep labeled inset controls pill-shaped.
 - Remove the backgrounds from transfer status badges while preserving their text colors and spacing.
 - Match the padding, rounded corners and keyboard focus outline of Support fields to the Secure Copy key fields.
 - Match all modal dialogs to the 16px corners of the Secure Copy key prompt.

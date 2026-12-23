@@ -21,6 +21,7 @@
 - Buttons brighten slightly on hover so they’re easier to distinguish from disabled buttons.
 - Cancel and Continue now match the Share button. Look for the double chevron to continue uploading.
 - Upload and download controls have matching spacing and rounded corners. On phones, the toolbars show only icons.
+- Menu, file and dialog icons now have circular highlights when you hover or use the keyboard.
 - Transfer status badges now have transparent backgrounds.
 - Support fields now match the Secure Copy key fields.
 - Share Files and other dialogs now have the same rounded corners as the Secure Copy key prompt.

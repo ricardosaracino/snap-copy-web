@@ -203,6 +203,10 @@ inherits indentation from `.editorconfig` and uses Angular CLI defaults.
   Component SCSS classes are supported; ESLint's Tailwind unknown-class check is disabled.
 - Optimus UI uses the Aura-derived fuchsia preset in `src/app/theme.ts`, configured with
   `provideOptimus` in `src/app/app.config.ts`. Import standalone Optimus components only where used.
+- Apply the 8px button radius only to filled and outlined buttons, including toolbar buttons
+  whose labels hide on mobile. Keep hover, press and focus areas circular for icon-only inset
+  controls and pill-shaped for inset controls with visible labels. Preserve Optimus rounded
+  text buttons and use `rounded-full` on custom inset controls.
 - Keep the app dark through the `app-dark` root HTML class. Optimus's `darkModeSelector` and
   Tailwind's `dark` variant use `.app-dark`; global styles provide dark initial-render fallbacks.
 - Keep the CSS layer order `theme, base, optimus, components, utilities` aligned between the

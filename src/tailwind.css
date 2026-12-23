@@ -21,9 +21,8 @@
     --p-dialog-border-radius: var(--radius-2xl);
   }
 
-  button,
-  .p-button {
-    border-radius: var(--radius-lg);
+  .p-button:not(.p-button-text, .p-button-link) {
+    --p-button-border-radius: var(--radius-lg);
   }
 
   .p-button-secondary {
