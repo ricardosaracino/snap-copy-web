@@ -611,7 +611,7 @@ export function uploadSignal(uuid: string): UploadSignal {
 
       deletingAll.set(true);
 
-      // New selections appear above older ones. Remove rows from the bottom of the visible list.
+      // Remove rows from the bottom of the visible list.
       const operation = from([...files].reverse()).pipe(
         concatMap((file) => {
 

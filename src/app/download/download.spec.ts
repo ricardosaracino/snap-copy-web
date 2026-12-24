@@ -208,6 +208,12 @@ describe('Download', () => {
     )!;
   }
 
+  function sequentialButton(): HTMLButtonElement {
+    return element.querySelector<HTMLButtonElement>(
+      'button[aria-label="Download selected files sequentially"]',
+    )!;
+  }
+
   function retryButton(): HTMLButtonElement | null {
     return element.querySelector<HTMLButtonElement>('button[aria-label="Retry failed files"]');
   }
@@ -262,6 +268,7 @@ describe('Download', () => {
     const card = element.querySelector('p-card');
     expect(card).not.toBeNull();
     expect(card?.querySelector('[role="status"]')?.textContent).toContain('Loading files');
+    expect(element.textContent).not.toContain('Check that the download URL is correct.');
     expect(card?.querySelector('ul')).toBeNull();
     expect(element.querySelectorAll('[role="status"]')).toHaveLength(1);
     expect(statusMessage()).toBeNull();
@@ -526,8 +533,9 @@ describe('Download', () => {
 
     expect(element.querySelector('p-card')).toBe(card);
     expect(card?.querySelector('ul')).toBeNull();
+    expect(element.textContent).toContain('Check that the download URL is correct.');
     expect(card?.querySelector('[role="status"]')?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
-      'No files to download. They may have expired or been removed. Ask the sender to upload them again and share a new link.',
+      'No files to download. Ask the sender to upload them again and share a new link.',
     );
     expect(element.querySelectorAll('[role="status"]')).toHaveLength(1);
     expect(statusMessage()).toBeNull();
@@ -537,6 +545,18 @@ describe('Download', () => {
     expect(element.querySelector('button')).toBeNull();
     expect(NoSleepApp).not.toHaveBeenCalled();
     expect(completionDialog()).toBeNull();
+  });
+
+  it('explains a missing listing and clears the guidance when Retry finds the files', async () => {
+    http.expectOne(listUrl).flush(null, { status: 404, statusText: 'Not Found' });
+    await fixture.whenStable();
+    const guidance =
+      'Check that the download URL is correct. The files may have expired or been removed.';
+    expect(element.querySelector('header')?.textContent).toContain(guidance);
+    expectPrimaryRetry(retryListButton()!);
+    retryListButton()!.click();
+    await showFiles();
+    expect(element.textContent).not.toContain(guidance);
   });
 
   it('shows Retry above a listing error and reloads only when selected', async () => {
@@ -686,6 +706,68 @@ describe('Download', () => {
     expectStatus('2 of 2 files downloaded · 0 failed');
   });
 
+  it('puts Download first and keeps the chosen action through repeat confirmation', async () => {
+    const picker = vi.fn().mockRejectedValue(new DOMException('Cancelled', 'AbortError'));
+    vi.stubGlobal('showDirectoryPicker', picker);
+    await showFiles();
+    const parallel = downloadAllButton();
+    const sequential = sequentialButton();
+    expect(parallel.compareDocumentPosition(sequential) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+    expect(sequential.textContent?.trim()).toBe('Sequential');
+    expect(sequential.title).toBe('Download selected files sequentially');
+    const icon = sequential.querySelector('svg.p-button-icon');
+    expect(icon?.getAttribute('aria-hidden')).toBe('true');
+    expect(icon?.getAttribute('stroke')).toBe('currentColor');
+    expect(sequential.classList).not.toContain('p-button-secondary');
+    expect(element.textContent).toContain('in parallel');
+    parallel.click();
+    await fixture.whenStable();
+    expect(picker).not.toHaveBeenCalled();
+    expect(parallel.disabled).toBe(true);
+    expect(sequential.disabled).toBe(true);
+    expect(parallel.querySelector('.p-button-loading-icon')).not.toBeNull();
+    expect(sequential.querySelector('.p-button-loading-icon')).toBeNull();
+    sequential.click();
+    const first = http.expectOne(`${listUrl}/${photo.slug}`);
+    http.expectOne(`${listUrl}/${report.slug}`).flush(new Blob(['report']));
+    await fixture.whenStable();
+    expect(savedNames).toEqual([report.filename]);
+    expect(sequential.disabled).toBe(true);
+    first.flush(new Blob(['photo']));
+    await fixture.whenStable();
+    expect(sequential.disabled).toBe(false);
+    expect(savedNames).toEqual([report.filename, photo.filename]);
+    expect(sequential.getAttribute('aria-haspopup')).toBe('dialog');
+    sequential.click();
+    await fixture.whenStable();
+    expect(picker).not.toHaveBeenCalled();
+    confirmationButton('Download again').click();
+    await fixture.whenStable();
+    expect(picker).toHaveBeenCalledOnce();
+    expect(parallel.disabled).toBe(false);
+    http.expectNone(() => true);
+  });
+
+  it('reports denied folder access and lets the user cancel a new attempt without saving', async () => {
+    const picker = vi.fn()
+      .mockRejectedValueOnce(new DOMException('Denied', 'NotAllowedError'))
+      .mockRejectedValueOnce(new DOMException('Cancelled', 'AbortError'));
+    vi.stubGlobal('showDirectoryPicker', picker);
+    await showFiles();
+    sequentialButton().click();
+    await fixture.whenStable();
+    expect(element.textContent).toContain('Could not open the folder.');
+    expect(retryListButton()).toBeNull();
+    expect(downloadAllButton().disabled).toBe(false);
+    sequentialButton().click();
+    await fixture.whenStable();
+    expect(element.textContent).not.toContain('Could not open the folder.');
+    expect(downloadAllButton().disabled).toBe(false);
+    expect(picker).toHaveBeenCalledTimes(2);
+    expect(savedNames).toEqual([]);
+    http.expectNone(() => true);
+  });
+
   it('downloads top to bottom with blended progress while preserving the displayed order', async () => {
     await showFiles([
       { ...photo, size: 100 },
@@ -696,11 +778,9 @@ describe('Download', () => {
         row.querySelector('p')?.textContent?.trim(),
       );
     expect(rowNames()).toEqual([photo.filename, report.filename]);
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: new Date().setMilliseconds(500) });
     expect(element.querySelector('[aria-label="Overall download progress"]')).toBeNull();
-    const all = element.querySelector<HTMLButtonElement>(
-      'button[aria-label="Download selected files"]',
-    )!;
+    const all = sequentialButton();
     all.click();
     const imageRequest = http.expectOne(`${listUrl}/${photo.slug}`);
     http.expectNone(`${listUrl}/${report.slug}`);
@@ -708,6 +788,10 @@ describe('Download', () => {
 
     expect(rowNames()).toEqual([photo.filename, report.filename]);
     expect(all.disabled).toBe(true);
+    expect(downloadAllButton().disabled).toBe(true);
+    expect(downloadAllButton().querySelector('.p-button-loading-icon')).toBeNull();
+    expect(all.querySelector('.p-button-loading-icon')).not.toBeNull();
+    expect(all.querySelector('svg[stroke="currentColor"]')).toBeNull();
     expectFileStatus(photo.filename, 'Pending', 'text-orange-400');
     expectFileStatus(report.filename, 'Pending', 'text-orange-400');
     expectDownloading(photo.filename, true);
@@ -736,16 +820,11 @@ describe('Download', () => {
     expect(downloadButton(photo.filename).disabled).toBe(true);
     expectFileStatus(report.filename, 'Pending', 'text-orange-400');
     expectFileStatus(photo.filename, 'Completed', 'text-green-400');
-    expectDownloading(report.filename, false);
+    expectDownloading(report.filename, true);
     expectDownloading(photo.filename, false);
     expect(all.disabled).toBe(true);
-
-    vi.advanceTimersByTime(249);
-    fixture.detectChanges();
-    expect(element.querySelectorAll('li .p-button-loading-icon')).toHaveLength(0);
+    expect(element.querySelectorAll('li .p-button-loading-icon')).toHaveLength(1);
     expect(all.querySelector('.p-button-loading-icon')).not.toBeNull();
-    http.expectNone(() => true);
-    vi.advanceTimersByTime(1);
     const reportRequest = http.expectOne(`${listUrl}/${report.slug}`);
     reportRequest.event({ type: HttpEventType.DownloadProgress, loaded: 150, total: 300 });
     fixture.detectChanges();
@@ -763,6 +842,9 @@ describe('Download', () => {
     expect(sleepInstance().disable).not.toHaveBeenCalled();
     expectStatus('1 of 2 files downloaded · 0 failed');
     reportRequest.flush(new Blob(['report']));
+    vi.advanceTimersByTime(499);
+    expect(savedNames).toEqual([photo.filename]);
+    vi.advanceTimersByTime(1);
     fixture.detectChanges();
 
     expect(element.querySelector('[aria-label="Overall download progress"]')).toBeNull();
@@ -844,7 +926,7 @@ describe('Download', () => {
     };
     await showFiles([photo, report, notes]);
     vi.useFakeTimers();
-    const all = downloadAllButton();
+    const all = sequentialButton();
     all.click();
     http.expectOne(`${listUrl}/${photo.slug}`).error(new ProgressEvent('error'));
     fixture.detectChanges();
@@ -861,10 +943,8 @@ describe('Download', () => {
       0,
     );
     retryButton()!.click();
-    http.expectNone(() => true);
-    vi.advanceTimersByTime(250);
     http.expectOne(`${listUrl}/${report.slug}`).flush(new Blob(['report']));
-    vi.advanceTimersByTime(250);
+    vi.advanceTimersByTime(1_000);
     http.expectOne(`${listUrl}/${notes.slug}`).error(new ProgressEvent('error'));
     http.expectOne(`${listUrl}/${notes.slug}`).error(new ProgressEvent('error'));
     fixture.detectChanges();
@@ -894,7 +974,7 @@ describe('Download', () => {
     expect(statusMessage()?.classList).toContain('text-orange-400');
     expect(statusMessage()?.classList).not.toContain('text-red-400');
     http.expectOne(`${listUrl}/${notes.slug}`).flush(new Blob(['notes']));
-    vi.advanceTimersByTime(250);
+    vi.advanceTimersByTime(1_500);
     fixture.detectChanges();
     expectDownloading(notes.filename, false);
     expectDownloading(photo.filename, true);
@@ -920,6 +1000,7 @@ describe('Download', () => {
     'confirms every later Download all click after an initial %s',
     async (outcome) => {
       await showFiles([report]);
+      expect(sequentialButton()).toBeNull();
       const all = downloadAllButton();
       all.click();
       all.click();

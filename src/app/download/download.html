@@ -25,14 +25,21 @@
     aria-label="Downloads"
     class="mx-auto flex w-full max-w-6xl grow flex-col p-5 group-data-locked:hidden"
   >
+    @let files = downloads.files();
     <header class="mb-6">
       <h1 class="m-0 text-2xl font-semibold text-balance sm:text-3xl">
         Files stay available for up to one hour.
       </h1>
-      <p class="mt-3 mb-0 text-muted-color">
-        Uncheck files to ignore them. Download files individually or select Download to save
-        the remaining checked files.
-      </p>
+      @if (files.length > 1) {
+        <p class="mt-3 mb-0 text-muted-color">
+          Uncheck files to skip them. Select Download to save in parallel or Sequential to save
+          in list order. Choose a folder if prompted.
+        </p>
+      } @else if (files.length === 0 && !downloads.loading()) {
+        <p class="mt-3 mb-0 text-muted-color">
+          Check that the download URL is correct. The files may have expired or been removed.
+        </p>
+      }
     </header>
 
     <p-card
@@ -44,7 +51,6 @@
       }"
       class="grow rounded-lg border border-surface-700"
     >
-      @let files = downloads.files();
       @let listError = downloads.error();
       @let failed = downloads.failedCount();
       <ng-template #header>
@@ -54,6 +60,7 @@
             (onClick)="listError ? downloads.load() : startDownloadBatch('retry')"
             [ariaLabel]="retryLabel"
             [disabled]="!listError && !downloads.canRetry()"
+            [loading]="downloads.activeAction() === 'retry'"
             [pt]="{ root: { title: retryLabel }, icon: { 'aria-hidden': 'true' } }"
             class="shrink-0"
             icon="pi pi-refresh"
@@ -72,22 +79,55 @@
           />
         }
         @if (files.length > 0) {
-          <p-button
-            (onClick)="onDownloadAll($event)"
-            [disabled]="!downloads.canDownloadAll()"
-            [loading]="downloads.queuing()"
-            [pt]="{
-              root: {
-                title: 'Download selected files',
-                'aria-haspopup': downloads.confirmDownloadAll() ? 'dialog' : null,
-              },
-              icon: { 'aria-hidden': 'true' },
-            }"
-            ariaLabel="Download selected files"
-            class="ms-auto shrink-0"
-            icon="pi pi-download"
-            label="Download"
-          />
+          @let hasPopup = downloads.confirmDownloadAll() ? 'dialog' : null;
+          <div class="ms-auto flex items-center gap-2">
+            <p-button
+              (onClick)="onDownloadAll($event, 'async')"
+              [disabled]="!downloads.canDownloadAll()"
+              [loading]="downloads.activeAction() === 'async'"
+              [pt]="{
+                root: { title: 'Download selected files', 'aria-haspopup': hasPopup },
+                icon: { 'aria-hidden': 'true' },
+              }"
+              ariaLabel="Download selected files"
+              class="shrink-0"
+              icon="pi pi-download"
+              label="Download"
+              type="button"
+            />
+            @if (files.length > 1) {
+              <p-button
+                (onClick)="onDownloadAll($event, 'sequential')"
+                [disabled]="!downloads.canDownloadAll()"
+                [loading]="downloads.activeAction() === 'sequential'"
+                [pt]="{
+                  root: { title: 'Download selected files sequentially', 'aria-haspopup': hasPopup },
+                }"
+                ariaLabel="Download selected files sequentially"
+                class="shrink-0"
+                label="Sequential"
+                type="button"
+              >
+                <ng-template #icon let-iconClass="class">
+                  <svg
+                    [class]="iconClass"
+                    aria-hidden="true"
+                    fill="none"
+                    height="1em"
+                    stroke="currentColor"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="2"
+                    viewBox="0 0 24 24"
+                    width="1em"
+                  >
+                    <path d="M12 1v10M6.5 5.5 12 11l5.5-5.5"/>
+                    <path d="M1 14.25h22M1 18.75h22M2 23h20"/>
+                  </svg>
+                </ng-template>
+              </p-button>
+            }
+          </div>
         }
       </ng-template>
 
@@ -99,8 +139,7 @@
             <app-transfer-message severity="error">{{ listError }}</app-transfer-message>
           } @else {
             <p class="m-0 text-muted-color" role="status">
-              No files to download. They may have expired or been removed. Ask the sender to upload
-              them again and share a new link.
+              No files to download. Ask the sender to upload them again and share a new link.
             </p>
           }
         </div>
@@ -116,7 +155,9 @@
             [total]="total"
             action="downloaded"
           />
-          @if (!downloads.queuing() && failed > 0) {
+          @if (downloads.folderError(); as folderError) {
+            <app-transfer-message severity="error">{{ folderError }}</app-transfer-message>
+          } @else if (!downloads.queuing() && failed > 0) {
             <app-transfer-message severity="error">
               Some files could not be downloaded. Select Retry to try again.
             </app-transfer-message>

@@ -8,6 +8,7 @@ import { manifestFixture } from '../api/test/manifest';
 import { TransferApi } from '../api/transfer-api';
 import { transferExpiryInterceptor } from '../api/transfer-expiry';
 import { downloadSignal } from '../download/download-signal';
+import { mockDownloadFolder } from '../download/test/download-folder';
 import { EnvironmentSettings } from '../environment/environment-settings';
 import { mockObjectUrls } from '../files/test/object-urls';
 import { uploadSignal } from '../upload/upload-signal';
@@ -798,7 +799,8 @@ describe('Secure Share signals', () => {
     expect(revoke).toHaveBeenCalledWith('blob:preview');
   });
 
-  it('keeps two previews in flight, skips other files and cancels the queue on lock', () => {
+  it('loads one preview at a time, skips other files and cancels the queue on lock', () => {
+    mockObjectUrls(() => 'blob:preview');
     const receiver = TestBed.runInInjectionContext(() => downloadSignal(uuid));
     receiver.load(userSecret);
     getManifest();
@@ -811,15 +813,16 @@ describe('Secure Share signals', () => {
     const document = { ...entry, name: 'report.pdf', preview: false };
     list([document, ...images]);
     const first = http.expectOne(thumb + images[0].slug);
-    const second = http.expectOne(thumb + images[1].slug);
     http.expectNone(() => true);
 
     first.flush(null, { status: 404, statusText: 'Missing preview' });
+    http.expectOne(thumb + images[1].slug).flush(preview);
+    http.expectNone(() => true);
+    TestWorker.current.finish('decrypt', preview);
     const third = http.expectOne(thumb + images[2].slug);
     http.expectNone(() => true);
     expect(receiver.files()).toHaveLength(5);
     receiver.lock();
-    expect(second.cancelled).toBe(true);
     expect(third.cancelled).toBe(true);
     expect(receiver.files()).toEqual([]);
     http.expectNone(() => true);
@@ -832,12 +835,13 @@ describe('Secure Share signals', () => {
     getManifest();
     const worker = TestWorker.current;
     worker.finish('unlock', null);
+    const first = new Date(Date.now() + 500).toISOString();
     const early = new Date(Date.now() + 1000).toISOString();
     const slugs = ['A', 'B', 'C', 'D', 'E'].map((letter) => letter.repeat(72));
     http.expectOne(base + '/download/' + uuid).flush({
       files: slugs.map((slug, i) => ({
         slug, filename: slug, size: 141,
-        expiresAt: i === 4 ? expiresAt : early, thumbnailUrl: 'preview',
+        expiresAt: [early, first, early, early, expiresAt][i], thumbnailUrl: 'preview',
       })),
     });
     worker.finish('names', ['one', 'two', 'three', 'four', 'five']);
@@ -845,12 +849,15 @@ describe('Secure Share signals', () => {
     expect(worker.jobs[0].data).toMatchObject({ preview: true, deadline: Date.parse(early) });
     worker.finish('decrypt', preview);
     const pending = http.expectOne(thumb + slugs[1]);
+    http.expectNone(() => true);
+    vi.advanceTimersByTime(500);
+    expect(pending.cancelled).toBe(true);
     http.expectOne(thumb + slugs[2]).flush(preview);
+    http.expectNone(() => true);
     expect(receiver.files()[0].thumbnailSrc()).toBe('blob:preview');
-    vi.advanceTimersByTime(1000);
+    vi.advanceTimersByTime(500);
     expect(receiver.files()[0].thumbnailSrc()).toBeNull();
     expect(revoke).toHaveBeenCalledWith('blob:preview');
-    expect(pending.cancelled).toBe(true);
     worker.finish('decrypt', preview);
     expect(create).toHaveBeenCalledOnce();
     http.expectNone(thumb + slugs[3]);
@@ -860,6 +867,123 @@ describe('Secure Share signals', () => {
     receiver.lock();
     expect(last.cancelled).toBe(true);
     expect(revoke).toHaveBeenCalledOnce();
+  });
+
+  it('downloads in parallel by default and pairs each decrypted file with its own name', () => {
+    const { picker } = mockDownloadFolder();
+    const { create } = mockObjectUrls(() => 'blob:local');
+    const saved: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      saved.push(this.download);
+    });
+    const receiver = TestBed.runInInjectionContext(() => downloadSignal(uuid));
+    receiver.load(userSecret);
+    getManifest();
+    const first = { ...entry, preview: false };
+    const second = { ...first, slug: 'B'.repeat(72), name: 'second.png' };
+    const third = { ...first, slug: 'C'.repeat(72), name: 'third.png' };
+    list([first, second, third]);
+    receiver.downloadAll();
+    expect(picker).not.toHaveBeenCalled();
+    const pending = http.expectOne(download + first.slug);
+    http.expectOne(download + second.slug).flush(original);
+    http.expectOne(download + third.slug).flush(original);
+    expect(saved).toEqual([]);
+    const decoded = new Blob(['second']);
+    TestWorker.current.finish('decrypt', decoded);
+    expect(create).toHaveBeenCalledExactlyOnceWith(decoded);
+    expect(saved).toEqual([second.name]);
+    expect(receiver.files().map((row) => row.downloaded)).toEqual([false, true, false]);
+    receiver.lock();
+    expect(pending.cancelled).toBe(true);
+    expect(TestWorker.current.terminate).toHaveBeenCalledOnce();
+    expect(receiver.files()).toEqual([]);
+  });
+
+  it('finishes the active preview, saves the batch in order, then resumes previews', () => {
+    vi.setSystemTime(new Date().setMilliseconds(250));
+    mockObjectUrls(() => 'blob:local');
+    const saved: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      saved.push(this.download);
+    });
+    const receiver = TestBed.runInInjectionContext(() => downloadSignal(uuid));
+    receiver.load(userSecret);
+    getManifest();
+    const second = { ...entry, slug: 'B'.repeat(72), name: 'second.png' };
+    list([entry, second]);
+    const worker = TestWorker.current;
+    const active = http.expectOne(thumb + entry.slug);
+    receiver.downloadAll('sequential');
+    http.expectNone(() => true);
+    active.flush(preview);
+    http.expectNone(() => true);
+    worker.finish('decrypt', preview);
+
+    http.expectOne(download + entry.slug).flush(original);
+    vi.advanceTimersByTime(5_000);
+    http.expectNone(() => true);
+    expect(saved).toEqual([]);
+    worker.finish('decrypt', new Blob(['first']));
+    expect(saved).toEqual([entry.name]);
+    http.expectOne(download + second.slug).flush(original);
+    http.expectNone(() => true);
+    vi.advanceTimersByTime(500);
+    worker.finish('decrypt', new Blob(['second']));
+    vi.advanceTimersByTime(249);
+    expect(saved).toEqual([entry.name]);
+    vi.advanceTimersByTime(1);
+    expect(saved).toEqual([entry.name, second.name]);
+    expect(receiver.queuing()).toBe(false);
+    const last = http.expectOne(thumb + second.slug);
+    receiver.lock();
+    expect(last.cancelled).toBe(true);
+  });
+
+  it('opens the picker during a preview, writes decrypted files and aborts on relock', async () => {
+    const { picker, files, write, close, abort } = mockDownloadFolder();
+    const receiver = TestBed.runInInjectionContext(() => downloadSignal(uuid));
+    receiver.load(userSecret);
+    getManifest();
+    const next = { ...entry, name: 'second.png', slug: 'B'.repeat(72), preview: false };
+    const last = { ...next, name: 'last.png', slug: 'C'.repeat(72) };
+    list([entry, next, last]);
+    const image = http.expectOne(thumb + entry.slug);
+    receiver.downloadAll('sequential');
+    expect(picker).toHaveBeenCalledExactlyOnceWith({ mode: 'readwrite' });
+    await vi.advanceTimersByTimeAsync(0);
+    http.expectNone(() => true);
+    image.flush(null, { status: 404, statusText: 'Missing preview' });
+    http.expectOne(download + entry.slug).flush(original, {
+      headers: { 'Content-Disposition': 'attachment; filename=encrypted.bin' },
+    });
+    expect(write).not.toHaveBeenCalled();
+    const decoded = new Blob(['decrypted']);
+    TestWorker.current.finish('decrypt', decoded);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(files.get(entry.name)).toBe(decoded);
+    expect(close).toHaveBeenCalledOnce();
+
+    let finish!: () => void;
+    write.mockReturnValueOnce(new Promise<void>((resolve) => {
+      finish = resolve;
+    }));
+    http.expectOne(download + next.slug).flush(original);
+    TestWorker.current.finish('decrypt', decoded);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(write).toHaveBeenCalledTimes(2);
+    receiver.lock();
+    finish();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(abort).toHaveBeenCalledOnce();
+    expect(close).toHaveBeenCalledOnce();
+    expect([...files.keys()]).toEqual([entry.name]);
+    expect(receiver.locked()).toBe(true);
+    http.expectNone(() => true);
   });
 
   it('saves only decrypted bytes under the decoded filename', () => {
@@ -891,6 +1015,31 @@ describe('Secure Share signals', () => {
     expect(receiver.downloadedCount()).toBe(1);
     receiver.lock();
     expect(revoke).toHaveBeenCalledExactlyOnceWith('blob:download');
+  });
+
+  it('retries a folder write without downloading or decrypting a secure file again', async () => {
+    const { files, close, write } = mockDownloadFolder();
+    const receiver = TestBed.runInInjectionContext(() => downloadSignal(uuid));
+    receiver.load(userSecret);
+    getManifest();
+    const first = { ...entry, preview: false };
+    const second = { ...first, slug: 'B'.repeat(72), name: 'second.png' };
+    list([first, second]);
+    close.mockRejectedValueOnce(new DOMException('Write failed', 'UnknownError'));
+    receiver.downloadAll('sequential');
+    await vi.advanceTimersByTimeAsync(0);
+    http.expectOne(download + first.slug).flush(original);
+    const decoded = new Blob(['decoded']);
+    TestWorker.current.finish('decrypt', decoded);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(write).toHaveBeenCalledTimes(2);
+    expect(files.get(first.name)).toBe(decoded);
+    expect(TestWorker.current.jobs).toHaveLength(0);
+    expect(receiver.downloadedCount()).toBe(1);
+    http.expectNone(download + first.slug);
+    const pending = http.expectOne(download + second.slug);
+    receiver.lock();
+    expect(pending.cancelled).toBe(true);
   });
 
   it('skips a file already saved individually and cancels the remaining download on relock', () => {

@@ -1,3 +1,14 @@
+## Release 2.0.2
+
+- New upload batches appear at the top. Files in each batch upload from oldest to newest by last modified time.
+- Select Download to save up to three files at once.
+- Select Sequential to save files in list order. On phones, look for the arrow above three lines.
+- Choose a folder for sequential downloads in supported browsers. Files with matching names get a number to keep both copies.
+- Sequential downloads spend less time waiting between saves while reducing ties in Date modified.
+- Fixed missing files when many downloads finish at once.
+- Snap Copy can retry a failed save without downloading the file again.
+- See what to check when a download link shows no files.
+
 ## Release 2.0.1
 
 - Open the Privacy Policy from Private by Design in the footer or About.

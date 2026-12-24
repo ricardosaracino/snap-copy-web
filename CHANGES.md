@@ -1,6 +1,32 @@
 # Changelog
 
-## Unreleased
+## [2.0.2] - Draft
+
+### Added
+
+- Add **Sequential** beside **Download** for multi-file transfers. Its down arrow above three lines identifies the action on phones. Save files in list order and keep the selected mode through confirmation and retries.
+- Let recipients choose a folder for each sequential batch in supported browsers. Wait for each file to close and number duplicate filenames to preserve existing files. Cancelling the picker leaves the selection and earlier results intact.
+
+### Improved
+
+- Sort each upload batch by last modified time, oldest first. Preserve selection order for ties and show new batches above earlier ones without interrupting the upload queue.
+- Download up to three files at once in Standard and Secure Share. Keep the list stable as transfers finish and move failed files to the top without changing the active batch order.
+- Start the next sequential request immediately. Give consecutive saves separate clock seconds to reduce ties in File Explorer's **Date modified** column. Count transfer and decryption time toward the wait.
+- Explain browser downloads, folder permissions, and local copies in the [Privacy Policy](PRIVACY.md). Refresh the README, architecture diagram, and screenshots.
+- Show guidance about the download URL, expiration, and removed files when a list is empty or fails to load.
+
+### Fixed
+
+- Pace browser save requests across batches and retries so Chromium does not drop files when many small downloads finish at once.
+- Reuse the downloaded bytes for an automatic save retry. Avoid a second request or decryption when only the local write failed.
+
+### Technical Changes
+
+- Separate parallel browser downloads, sequential browser downloads, and folder writes into providers. Keep the two buttons in the download template and serialize Secure Share previews between batches.
+- Share row updates, avoid redundant list copies and lookups, and test save failures, expiry, cancellation, ordering, and retries in both sharing modes.
+- Standardize project formatting and synchronize the application and lockfile versions at 2.0.2.
+
+## [2.0.1] - Draft
 
 ### Added
 

@@ -30,13 +30,14 @@ The footer links to the [Android APK](https://github.com/ricardosaracino/snapcop
 ## Screenshots
 
 These screenshots use sample files and simulated API responses. Select an image to see it at
-full size.
+full size. The [sharing dialog](docs/screenshots/share.png) and the
+[standalone privacy policy](docs/screenshots/privacy-policy.png) are also available.
 
-| Upload and share                                                                                                      | Download selected files                                                                                                          |
-|-----------------------------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------|
-| [![Completed uploads with file sizes and expiration times](docs/screenshots/upload.png)](docs/screenshots/upload.png) | [![Download list with one file unchecked](docs/screenshots/download.png)](docs/screenshots/download.png)                         |
-| **Create a Secure Copy key**                                                                                          | **Review the Privacy Policy**                                                                                                    |
-| [![Secure Copy key and confirmation fields](docs/screenshots/secure-copy.png)](docs/screenshots/secure-copy.png)      | [![Privacy Policy dialog opened from the upload page](docs/screenshots/privacy-dialog.png)](docs/screenshots/privacy-dialog.png) |
+| Upload and share                                                                                                 | Download selected files                                                                                                                 |
+|------------------------------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------|
+| [![Completed uploads in last modified order](docs/screenshots/upload.png)](docs/screenshots/upload.png)          | [![Download and Sequential buttons above a list with one file unchecked](docs/screenshots/download.png)](docs/screenshots/download.png) |
+| **Create a Secure Copy key**                                                                                     | **Review the Privacy Policy**                                                                                                           |
+| [![Secure Copy key and confirmation fields](docs/screenshots/secure-copy.png)](docs/screenshots/secure-copy.png) | [![Privacy Policy dialog opened from the upload page](docs/screenshots/privacy-dialog.png)](docs/screenshots/privacy-dialog.png)        |
 
 ## Getting started
 
@@ -135,10 +136,13 @@ To generate a component with the local CLI, run
 
 ## Architecture
 
-The upload and download components handle the file picker, dialogs and other browser interactions.
+The upload and download components handle file selection, dialogs and other browser interactions.
 The [upload](src/app/upload/upload-signal.ts) and [download](src/app/download/download-signal.ts)
 signals manage queues, retries, cancellation and which actions are available. Both use the
-[`TransferApi`](src/app/api/transfer-api.ts) HTTP contract. The dashed arrows show the paths
+[`TransferApi`](src/app/api/transfer-api.ts) HTTP contract. The download signal selects a
+[download provider](src/app/download/download-provider.ts) for each batch. The provider sets the
+concurrency limit and saves each file after any local decryption. Both sharing modes use the
+same providers, save timing and retry rules. The dashed arrows show the paths
 specific to Secure Share. The API paths assume the default [base URL](#api-configuration).
 
 ```mermaid
@@ -146,6 +150,11 @@ flowchart TD
   App --> settings[EnvironmentSettings]
   Upload --> send[uploadSignal]
   Download --> receive[downloadSignal]
+  receive --> destinations[downloadProviders]
+  destinations -->|Download| parallel[AsyncDownloadProvider]
+  parallel -->|Save through browser| browser[BrowserDownloadProvider]
+  destinations -->|Sequential batch with picker| folder[FolderDownloadProvider]
+  destinations -->|Single file or Sequential without picker| browser
   SupportDialog --> mail[emailSignal]
   send --> settings
   settings --> environment[EnvironmentApi]
@@ -304,10 +313,12 @@ clears its keys and returns to the key prompt. Refresh the download page to see 
 
 ### Upload and share
 
-- Choose or drop files. Uploads start automatically and run one
-  file at a time. New selections appear at the top of the list and join the end of the queue.
-  Within a selection, files keep the order supplied by the picker or drop. A mixed drop uploads
-  individual files and skips folders. Zip a folder to send it as one file.
+- Each drop or picker selection appears above earlier batches. Within each batch, files are
+  listed and uploaded by last modified time, oldest first. Files with the same timestamp keep
+  their selection order. Uploads start automatically and run one at a time. A new batch waits
+  for earlier batches to finish. A mixed drop skips folders. Zip a folder to send it as one file.
+- Sorting uses the original modification times locally. The API listing supplies the download
+  order. A saved file gets a new modification time when it is written to the receiving device.
 - The app keeps the first file for each exact filename, including files with temporary failures.
   To replace a file with another of the same name, remove it first.
 - When public settings are available, the browser skips files that exceed the original file
@@ -355,34 +366,56 @@ temporary image URLs when previews change, files expire or are removed, or you l
 ### Download
 
 The download page loads the group's file list once. It shows filenames, sizes, and available
-thumbnails in the order the API returns them. Reload the page to see later uploads. An empty
-list can mean the files expired or were removed. If the file list fails to load, select **Retry**
-above the error. After Secure Share accepts the key, you can retry the listing without
-entering the key again until you relock the files or the transfer ends.
+thumbnails in the order the API returns them. Reload the page to see later uploads.
+
+If [no files appear](docs/screenshots/download-empty.png), check that the download URL is
+correct. The files may have expired or been removed. If the list fails to load, select **Retry** above the error. After Secure Share accepts the key, you can retry the listing
+without entering the key again until you relock the files or the transfer ends.
 
 - Each available file starts checked. Use the checkbox beside its download button to exclude it.
   Unchecked files show **Ignored** and are skipped by individual downloads, batches, and retries.
   Check the file again to include it. Selection is disabled while transfers are in progress.
-- Use the button beside a checked file to download it individually, even if you already saved it. **Download** above the list skips completed files while any checked files remain unfinished.
-  Each batch follows the order shown when it starts, with a 250 ms pause between files.
-- Each file gets one automatic retry. If both attempts fail, its row moves to the top and the
-  batch carries on with the remaining files. The status shows how many checked files failed.
-  Select **Retry** above the list to download just those files.
+- Use the button beside a checked file to download it individually, even if you already saved it.
+  Both batch buttons skip completed files while any checked files remain unfinished.
+  Each batch starts files in the order shown when you clicked the button.
+  Secure Share finishes any active preview first and resumes previews after the batch.
+- Select **Download** to download up to three files at once. Files can finish out of order.
+  If only one file appears, check the browser's permission for multiple downloads.
+- Select **Sequential** to save one file at a time in list order. On phones, use the down arrow
+  above three stacked lines to the right of **Download**. This button appears for multi-file lists.
+- For sequential downloads of two or more files in a supported browser, choose a folder
+  and allow write access. Snap Copy requests the next file as soon as the previous file closes.
+  If a name is already taken, it adds a number before the extension, such as `photo (1).jpg`.
+  Cancelling the picker leaves the selection and previous results intact. Each batch asks for
+  its own folder.
+- To keep **Date modified** in list order, sequential saves use separate clock seconds. If the
+  next second starts while the file downloads or decrypts, Snap Copy can save it immediately.
+- Without a folder picker, Snap Copy allows 250 ms for the browser to write the file before
+  calculating the next clock second. Fetching starts immediately. The browser controls the
+  actual write time, so the order on disk can vary. Single files always use browser downloads.
+- Each file gets one automatic retry. If only the local save fails, Snap Copy reuses the bytes
+  already in memory. It does not fetch or decrypt them again. If both attempts fail, the row
+  moves to the top and the batch continues in its original order. Select **Retry** to request
+  just the failed files using the last batch's mode.
 - The status above the list counts completed downloads among the checked files, including
   earlier downloads on this page. Ignored files are excluded from progress and download counts.
   Download controls are disabled while transfers are in progress, or when no files are checked.
-- If all checked files have been downloaded or all have failed, **Download** asks before repeating
-  the selection. A file counts as downloaded when the browser receives the save request. If only
-  one file appears, check the browser's permission for multiple downloads.
+- If all checked files have been downloaded or all have failed, either batch button asks
+  before repeating the selection.
 - During bulk downloads, the app tries to keep the device awake using Wake Lock when available,
   or a video fallback otherwise. This isn't guaranteed to work, but downloads continue if the
   request is refused. The app releases sleep prevention when the batch ends or the page is destroyed.
 
-[downloadSignal](src/app/download/download-signal.ts) passes completed files to the
-[browser download helper](src/app/download/browser-download.ts). Standard Share uses the
-attachment name from `Content-Disposition` when available and falls back to the listed name.
-Secure Share uses the locally decrypted name. A file icon takes the place of a missing or
-unreadable preview.
+[AsyncDownloadProvider](src/app/download/async-download.ts) limits concurrent transfers to three
+to keep memory use down and leave connections available for other requests.
+[BrowserDownloadProvider](src/app/download/browser-download.ts) sends at most six save requests
+in any 1.1-second window. This keeps fast batches below Chromium's limit on rapid downloads.
+Normal browser downloads count as completed when Snap Copy sends the save request. The browser
+controls when each file finishes saving to disk.
+[FolderDownloadProvider](src/app/download/folder-download.ts) writes files to the chosen folder.
+Standard Share uses the attachment name from `Content-Disposition` when available and falls
+back to the listed name. Secure Share uses the locally decrypted name. A file icon takes the
+place of a missing or unreadable preview.
 
 ### Transfer progress
 
@@ -767,8 +800,8 @@ changes.
 
 ## Privacy Policy
 
-The [Snap Copy Privacy Policy](PRIVACY.md) explains who can access shared files, how long
-Snap Copy stores them, and how it handles support messages. The
+The [Snap Copy Privacy Policy](PRIVACY.md) explains link access, retention, local copies,
+folder permissions for sequential downloads, and support messages. The
 [standalone page](docs/screenshots/privacy-policy.png) and
 [in-app dialog](docs/screenshots/privacy-dialog.png) display the same text.
 

@@ -13,7 +13,8 @@ import { TransferProgressBar } from '../transfer/transfer-progress-bar/transfer-
 import { resetTransferScroll } from '../transfer/transfer-scroll';
 import { TransferStatus } from '../transfer/transfer-status/transfer-status';
 import { TransferSummary } from '../transfer/transfer-summary/transfer-summary';
-import { downloadSignal } from './download-signal';
+import { DownloadMode } from './download-provider';
+import { DownloadAction, downloadSignal } from './download-signal';
 
 @Component({
   host: {
@@ -86,14 +87,14 @@ export class Download {
     });
   }
 
-  protected onDownloadAll(event: Event): void {
+  protected onDownloadAll(event: Event, mode: DownloadMode): void {
 
     if (!this.downloads.canDownloadAll()) {
       return;
     }
 
     if (!this.downloads.confirmDownloadAll()) {
-      this.startDownloadBatch();
+      this.startDownloadBatch(mode);
 
       return;
     }
@@ -105,15 +106,18 @@ export class Download {
       message: `This will download ${count} selected ${count === 1 ? 'file' : 'files'} again, including files already downloaded.`,
       acceptLabel: 'Download again',
       opener: event.currentTarget,
-      accept: () => this.startDownloadBatch('repeat'),
+      accept: () => this.startDownloadBatch(mode, 'repeat'),
     });
   }
 
-  protected startDownloadBatch(mode: 'remaining' | 'repeat' | 'retry' = 'remaining'): void {
+  protected startDownloadBatch(
+      action: DownloadAction,
+      selection: 'remaining' | 'repeat' = 'remaining',
+  ): void {
 
     if (
       this.destroyRef.destroyed ||
-      !(mode === 'retry' ? this.downloads.canRetry() : this.downloads.canDownloadAll())
+        !(action === 'retry' ? this.downloads.canRetry() : this.downloads.canDownloadAll())
     ) {
       return;
     }
@@ -122,10 +126,10 @@ export class Download {
 
     void this.preventSleep();
 
-    if (mode === 'retry') {
+    if (action === 'retry') {
       this.downloads.retryFailed();
     } else {
-      this.downloads.downloadAll(mode);
+      this.downloads.downloadAll(action, selection);
     }
   }
 

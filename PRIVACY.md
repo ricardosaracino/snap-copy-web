@@ -1,6 +1,6 @@
 # Privacy Policy
 
-Last updated: 2026-12-22
+Last updated: 2026-12-24
 
 You can share files by link or QR code without an account. Uploads start when you choose
 or drop files, unless the queue is paused. Cancel stops the current upload in your
@@ -24,12 +24,27 @@ They need your key to read filenames, view previews, or open files.
 In both modes, Snap Copy can see the transfer identifier, request times, file count, stored
 file sizes, expiration times, and which files have previews.
 
+Your browser uses each file’s last modified time to sort an upload batch. Snap Copy does
+not send this timestamp as a separate field. Files may contain their own dates and other
+metadata.
+
 ## Storage and deletion <!-- #retention -->
 
 Files and generated previews are available for up to one hour after each file finishes
 uploading. Adding or downloading files does not extend earlier deadlines. At expiration,
 Snap Copy stops new downloads and removes the file and its preview during periodic cleanup.
 A download already in progress can still finish.
+
+Download uses your browser’s download manager. If you select Sequential for multiple
+files, your browser may ask you to choose a folder and grant read and write access.
+Snap Copy uses that folder only for this batch. It checks for matching names and adds a
+number to the new filename to keep both copies. It does not send the folder path or
+existing files to the server. If you cancel the folder picker, the batch does not start.
+
+Your browser can keep a download history. Files you save stay on your device until you
+remove them. Relocking a Secure Share or deleting files from Snap Copy cannot erase these
+copies. Secure Share saves decrypted files, so anyone who can open the saved copies can
+read them without the transfer key.
 
 You can remove uploaded files individually or select Delete All on the original upload
 page. After you confirm, the app asks the server to delete each selected file and its
@@ -53,8 +68,7 @@ include it in the link or QR code. Snap Copy cannot recover it. Keep a copy some
 safe and send it separately from the link.
 
 Secure Share clears its keys when the session ends. Recipients can select Relock to close
-the gallery and require the key again. Relocking, deletion, and expiration cannot erase
-copies already saved on a device.
+the gallery and require the key again.
 
 ## Support messages <!-- #support -->
 

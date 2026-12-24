@@ -33,9 +33,13 @@ describe('PrivacyPolicyContent', () => {
       new Date(time.dateTime).toLocaleDateString('en-US', { dateStyle: 'long', timeZone: 'UTC' }),
     );
     const storage = element.querySelectorAll('[aria-labelledby="policy-retention"] p');
-    expect(storage).toHaveLength(2);
+    expect(storage).toHaveLength(4);
     expect(storage[0].textContent).toContain('Files and generated previews');
-    expect(storage[1].textContent).toContain('You can remove uploaded files');
+    expect(storage[1].textContent).toContain('choose a folder');
+    expect(storage[1].textContent).toContain('only for this batch');
+    expect(storage[1].textContent).toContain('the batch does not start');
+    expect(storage[2].textContent).toContain('Secure Share saves decrypted files');
+    expect(storage[3].textContent).toContain('You can remove uploaded files');
 
     const contact = element.querySelector('[aria-labelledby="policy-contact"] p')!;
     expect(contact.textContent.replace(/\s+/g, ' ')).toContain(

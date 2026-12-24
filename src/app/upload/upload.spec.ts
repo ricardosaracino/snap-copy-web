@@ -431,49 +431,50 @@ describe('Upload', () => {
   }
 
   it.each(['picker', 'drop'] as const)(
-    'prepends batches from the %s and uploads them in arrival and selection order',
+    'prepends each %s batch and uploads it oldest first after earlier batches',
     async (source) => {
       const firstBatch = [
-        new File([], 'z.txt', { lastModified: 2000 }),
-        new File([], 'a.txt', { lastModified: 4000 }),
-        new File([], 'm.txt', { lastModified: 1000 }),
+        new File([], 'a.txt', { type: 'text/plain', lastModified: 4000 }),
+        new File([], 'z.txt', { type: 'text/plain', lastModified: 2000 }),
+        new File([], 'm.pdf', { type: 'application/pdf', lastModified: 2500 }),
       ];
       const secondBatch = [
-        new File([], 'b.txt', { lastModified: 3000 }),
-        new File([], 'c.txt', { lastModified: 500 }),
+        new File([], 'b.txt', { type: 'text/plain', lastModified: 3000 }),
+        new File([], 'c.pdf', { type: 'application/pdf', lastModified: 500 }),
       ];
       const thirdBatch = [
         new File([], 'y.txt', { lastModified: 8000 }),
         new File([], 'x.txt', { lastModified: 7000 }),
       ];
+      const firstByDate = [firstBatch[1], firstBatch[2], firstBatch[0]];
+      const queue = [...firstByDate, secondBatch[1], secondBatch[0], thirdBatch[1], thirdBatch[0]];
       const addFiles = source === 'picker' ? select : drop;
       addFiles(...firstBatch);
       const first = uploadRequest('z.txt');
       await fixture.whenStable();
-      expect(displayedFileGroups()).toEqual([['z.txt', 'a.txt', 'm.txt']]);
+      expect(displayedFileGroups()).toEqual([['z.txt', 'm.pdf', 'a.txt']]);
       const firstRow = fileRow('z.txt');
       expectRemoveButton('z.txt', { loading: true, disabled: true });
 
       fixture.detectChanges();
       fixture.detectChanges();
-      expect(uploader.files).toEqual(firstBatch);
-      expect(displayedFileGroups()).toEqual([['z.txt', 'a.txt', 'm.txt']]);
+      expect(uploader.files).toEqual(firstByDate);
+      expect(displayedFileGroups()).toEqual([['z.txt', 'm.pdf', 'a.txt']]);
 
       addFiles(...secondBatch);
       await fixture.whenStable();
-      expect(displayedFileGroups()).toEqual([['b.txt', 'c.txt', 'z.txt', 'a.txt', 'm.txt']]);
+      expect(displayedFileGroups()).toEqual([['c.pdf', 'b.txt', 'z.txt', 'm.pdf', 'a.txt']]);
       addFiles(...thirdBatch);
       await fixture.whenStable();
-      const displayed = ['y.txt', 'x.txt', 'b.txt', 'c.txt', 'z.txt', 'a.txt', 'm.txt'];
-      expect(uploader.files).toEqual([...firstBatch, ...secondBatch, ...thirdBatch]);
+      const displayed = ['x.txt', 'y.txt', 'c.pdf', 'b.txt', 'z.txt', 'm.pdf', 'a.txt'];
+      expect(uploader.files).toEqual(queue);
       expect(displayedFileGroups()).toEqual([displayed]);
       expect(fileRow('z.txt')).toBe(firstRow);
       expectRemoveButton('z.txt', { loading: true, disabled: true });
       http.expectNone(() => true);
 
       succeedRequest(first);
-      const remaining = [firstBatch[1], firstBatch[2], ...secondBatch, ...thirdBatch];
-      for (const file of remaining) {
+      for (const file of queue.slice(1)) {
         const request = uploadRequest(file.name);
         http.expectNone(() => true);
         await fixture.whenStable();
@@ -486,40 +487,42 @@ describe('Upload', () => {
 
       await fixture.whenStable();
       expect(uploader.files).toEqual([]);
-      expect(uploader.uploadedFiles).toEqual([...firstBatch, ...secondBatch, ...thirdBatch]);
+      expect(uploader.uploadedFiles).toEqual(queue);
       expect(displayedFileGroups()).toEqual([displayed]);
       expect(fileRow('z.txt')).toBe(firstRow);
       expectStatus('7 of 7 files uploaded · 0 failed');
     },
   );
 
-  it('preserves selection order through upload failures and retries', async () => {
+  it('preserves selection order for equal dates through upload failures and retries', async () => {
     const first = new File([], 'z.txt', { lastModified: 1000 });
     const second = new File([], 'a.txt', { lastModified: 1000 });
     const oldest = new File([], 'oldest.txt', { lastModified: 0 });
+    const displayed = ['oldest.txt', 'z.txt', 'a.txt'];
     select(first, second, oldest);
     await fixture.whenStable();
-    expect(uploader.files).toEqual([first, second, oldest]);
-    expect(displayedFileGroups()).toEqual([['z.txt', 'a.txt', 'oldest.txt']]);
+    expect(uploader.files).toEqual([oldest, first, second]);
+    expect(displayedFileGroups()).toEqual([displayed]);
 
+    succeed(oldest);
     failUpload(first.name);
-    succeed(second, oldest);
+    succeed(second);
     await fixture.whenStable();
-    expect(displayedFileGroups()).toEqual([['z.txt', 'a.txt', 'oldest.txt']]);
+    expect(displayedFileGroups()).toEqual([displayed]);
     const failedRow = fileRow(first.name);
 
     retryButton().click();
     succeed(first);
     await fixture.whenStable();
-    expect(displayedFileGroups()).toEqual([['z.txt', 'a.txt', 'oldest.txt']]);
+    expect(displayedFileGroups()).toEqual([displayed]);
     expect(fileRow(first.name)).toBe(failedRow);
     expect(failedRow.textContent).toContain('Completed');
 
     fixture.detectChanges();
     fixture.detectChanges();
     expect(uploader.files).toEqual([]);
-    expect(uploader.uploadedFiles).toEqual([second, oldest, first]);
-    expect(displayedFileGroups()).toEqual([['z.txt', 'a.txt', 'oldest.txt']]);
+    expect(uploader.uploadedFiles).toEqual([oldest, second, first]);
+    expect(displayedFileGroups()).toEqual([displayed]);
   });
 
   it('retries failures in original batch and file order after queued work without moving rows', async () => {
@@ -528,25 +531,24 @@ describe('Upload', () => {
       new File([], 'a-older.txt', { lastModified: 2000 }),
     ];
     const secondBatch = [
-      new File([], 'b-newer.txt', { lastModified: 1000 }),
+      new File([], 'b-newer.txt', { lastModified: 4000 }),
       new File([], 'b-older.txt', { lastModified: 0 }),
     ];
     select(...firstBatch);
     drop(...secondBatch);
-    const retryOrder = [...firstBatch, ...secondBatch];
+    const retryOrder = [firstBatch[1], firstBatch[0], secondBatch[1], secondBatch[0]];
     for (const file of retryOrder) {
       failUpload(file.name);
     }
     await fixture.whenStable();
-    expect(displayedFileGroups()).toEqual([
-      ['b-newer.txt', 'b-older.txt', 'a-newer.txt', 'a-older.txt'],
-    ]);
+    const batches = ['b-older.txt', 'b-newer.txt', 'a-older.txt', 'a-newer.txt'];
+    expect(displayedFileGroups()).toEqual([batches]);
 
-    const waiting = new File([], 'waiting.txt');
+    const waiting = new File([], 'waiting.txt', { lastModified: 5000 });
     select(waiting);
     const active = uploadRequest(waiting.name);
     await fixture.whenStable();
-    const displayed = ['waiting.txt', 'b-newer.txt', 'b-older.txt', 'a-newer.txt', 'a-older.txt'];
+    const displayed = [waiting.name, ...batches];
     retryButton().click();
     uploader.uploadHandler.emit({ files: uploader.files });
     http.expectNone(() => true);
@@ -1340,9 +1342,9 @@ describe('Upload', () => {
   });
 
   it('lets the API enforce size limits and continues with the other unique files', async () => {
-    const accepted = new File(['a'], 'accepted.txt');
-    const duplicate = new File(['a'], 'accepted.txt');
-    const tooLarge = new File([], 'too-large.bin');
+    const accepted = new File(['a'], 'accepted.txt', { lastModified: 2 });
+    const duplicate = new File(['a'], 'accepted.txt', { lastModified: 3 });
+    const tooLarge = new File([], 'too-large.bin', { lastModified: 1 });
     Object.defineProperty(tooLarge, 'size', { value: 100_000_001 });
 
     select(tooLarge, accepted, duplicate);
@@ -1559,11 +1561,11 @@ describe('Upload', () => {
         new File(['a'], 'first.txt', { lastModified: 2000 }),
         new File(['b'], 'second.txt', { lastModified: 1000 }),
       );
-      failUpload('first.txt');
       failUpload('second.txt');
+      failUpload('first.txt');
       await fixture.whenStable();
-      expectUploadFailure('first.txt', 'second.txt');
-      expect(displayedFileGroups()).toEqual([['first.txt', 'second.txt']]);
+      expectUploadFailure('second.txt', 'first.txt');
+      expect(displayedFileGroups()).toEqual([['second.txt', 'first.txt']]);
 
       await confirmDeletion(removeButton(removed), 'Remove');
       await fixture.whenStable();
@@ -1605,9 +1607,9 @@ describe('Upload', () => {
   it.each(['Cancel', 'Escape', 'Close'] as const)(
     'dismisses Delete all with %s and leaves the paused list untouched',
     async (action) => {
-      const completed = new File([], 'uploaded.txt');
-      const pending = new File([], 'pending.txt');
-      select(completed, pending);
+      const completed = new File([], 'uploaded.txt', { lastModified: 1000 });
+      const pending = new File([], 'pending.txt', { lastModified: 2000 });
+      select(pending, completed);
       succeed(completed);
       const active = uploadRequest(pending.name);
       await fixture.whenStable();
@@ -1695,11 +1697,14 @@ describe('Upload', () => {
     http.expectNone(() => true);
   });
 
-  it('deletes completed files one at a time from the bottom of the displayed batches', async () => {
-    const [a, b, c, d] = ['a', 'b', 'c', 'd'].map((name) => new File([], name + '.txt'));
+  it('deletes completed files one at a time from the bottom of the date-sorted list', async () => {
+    const a = new File([], 'a.txt', { lastModified: 3000 });
+    const b = new File([], 'b.txt', { lastModified: 1000 });
+    const c = new File([], 'c.txt', { lastModified: 2000 });
+    const d = new File([], 'd.txt', { lastModified: 4000 });
     expect(deleteAllButton()).toBeNull();
     select(a, b);
-    succeed(a, b);
+    succeed(b, a);
     select(c, d);
     await fixture.whenStable();
     expect(deleteAllButton()).toBeNull();
@@ -1715,8 +1720,8 @@ describe('Upload', () => {
     ).not.toBe(0);
     await confirmDeletion(button, 'Delete All');
 
-    const rows = [c, d, a, b];
-    for (const file of [b, a, d, c]) {
+    const rows = [c, d, b, a];
+    for (const file of [a, b, d, c]) {
       await fixture.whenStable();
       expect(displayedFileGroups()).toEqual([rows.map((row) => row.name)]);
       expectRemoveButton(file.name, { loading: true, disabled: true });
@@ -1746,7 +1751,7 @@ describe('Upload', () => {
 
   it('clears failed and paused files locally and deletes the completed file in order', async () => {
     const [failed, completed, interrupted, waiting] = ['a', 'b', 'c', 'd'].map(
-      (name) => new File([], name + '.txt'),
+      (name) => new File([], name + '.txt', { lastModified: 1000 }),
     );
     select(failed, completed, interrupted, waiting);
     failUpload(failed.name);
@@ -1790,8 +1795,8 @@ describe('Upload', () => {
   });
 
   it('keeps a failed deletion for retry and continues with the remaining files', async () => {
-    const a = new File([], 'a.txt');
-    const b = new File([], 'b.txt');
+    const a = new File([], 'a.txt', { lastModified: 1000 });
+    const b = new File([], 'b.txt', { lastModified: 2000 });
     select(a, b);
     succeed(a, b);
     await fixture.whenStable();
@@ -1810,8 +1815,8 @@ describe('Upload', () => {
   });
 
   it('stops Delete all when the page is hidden without starting the next request', async () => {
-    const a = new File([], 'a.txt');
-    const b = new File([], 'b.txt');
+    const a = new File([], 'a.txt', { lastModified: 1000 });
+    const b = new File([], 'b.txt', { lastModified: 2000 });
     select(a, b);
     succeed(a, b);
     await fixture.whenStable();
@@ -1874,12 +1879,12 @@ describe('Upload', () => {
   });
 
   it.each([
-    { name: 'a.txt', encoded: 'YS50eHQ', remaining: ['b.txt', 'c.txt'] },
-    { name: 'b.txt', encoded: 'Yi50eHQ', remaining: ['a.txt', 'c.txt'] },
-    { name: 'c.txt', encoded: 'Yy50eHQ', remaining: ['a.txt', 'b.txt'] },
+    { name: 'a.txt', encoded: 'YS50eHQ' },
+    { name: 'b.txt', encoded: 'Yi50eHQ' },
+    { name: 'c.txt', encoded: 'Yy50eHQ' },
   ])(
-    'keeps batch row order while deleting $name and allows retry on failure',
-    async ({ name, encoded, remaining }) => {
+    'keeps date order while deleting $name and allows retry on failure',
+    async ({ name, encoded }) => {
       const earlier = new File([], 'earlier.txt', { lastModified: 0 });
       select(earlier);
       succeed(earlier);
@@ -1888,19 +1893,21 @@ describe('Upload', () => {
         new File(['contents'], 'b.txt', { lastModified: 0 }),
         new File(['contents'], 'c.txt', { lastModified: 1000 }),
       ];
-      const completed = [earlier, ...files];
+      const byDate = [files[1], files[2], files[0]];
+      const completed = [earlier, ...byDate];
       const remainingFiles = completed.filter((file) => file.name !== name);
+      const displayed = ['b.txt', 'c.txt', 'a.txt', 'earlier.txt'];
       select(...files);
-      succeed(...files);
+      succeed(...byDate);
       await fixture.whenStable();
-      expect(displayedFileGroups()).toEqual([['a.txt', 'b.txt', 'c.txt', 'earlier.txt']]);
+      expect(displayedFileGroups()).toEqual([displayed]);
       expectStatus('4 of 4 files uploaded · 0 failed');
 
       await confirmDeletion(removeButton(name), 'Delete');
       expect(uploader.uploadedFiles).toEqual(completed);
       const deletion = http.expectOne({ method: 'DELETE', url: `/api/v2/upload/${uuid}/${encoded}` });
       await fixture.whenStable();
-      expect(displayedFileGroups()).toEqual([['a.txt', 'b.txt', 'c.txt', 'earlier.txt']]);
+      expect(displayedFileGroups()).toEqual([displayed]);
       expectRemoveButton(name, { loading: true, disabled: true });
       expectStatus('4 of 4 files uploaded · 0 failed');
       deletion.error(new ProgressEvent('error'));
@@ -1908,7 +1915,7 @@ describe('Upload', () => {
 
       expect(uploader.uploadedFiles).toEqual(completed);
       expectStatus('4 of 4 files uploaded · 0 failed');
-      expect(displayedFileGroups()).toEqual([['a.txt', 'b.txt', 'c.txt', 'earlier.txt']]);
+      expect(displayedFileGroups()).toEqual([displayed]);
       expect(fileRow(name).querySelector('button')?.disabled).toBe(false);
       expect(chooseButton().disabled).toBe(false);
       expect(element.querySelector('p-fileupload [role="alert"]')?.textContent).toContain(
@@ -1928,7 +1935,7 @@ describe('Upload', () => {
       });
       await fixture.whenStable();
       expect(uploader.uploadedFiles).toEqual(remainingFiles);
-      expect(displayedFileGroups()).toEqual([[...remaining, 'earlier.txt']]);
+      expect(displayedFileGroups()).toEqual([displayed.filter((filename) => filename !== name)]);
       expectStatus('3 of 3 files uploaded · 0 failed');
       expect(element.querySelector('app-transfer-message [role="alert"]')).toBeNull();
     },
@@ -1966,7 +1973,7 @@ describe('Upload', () => {
   );
 
   it.each(['uploaded', 'failed'] as const)(
-    'adds the same File object to a new top batch after its %s row is removed',
+    'adds the same file as a new batch after its %s row is removed',
     async (status) => {
       const original = new File([], 'a.txt', { lastModified: 0 });
       const other = new File([], 'b.txt', { lastModified: 1000 });

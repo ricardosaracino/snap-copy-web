@@ -82,7 +82,7 @@ export class Upload {
 
   protected readonly upload = uploadSignal(uuidv4());
 
-  // The widget keeps pending files in arrival order. Display newer selections first.
+  // The queue finishes earlier batches first. The list shows the latest batch at the top.
   protected readonly displayFiles = signal<readonly PreviewFile[]>([]);
 
   protected readonly shareDialogVisible = signal(false);
@@ -175,7 +175,9 @@ export class Upload {
 
     this.clearFeedback(folders.size > 0);
 
-    const accepted = this.upload.filterSelection(currentFiles.filter((file) => !folders.has(file)));
+    const accepted = this.upload.filterSelection(
+      folders.size ? currentFiles.filter((file) => !folders.has(file)) : currentFiles,
+    );
 
     const known = new Set(this.displayFiles());
 
@@ -195,11 +197,18 @@ export class Upload {
         continue;
       }
 
-      currentFiles[count++] = file;
-
-      if (!known.has(file)) {
+      if (known.has(file)) {
+        currentFiles[count++] = file;
+      } else {
         added.push(file);
       }
+    }
+
+    // Stable sorting keeps equal timestamps in selection order, including on retry.
+    added.sort((a, b) => a.lastModified - b.lastModified);
+
+    for (const file of added) {
+      currentFiles[count++] = file;
     }
 
     currentFiles.length = count;
