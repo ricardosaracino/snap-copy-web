@@ -19,8 +19,7 @@ export class BrowserDownloadProvider implements DownloadProvider {
 
   private readonly saveTimes: number[] = [];
 
-  constructor(private readonly document: Document) {
-  }
+  constructor(private readonly document: Document) {}
 
   save(blob: Blob, filename: string): Observable<void> {
 

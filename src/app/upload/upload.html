@@ -39,30 +39,40 @@
       <app-transfer-message severity="warn">{{ error }}</app-transfer-message>
     }
 
-    @let shareLabel = upload.secure ? 'Secure Share' : 'Standard Share';
+    @let chooseLabel = 'Choose Files';
+    @let retryLabel = 'Retry Upload';
     <p-fileupload
       #uploader
       (drop)="$event.preventDefault()"
       (onRemove)="onRemoveFile($event.file)"
       (onSelect)="onSelect($event)"
       (uploadHandler)="onRetry($event)"
+      [chooseLabel]="chooseLabel"
       [customUpload]="true"
       [disabled]="upload.deleting()"
       [multiple]="true"
       [pt]="{
         root: { class: 'flex grow flex-col rounded-lg' },
         header: {
-          class: 'flex-wrap px-3 pt-4 max-md:[&_button]:size-10.5 max-md:[&_button]:p-0 max-md:[&_.p-button-label]:sr-only sm:px-8 sm:pt-8',
+          class: 'flex-wrap px-3 pt-4 max-toolbar:[&_button]:size-10.5 max-toolbar:[&_button]:p-0 max-toolbar:[&_.p-button-label]:sr-only sm:px-8 sm:pt-8',
         },
         content: { class: 'min-h-40 grow max-[360px]:px-2' },
-        pcChooseButton: { root: { title: 'Choose files' }, icon: { 'aria-hidden': 'true' } },
-        pcUploadButton: { root: { title: 'Retry failed uploads' }, icon: { 'aria-hidden': 'true' } },
+        input: { 'aria-label': chooseLabel },
+        pcChooseButton: {
+          root: { title: chooseLabel, 'aria-label': chooseLabel },
+          icon: { 'aria-hidden': 'true' },
+        },
+        pcUploadButton: {
+          root: { title: 'Retry failed uploads', 'aria-label': retryLabel },
+          icon: { 'aria-hidden': 'true' },
+        },
       }"
       [showCancelButton]="false"
-      [uploadButtonProps]="retryButtonOptions()"
+      [uploadButtonProps]="{ disabled: !upload.canRetry() }"
+      [uploadLabel]="retryLabel"
+      chooseIcon="pi pi-folder"
       class="flex grow flex-col"
       uploadIcon="pi pi-refresh"
-      uploadLabel="Retry"
     >
       <ng-template #toolbar>
         @let paused = upload.paused();
@@ -79,7 +89,7 @@
               ariaLabel="Delete all files"
               icon="pi pi-trash"
               label="Delete All"
-              styleClass="md:min-w-30.5"
+              styleClass="toolbar:min-w-30.5"
               type="button"
             />
           }
@@ -91,32 +101,17 @@
               [icon]="paused ? 'pi pi-angle-double-right' : 'pi pi-times'"
               [label]="queueLabel"
               [pt]="{ root: { title: queueLabel }, icon: { 'aria-hidden': 'true' } }"
-              styleClass="md:min-w-30.5"
+              styleClass="toolbar:min-w-30.5"
               type="button"
             />
           }
-          <p-button
-            #shareButton
-            (onClick)="shareDialogVisible.set(true)"
+          <app-share-dialog
             [disabled]="!upload.canShare()"
-            [label]="shareLabel"
             [loading]="upload.uploading()"
-            [pt]="{
-              root: { title: shareLabel, 'aria-haspopup': 'dialog' },
-              icon: { 'aria-hidden': 'true' },
-            }"
-            icon="pi pi-share-alt"
-            type="button"
+            [secure]="upload.secure"
+            [uuid]="upload.uuid()"
           />
         </div>
-
-        <app-share-dialog
-          (hidden)="shareButton.el.nativeElement.querySelector('button')?.focus()"
-          [(visible)]="shareDialogVisible"
-          [uuid]="upload.uuid()"
-          [secure]="upload.secure"
-          class="absolute"
-        />
       </ng-template>
 
       <ng-template #empty>
@@ -155,13 +150,18 @@
         @if (completed > 0 && upload.manifestStatus() === 'failed') {
           <app-transfer-message severity="error">
             <span class="flex flex-wrap items-center gap-2">
-              <span>Could not save the encryption details. Retry to enable sharing.</span>
+              <span>Could not save the encryption details. Select {{ retryLabel }} to enable sharing.</span>
               <p-button
                 (onClick)="upload.retryManifest()"
                 [disabled]="upload.deleting()"
-                [pt]="{ icon: { 'aria-hidden': 'true' } }"
+                [label]="retryLabel"
+                [pt]="{
+                  root: { title: 'Retry saving encryption details' },
+                  icon: { 'aria-hidden': 'true' },
+                }"
+                ariaLabel="Retry Upload for Secure Share"
                 icon="pi pi-refresh"
-                label="Retry Secure Share"
+                styleClass="font-normal max-toolbar:size-10.5 max-toolbar:p-0 max-toolbar:[&_.p-button-label]:sr-only"
                 type="button"
               />
             </span>
@@ -178,7 +178,7 @@
         @for (failure of upload.failures(); track failure.file) {
           <app-transfer-message severity="error">
             Failure {{ failure.file.name }} ·
-            {{ failure.message || 'Select Retry to upload this file again.' }}
+            {{ failure.message || 'Select Retry Upload.' }}
           </app-transfer-message>
         }
 
@@ -240,6 +240,7 @@
         <li>
           <span class="font-semibold">Scan</span>
           <p class="mt-2 mb-0 text-muted-color">
+            @let shareLabel = upload.secure ? 'Secure Share' : 'Standard Share';
             Select {{ shareLabel }} after uploading, then scan the QR code with your phone's camera.
           </p>
         </li>

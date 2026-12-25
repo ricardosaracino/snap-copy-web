@@ -322,6 +322,15 @@ describe('App', () => {
     expect(element.querySelector('app-upload input[type="file"]')).not.toBeNull();
   });
 
+  async function submitTransferKey(): Promise<void> {
+    for (const field of element.querySelectorAll<HTMLInputElement>('app-key-field input:enabled')) {
+      field.value = 'test transfer key';
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    await fixture.whenStable();
+    element.querySelector<HTMLButtonElement>('app-transfer-key-prompt button[type="submit"]')!.click();
+  }
+
   it('shows the share icon with the matching title and label for each upload mode', async () => {
     const router = TestBed.inject(Router);
     const uploadText = () =>
@@ -342,15 +351,7 @@ describe('App', () => {
     await router.navigateByUrl('/secure');
     await fixture.whenStable();
     expectTitle('Secure Copy | Snap Copy');
-    for (const id of ['transfer-key', 'transfer-key-confirm']) {
-      const field = element.querySelector<HTMLInputElement>(`#${id}`)!;
-      field.value = 'test transfer key';
-      field.dispatchEvent(new Event('input', { bubbles: true }));
-    }
-    await fixture.whenStable();
-    element
-      .querySelector<HTMLButtonElement>('app-transfer-key-prompt button[type="submit"]')!
-      .click();
+    await submitTransferKey();
     TestWorker.current.finish('create', manifestFixture);
     await fixture.whenStable();
     expectTitle(standardTitle);
@@ -405,11 +406,9 @@ describe('App', () => {
     await router.navigateByUrl('/secure/download/' + uuid);
     await fixture.whenStable();
     expectTitle('Secure Copy | Snap Copy');
+    expect(element.querySelector('app-download app-share-dialog')).toBeNull();
     const unlock = async () => {
-      element.querySelector<HTMLInputElement>('#transfer-key')!.value = 'test transfer key';
-      element
-        .querySelector<HTMLButtonElement>('app-transfer-key-prompt button[type="submit"]')!
-        .click();
+      await submitTransferKey();
       TestWorker.current.finish('unlock', null);
       TestWorker.current.finish('names', ['report.pdf']);
       await fixture.whenStable();
@@ -452,6 +451,21 @@ describe('App', () => {
     expectTitle('Download Files | Snap Copy');
     expect(gallery()?.textContent).toContain('report.pdf');
     expect(relock()).not.toBeNull();
+
+    const [share, lock] = gallery()!.querySelectorAll('button');
+    expect(share.textContent.trim()).toBe('Secure Share');
+    expect(lock).toBe(relock());
+    share.click();
+    await fixture.whenStable();
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+    expect(dialog.querySelector<HTMLAnchorElement>('a')?.href).toBe(
+      new URL('secure/download/' + uuid, document.baseURI).href,
+    );
+    expect(dialog.textContent).toContain('Send the transfer key separately from the link.');
+    window.dispatchEvent(new Event('pagehide'));
+    await fixture.whenStable();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(gallery()).toBeNull();
   });
 
   it('retries a secure listing without another key and keeps undated rows visible as expired', async () => {
@@ -460,17 +474,17 @@ describe('App', () => {
     const list = { method: 'GET', url: '/api/v2' + path };
     await TestBed.inject(Router).navigateByUrl(path);
     await fixture.whenStable();
-    element.querySelector<HTMLInputElement>('#transfer-key')!.value = 'test transfer key';
-    element.querySelector<HTMLButtonElement>('app-transfer-key-prompt button[type="submit"]')!.click();
+    await submitTransferKey();
     TestWorker.current.finish('unlock', null);
     http.expectOne(list).error(new ProgressEvent('error'));
     await fixture.whenStable();
     const gallery = element.querySelector('app-download')!;
     expect(gallery.textContent).toContain('Could not load the file list.');
     expect(gallery.querySelector('app-transfer-key-prompt')).toBeNull();
-    const [retry, relock] = gallery.querySelectorAll('button');
-    expect(retry.textContent.trim()).toBe('Retry');
-    expect(retry.getAttribute('aria-label')).toBe('Retry loading files');
+    const [relock, retry] = gallery.querySelectorAll('button');
+    expect(retry.textContent.trim()).toBe('Retry Download');
+    expect(retry.getAttribute('aria-label')).toBe('Retry Download');
+    expect(retry.title).toBe('Retry loading files');
     expect(retry.classList).not.toContain('p-button-outlined');
     expect(relock.getAttribute('aria-label')).toBe('Relock files');
     retry.click();
@@ -483,7 +497,7 @@ describe('App', () => {
     TestWorker.current.finish('names', ['photo.jpg']);
     await fixture.whenStable();
     expect(unlock).toHaveBeenCalledOnce();
-    expect(gallery.querySelector('button[aria-label="Retry loading files"]')).toBeNull();
+    expect(gallery.querySelector('button[aria-label="Retry Download"]')).toBeNull();
     const row = gallery.querySelector('li')!;
     expect(row.textContent).toContain('photo.jpg');
     expect(row.querySelector('app-transfer-status')?.textContent.trim()).toBe('Expired');

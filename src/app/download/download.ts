@@ -6,6 +6,7 @@ import { Card } from '@openng/optimus-ui/card';
 import NoSleepApp from 'no-sleep-app';
 import { FileDetails } from '../files/file-details/file-details';
 import { syncSecureTransferTitle } from '../page-seo';
+import { ShareDialog } from '../transfer/share-dialog/share-dialog';
 import { TransferConfirmationDialog } from '../transfer/transfer-confirmation-dialog/transfer-confirmation-dialog';
 import { TransferKeyPrompt } from '../transfer/transfer-key-prompt/transfer-key-prompt';
 import { TransferMessage } from '../transfer/transfer-message/transfer-message';
@@ -27,6 +28,7 @@ import { DownloadAction, downloadSignal } from './download-signal';
     Button,
     Card,
     FileDetails,
+    ShareDialog,
     TransferConfirmationDialog,
     TransferKeyPrompt,
     TransferMessage,
@@ -111,13 +113,13 @@ export class Download {
   }
 
   protected startDownloadBatch(
-      action: DownloadAction,
-      selection: 'remaining' | 'repeat' = 'remaining',
+    action: DownloadAction,
+    selection: 'remaining' | 'repeat' = 'remaining',
   ): void {
 
     if (
       this.destroyRef.destroyed ||
-        !(action === 'retry' ? this.downloads.canRetry() : this.downloads.canDownloadAll())
+      !(action === 'retry' ? this.downloads.canRetry() : this.downloads.canDownloadAll())
     ) {
       return;
     }

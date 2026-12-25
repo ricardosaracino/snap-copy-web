@@ -22,7 +22,7 @@
   </div>
   <form
     #prompt
-    (input)="updateConfirmation(key.input.value, confirmation.input.value)"
+    (input)="updateKey(key.input.value, confirmation.input.value)"
     (submit)="submit($event, key.input, confirmation.input)"
     autocomplete="off"
     data-protonpass-ignore="true"
@@ -58,7 +58,7 @@
         [disabled]="!creating() || busy()"
         [invalid]="validation()?.field === 'confirmation'"
         [(visible)]="confirmationVisible"
-        (blurred)="updateConfirmation(key.input.value, confirmation.input.value, true)"
+        (blurred)="updateKey(key.input.value, confirmation.input.value, true)"
       />
     </div>
     @if (validation()?.message || error(); as message) {
@@ -82,7 +82,7 @@
       }
       <button
         type="submit"
-        [disabled]="busy() || (creating() && !confirmed())"
+        [disabled]="busy() || !canContinue()"
         [attr.aria-busy]="busy()"
         class="border-0 px-1 py-3 font-semibold disabled:opacity-60"
         pButton

@@ -57,10 +57,10 @@ describe('uploadError', () => {
   });
 
   it.each([
-    [0, 'No response received. Check your connection and select Retry.'],
-    [408, 'The upload timed out. Select Retry.'],
+    [0, 'No response received. Check your connection and select Retry Upload.'],
+    [408, 'The upload timed out. Select Retry Upload.'],
     [502, 'The upload service is unavailable. Try again later.'],
-    [504, 'The upload timed out. Select Retry.'],
+    [504, 'The upload timed out. Select Retry Upload.'],
   ] as const)('keeps transport failures retryable for status %i', (status, message) => {
     const response = new HttpErrorResponse({ status, error: { statusCode: 413 } });
     expect(uploadError(response)).toEqual({ status: 'failed', message });

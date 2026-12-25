@@ -1,5 +1,20 @@
+@let shareLabel = secure() ? 'Secure Share' : 'Standard Share';
+<p-button
+  #shareButton
+  (onClick)="visible.set(true)"
+  [disabled]="disabled()"
+  [label]="shareLabel"
+  [loading]="loading()"
+  [pt]="{
+    root: { title: shareLabel, 'aria-haspopup': 'dialog' },
+    icon: { 'aria-hidden': 'true' },
+  }"
+  icon="pi pi-share-alt"
+  type="button"
+/>
+
 <p-dialog
-  (onHide)="hidden.emit()"
+  (onHide)="shareButton.el.nativeElement.querySelector('button')?.focus()"
   [(visible)]="visible"
   [blockScroll]="true"
   [draggable]="false"

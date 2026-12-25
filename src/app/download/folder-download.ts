@@ -8,8 +8,7 @@ export class FolderDownloadProvider implements DownloadProvider {
   // The writable stream has already closed when save completes.
   readonly writeGraceMs = 0;
 
-  constructor(private readonly folder: FileSystemDirectoryHandle) {
-  }
+  constructor(private readonly folder: FileSystemDirectoryHandle) {}
 
   save(blob: Blob, filename: string): Observable<void> {
 

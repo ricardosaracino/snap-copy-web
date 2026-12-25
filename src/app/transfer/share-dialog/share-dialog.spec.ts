@@ -39,6 +39,14 @@ describe('ShareDialog', () => {
     vi.restoreAllMocks();
   });
 
+  async function openShare(): Promise<HTMLButtonElement> {
+    await fixture.whenStable();
+    const button = (fixture.nativeElement as HTMLElement).querySelector('button')!;
+    button.click();
+    await fixture.whenStable();
+    return button;
+  }
+
   it('defers the download URL and QR code while closed, including during prerendering', async () => {
     const baseUri = vi.spyOn(document, 'baseURI', 'get').mockReturnValue('about:blank');
 
@@ -49,10 +57,13 @@ describe('ShareDialog', () => {
     expect(fixture.debugElement.query(By.directive(QrCodeStub))).toBeNull();
   });
 
-  it.each([false, true])('labels the QR dialog with its heading (secure=%s)', async (secure) => {
+  it.each([false, true])('labels the share button and QR dialog (secure=%s)', async (secure) => {
     fixture.componentRef.setInput('secure', secure);
-    fixture.componentRef.setInput('visible', true);
-    await fixture.whenStable();
+    const button = await openShare();
+    expect(button.title).toBe(secure ? 'Secure Share' : 'Standard Share');
+    expect(button.textContent.trim()).toBe(button.title);
+    expect(button.querySelector('.pi-share-alt')?.getAttribute('aria-hidden')).toBe('true');
+    expect(button.getAttribute('aria-haspopup')).toBe('dialog');
 
     const dialog = document.querySelector<HTMLElement>('[role="dialog"][aria-modal="true"]')!;
     const heading = dialog.querySelector('h2')!;
@@ -62,12 +73,24 @@ describe('ShareDialog', () => {
     expect(dialog.getAttribute('aria-labelledby')).toBe(heading.id);
   });
 
+  it('closes the QR dialog when the link changes or sharing becomes unavailable', async () => {
+    await openShare();
+    fixture.componentRef.setInput('uuid', 'next-group');
+    await fixture.whenStable();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    const button = await openShare();
+    expect(document.querySelector('[role="dialog"] a')?.textContent).toContain('/download/next-group');
+    fixture.componentRef.setInput('disabled', true);
+    await fixture.whenStable();
+    expect(button.disabled).toBe(true);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
   it('shares a secure path without the transfer key in the link or QR code', async () => {
     vi.spyOn(document, 'baseURI', 'get').mockReturnValue('https://snapcopy.example/');
     fixture.componentRef.setInput('secure', true);
     fixture.componentRef.setInput('uuid', 'shared-group');
-    fixture.componentRef.setInput('visible', true);
-    await fixture.whenStable();
+    await openShare();
     const link = document.querySelector<HTMLAnchorElement>('[role="dialog"] a')!;
     const qr = fixture.debugElement.query(By.directive(QrCodeStub)).componentInstance as QrCodeStub;
     expect(link.href).toBe('https://snapcopy.example/secure/download/shared-group');
@@ -79,8 +102,7 @@ describe('ShareDialog', () => {
 
   it('uses the same absolute, encoded URL for the QR code and sharing link', async () => {
     vi.spyOn(document, 'baseURI', 'get').mockReturnValue('https://snapcopy.example/tools/');
-    fixture.componentRef.setInput('visible', true);
-    await fixture.whenStable();
+    await openShare();
 
     const url = 'https://snapcopy.example/tools/download/shared%20group%2Fencoded';
     const dialog = document.querySelector<HTMLElement>('[role="dialog"][aria-modal="true"]')!;

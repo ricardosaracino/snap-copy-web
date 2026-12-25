@@ -1,7 +1,5 @@
 {
-  "extends": [
-    "stylelint-config-recommended-scss"
-  ],
+  "extends": ["stylelint-config-recommended-scss"],
   "ignoreFiles": [
     ".angular/**",
     "coverage/**",
@@ -14,25 +12,15 @@
     "at-rule-empty-line-before": [
       "always",
       {
-        "except": [
-          "after-same-name"
-        ],
-        "ignore": [
-          "after-comment"
-        ],
-        "ignoreAtRules": [
-          "/^(?!import$)/"
-        ]
+        "except": ["after-same-name"],
+        "ignore": ["after-comment"],
+        "ignoreAtRules": ["/^(?!import$)/"]
       }
     ],
     "nesting-selector-no-missing-scoping-root": [
       true,
       {
-        "ignoreAtRules": [
-          "custom-variant",
-          "mixin",
-          "utility"
-        ]
+        "ignoreAtRules": ["custom-variant", "mixin", "utility"]
       }
     ],
     "no-empty-source": null,

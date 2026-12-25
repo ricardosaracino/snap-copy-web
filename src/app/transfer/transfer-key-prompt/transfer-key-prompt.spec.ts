@@ -224,17 +224,35 @@ describe('TransferKeyPrompt', () => {
     },
   );
 
-  it('associates invalid lengths with the visible key when unlocking', async () => {
+  it('requires four characters to unlock without showing a length warning', async () => {
     fixture.componentRef.setInput('creating', false);
-    await enter(input, '123');
-    submit.click();
+    const sent = vi.fn();
+    fixture.componentInstance.submitted.subscribe(sent);
     await fixture.whenStable();
-    expect(input.getAttribute('aria-invalid')).toBe('true');
-    expect(input.getAttribute('aria-describedby')).toContain('transfer-key-error');
-    expect(confirm.hasAttribute('aria-invalid')).toBe(false);
-    await enter(input, 'longer');
-    expect(input.hasAttribute('aria-invalid')).toBe(false);
-    expect(input.getAttribute('aria-describedby')).toBe('transfer-key-hint');
+    expect(submit.disabled).toBe(true);
+
+    for (const key of ['1', '12', '123', ' 123 ', 'abe\u0301', 'é'.repeat(513)]) {
+      await enter(input, key);
+      expect(submit.disabled).toBe(true);
+      input.form!.requestSubmit();
+      await fixture.whenStable();
+      expect(sent).not.toHaveBeenCalled();
+      expect(input.value).toBe(key);
+      expect(element.querySelector('[role="alert"]')).toBeNull();
+      expect(input.hasAttribute('aria-invalid')).toBe(false);
+      expect(input.getAttribute('aria-describedby')).toBe('transfer-key-hint');
+    }
+
+    await enter(input, '1234');
+    expect(submit.disabled).toBe(false);
+    await enter(input, '123');
+    expect(submit.disabled).toBe(true);
+    await enter(input, 'cafe\u0301');
+    expect(submit.disabled).toBe(false);
+    fixture.componentRef.setInput('transferId', 'second');
+    await fixture.whenStable();
+    expect(input.value).toBe('');
+    expect(submit.disabled).toBe(true);
   });
 
   it('uses one field for unlocking and ignores repeated submissions while busy', async () => {
@@ -254,9 +272,11 @@ describe('TransferKeyPrompt', () => {
     expect(element.textContent).not.toContain('Generate Passphrase');
     expect(element.textContent).not.toContain('Cancel');
     expect(confirm.disabled).toBe(true);
-    input.value = '1234';
+    await enter(input, '1234');
     submit.click();
     expect(sent).toHaveBeenCalledExactlyOnceWith('1234');
+    await fixture.whenStable();
+    expect(submit.disabled).toBe(true);
     fixture.componentRef.setInput('busy', true);
     await fixture.whenStable();
     expect(element.textContent).not.toContain('Cancel');

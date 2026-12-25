@@ -1,6 +1,5 @@
 import {
   Component,
-  computed,
   DestroyRef,
   effect,
   inject,
@@ -15,6 +14,7 @@ import { Observable } from 'rxjs';
 import { v4 as uuidv4 } from 'uuid';
 import { FileDetails } from '../files/file-details/file-details';
 import { syncSecureTransferTitle } from '../page-seo';
+import { ShareDialog } from '../transfer/share-dialog/share-dialog';
 import { TransferConfirmationDialog } from '../transfer/transfer-confirmation-dialog/transfer-confirmation-dialog';
 import { TransferKeyPrompt } from '../transfer/transfer-key-prompt/transfer-key-prompt';
 import { TransferMessage } from '../transfer/transfer-message/transfer-message';
@@ -22,7 +22,6 @@ import { TransferProgressBar } from '../transfer/transfer-progress-bar/transfer-
 import { resetTransferScroll } from '../transfer/transfer-scroll';
 import { TransferStatus } from '../transfer/transfer-status/transfer-status';
 import { TransferSummary } from '../transfer/transfer-summary/transfer-summary';
-import { ShareDialog } from './share-dialog/share-dialog';
 import { UploadOutcome, uploadSignal } from './upload-signal';
 
 interface PreviewFile extends File {
@@ -85,17 +84,11 @@ export class Upload {
   // The queue finishes earlier batches first. The list shows the latest batch at the top.
   protected readonly displayFiles = signal<readonly PreviewFile[]>([]);
 
-  protected readonly shareDialogVisible = signal(false);
-
   protected readonly foldersSkipped = signal(false);
 
   protected readonly rejections = signal<readonly { filename: string; message: string }[]>([]);
 
   protected readonly deleteError = signal<string | null>(null);
-
-  protected readonly retryButtonOptions = computed(() => ({
-    disabled: !this.upload.canRetry(),
-  }));
 
   private readonly sanitizer = inject(DomSanitizer);
 
@@ -114,13 +107,6 @@ export class Upload {
     if (this.upload.secure) {
       syncSecureTransferTitle(this.upload.locked);
     }
-
-    effect(() => {
-
-      if (!this.upload.canShare()) {
-        this.shareDialogVisible.set(false);
-      }
-    });
 
     effect(() => {
 
@@ -263,15 +249,15 @@ export class Upload {
     if (file) {
       return this.upload.completedFiles().has(file)
         ? {
-          header: 'Delete file?',
-          message: `“${file.name}” will be deleted from the server. Anyone with the link will lose access to this file.`,
-          acceptLabel: 'Delete',
-        }
+            header: 'Delete file?',
+            message: `“${file.name}” will be deleted from the server. Anyone with the link will lose access to this file.`,
+            acceptLabel: 'Delete',
+          }
         : {
-          header: 'Remove file?',
-          message: `“${file.name}” will be removed from the upload list.`,
-          acceptLabel: 'Remove',
-        };
+            header: 'Remove file?',
+            message: `“${file.name}” will be removed from the upload list.`,
+            acceptLabel: 'Remove',
+          };
     }
 
     const count = this.displayFiles().length;

@@ -43,7 +43,7 @@ export class TransferKeyPrompt {
 
   protected readonly confirmationVisible = signal(false);
 
-  protected readonly confirmed = signal(false);
+  protected readonly canContinue = signal(false);
 
   protected readonly validation = signal<KeyValidation | null>(null);
 
@@ -67,32 +67,26 @@ export class TransferKeyPrompt {
 
     this.confirmationVisible.set(false);
 
-    this.confirmed.set(false);
+    this.canContinue.set(false);
 
     this.validation.set(null);
   }
 
-  protected updateConfirmation(userSecret: string, confirmation: string, finished = false): void {
+  protected updateKey(userSecret: string, confirmation: string, finished = false): void {
 
-    if (!this.creating()) {
-      this.validation.set(null);
+    const matches = !this.creating() || this.keysMatch(userSecret, confirmation);
 
-      return;
-    }
+    const valid = matches && this.validKey(userSecret);
 
-    const matches = userSecret !== '' && this.keysMatch(userSecret, confirmation);
+    this.canContinue.set(valid);
 
-    const error = matches ? this.keyError(userSecret) : null;
-
-    if (error) {
-      this.validation.set({ field: 'key', message: error });
+    if (this.creating() && matches && userSecret && !valid) {
+      this.validation.set(this.keyLengthError());
     } else if (!matches && finished && confirmation) {
       this.validation.set({ field: 'confirmation', message: 'The keys don’t match.' });
     } else {
       this.validation.set(null);
     }
-
-    this.confirmed.set(matches && !error);
   }
 
   protected generate(userSecretInput: HTMLInputElement): void {
@@ -120,21 +114,27 @@ export class TransferKeyPrompt {
 
     const userSecret = userSecretInput.value;
 
-    const matches = this.keysMatch(userSecret, confirmation.value);
-
-    this.clear();
-
     if (this.busy()) {
       return;
     }
 
-    const error = this.keyError(userSecret);
+    const valid = this.validKey(userSecret);
 
-    if (error || (this.creating() && !matches)) {
+    if (!this.creating() && !valid) {
+      this.canContinue.set(false);
+
+      return;
+    }
+
+    const matches = !this.creating() || this.keysMatch(userSecret, confirmation.value);
+
+    this.clear();
+
+    if (!valid || !matches) {
       this.validation.set(
-        error
-          ? { field: 'key', message: error }
-          : { field: 'confirmation', message: 'The keys didn’t match. Try again.' },
+        valid
+          ? { field: 'confirmation', message: 'The keys didn’t match. Try again.' }
+          : this.keyLengthError(),
       );
       userSecretInput.focus();
 
@@ -149,19 +149,31 @@ export class TransferKeyPrompt {
     return userSecret.normalize('NFC') === confirmation.normalize('NFC');
   }
 
-  private keyError(userSecret: string): string | null {
+  private validKey(userSecret: string): boolean {
+
+    if (!userSecret) {
+      return false;
+    }
 
     try {
 
       encodeUserSecret(userSecret).fill(0);
 
-      return null;
+      return true;
 
     } catch {
 
-      const limit = MAX_USER_SECRET_BYTES.toLocaleString('en-US');
-
-      return `Use at least ${MIN_USER_SECRET_LENGTH} characters and at most ${limit} bytes.`;
+      return false;
     }
+  }
+
+  private keyLengthError(): KeyValidation {
+
+    const limit = MAX_USER_SECRET_BYTES.toLocaleString('en-US');
+
+    return {
+      field: 'key',
+      message: `Use at least ${MIN_USER_SECRET_LENGTH} characters and at most ${limit} bytes.`,
+    };
   }
 }

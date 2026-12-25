@@ -7,8 +7,7 @@ export class AsyncDownloadProvider implements DownloadProvider {
 
   readonly concurrency = 3;
 
-  constructor(private readonly browser: BrowserDownloadProvider) {
-  }
+  constructor(private readonly browser: BrowserDownloadProvider) {}
 
   save(blob: Blob, filename: string): Observable<void> {
 

@@ -1,9 +1,11 @@
-import { Component, computed, DOCUMENT, inject, input, model, output } from '@angular/core';
+import { Component, computed, DOCUMENT, inject, input, linkedSignal } from '@angular/core';
+import { Button } from '@openng/optimus-ui/button';
 import { Dialog } from '@openng/optimus-ui/dialog';
 import { QRCodeComponent } from 'angularx-qrcode';
 
 @Component({
-  imports: [Dialog, QRCodeComponent],
+  host: { class: 'inline-flex shrink-0' },
+  imports: [Button, Dialog, QRCodeComponent],
   selector: 'app-share-dialog',
   styleUrl: './share-dialog.scss',
   templateUrl: './share-dialog.html',
@@ -14,9 +16,15 @@ export class ShareDialog {
 
   readonly secure = input(false);
 
-  readonly visible = model(false);
+  readonly disabled = input(false);
 
-  readonly hidden = output<void>();
+  readonly loading = input(false);
+
+  // Close the dialog if the transfer changes or its last available file expires.
+  protected readonly visible = linkedSignal({
+    source: () => (this.disabled() ? null : this.uuid()),
+    computation: () => false,
+  });
 
   private readonly document = inject(DOCUMENT);
 

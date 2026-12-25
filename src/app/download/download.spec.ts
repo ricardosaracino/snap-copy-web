@@ -126,9 +126,11 @@ describe('Download', () => {
     );
     fixture.detectChanges();
     expect(downloadButton(photo.filename).disabled).toBe(false);
+    expect(shareButton().disabled).toBe(false);
     vi.advanceTimersByTime(5000);
     fixture.detectChanges();
     expect(downloadButton(photo.filename).disabled).toBe(true);
+    expect(shareButton().disabled).toBe(true);
     vi.setSystemTime(Date.now() + 6000);
     document.dispatchEvent(new Event('visibilitychange'));
     document.dispatchEvent(new Event('visibilitychange'));
@@ -155,6 +157,7 @@ describe('Download', () => {
     expect(downloadButton(photo.filename).disabled).toBe(true);
     expect(downloadButton(photo.filename).closest('li')?.querySelector('img')).toBeNull();
     expect(downloadButton(report.filename).disabled).toBe(false);
+    expect(shareButton().disabled).toBe(false);
     expect(element.textContent).toContain('1 expired');
     expect(element.textContent).not.toContain('1 ignored');
   });
@@ -202,6 +205,10 @@ describe('Download', () => {
     return bar!;
   }
 
+  function shareButton(): HTMLButtonElement {
+    return element.querySelector<HTMLButtonElement>('button[title="Standard Share"]')!;
+  }
+
   function downloadAllButton(): HTMLButtonElement {
     return element.querySelector<HTMLButtonElement>(
       'button[aria-label="Download selected files"]',
@@ -215,16 +222,16 @@ describe('Download', () => {
   }
 
   function retryButton(): HTMLButtonElement | null {
-    return element.querySelector<HTMLButtonElement>('button[aria-label="Retry failed files"]');
+    return element.querySelector<HTMLButtonElement>('button[title="Retry failed files"]');
   }
 
   function retryListButton(): HTMLButtonElement | null {
-    return element.querySelector<HTMLButtonElement>('button[aria-label="Retry loading files"]');
+    return element.querySelector<HTMLButtonElement>('button[title="Retry loading files"]');
   }
 
   function expectPrimaryRetry(button: HTMLButtonElement): void {
-    expect(button.textContent.trim()).toBe('Retry');
-    expect(button.title).toBe(button.getAttribute('aria-label'));
+    expect(button.textContent.trim()).toBe('Retry Download');
+    expect(button.getAttribute('aria-label')).toBe('Retry Download');
     expect(button.querySelector('.pi-refresh')?.getAttribute('aria-hidden')).toBe('true');
     expect(button.classList).not.toContain('p-button-outlined');
     expect(button.classList).not.toContain('p-button-secondary');
@@ -243,7 +250,7 @@ describe('Download', () => {
   function expectDownloadFailure(): void {
     const error = element.querySelector('p-card p-message[role="alert"]');
     expect(error?.textContent?.trim()).toBe(
-      'Some files could not be downloaded. Select Retry to try again.',
+      'Some files could not be downloaded. Select Retry Download.',
     );
     expect(error?.classList.contains('bg-surface-800')).toBe(true);
     expect(error?.classList.contains('text-red-400')).toBe(true);
@@ -330,6 +337,29 @@ describe('Download', () => {
     expect(retryButton()).toBeNull();
     expect(element.querySelector('section')?.getAttribute('aria-busy')).toBe('false');
     expect(element.textContent).not.toContain('Done');
+    http.expectNone(() => true);
+  });
+
+  it('reopens the same transfer from the first toolbar button regardless of selection', async () => {
+    await showFiles([report]);
+    selectionCheckbox(report.filename).click();
+    await fixture.whenStable();
+    expect(downloadAllButton().disabled).toBe(true);
+    const share = shareButton();
+    expect(element.querySelector('button')).toBe(share);
+    expect(share.disabled).toBe(false);
+    const url = new URL('download/shared-group', document.baseURI).href;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      share.click();
+      await fixture.whenStable();
+      const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+      expect(dialog.querySelector<HTMLAnchorElement>('a')?.href).toBe(url);
+      expect(dialog.querySelector('[aria-label="QR code for the share link"]')).not.toBeNull();
+      dialog.querySelector<HTMLButtonElement>('[aria-label="Close share dialog"]')!.click();
+      await fixture.whenStable();
+      expect(document.activeElement).toBe(share);
+    }
+    expect(selectionCheckbox(report.filename).checked).toBe(false);
     http.expectNone(() => true);
   });
 
@@ -936,6 +966,9 @@ describe('Download', () => {
 
     expectPrimaryRetry(retryButton()!);
     expect(retryButton()?.hasAttribute('aria-haspopup')).toBe(false);
+    expect(
+      shareButton().compareDocumentPosition(retryButton()!) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).not.toBe(0);
     expectStatus('0 of 3 files downloaded · 1 failed');
     expect(statusMessage()?.classList).toContain('text-red-400');
     expect(retryButton()?.disabled).toBe(true);

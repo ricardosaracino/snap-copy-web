@@ -45,7 +45,7 @@
     <p-card
       [pt]="{
         header: {
-          class: 'flex flex-wrap items-center gap-2 px-3 pt-4 pb-4.5 empty:hidden max-md:[&_button]:size-10.5 max-md:[&_button]:p-0 max-md:[&_.p-button-label]:sr-only sm:px-8 sm:pt-8',
+          class: 'flex flex-wrap items-center gap-2 px-3 pt-4 pb-4.5 empty:hidden max-toolbar:[&_button]:size-10.5 max-toolbar:[&_button]:p-0 max-toolbar:[&_.p-button-label]:sr-only sm:px-8 sm:pt-8',
         },
         body: { class: 'pt-0' },
       }"
@@ -54,18 +54,11 @@
       @let listError = downloads.error();
       @let failed = downloads.failedCount();
       <ng-template #header>
-        @if (listError || failed > 0) {
-          @let retryLabel = listError ? 'Retry loading files' : 'Retry failed files';
-          <p-button
-            (onClick)="listError ? downloads.load() : startDownloadBatch('retry')"
-            [ariaLabel]="retryLabel"
-            [disabled]="!listError && !downloads.canRetry()"
-            [loading]="downloads.activeAction() === 'retry'"
-            [pt]="{ root: { title: retryLabel }, icon: { 'aria-hidden': 'true' } }"
-            class="shrink-0"
-            icon="pi pi-refresh"
-            label="Retry"
-            type="button"
+        @if (files.length > 0) {
+          <app-share-dialog
+            [disabled]="!downloads.canShare()"
+            [secure]="downloads.secure"
+            [uuid]="uuid()"
           />
         }
         @if (downloads.secure) {
@@ -76,6 +69,21 @@
             class="shrink-0"
             icon="pi pi-lock"
             label="Relock"
+          />
+        }
+        @if (listError || failed > 0) {
+          @let retryLabel = 'Retry Download';
+          @let retryTitle = listError ? 'Retry loading files' : 'Retry failed files';
+          <p-button
+            (onClick)="listError ? downloads.load() : startDownloadBatch('retry')"
+            [ariaLabel]="retryLabel"
+            [disabled]="!listError && !downloads.canRetry()"
+            [label]="retryLabel"
+            [loading]="downloads.activeAction() === 'retry'"
+            [pt]="{ root: { title: retryTitle }, icon: { 'aria-hidden': 'true' } }"
+            class="shrink-0"
+            icon="pi pi-refresh"
+            type="button"
           />
         }
         @if (files.length > 0) {
@@ -159,7 +167,7 @@
             <app-transfer-message severity="error">{{ folderError }}</app-transfer-message>
           } @else if (!downloads.queuing() && failed > 0) {
             <app-transfer-message severity="error">
-              Some files could not be downloaded. Select Retry to try again.
+              Some files could not be downloaded. Select Retry Download.
             </app-transfer-message>
           }
         </div>

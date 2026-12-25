@@ -25,6 +25,9 @@ and the Angular guidance below when adding or changing application code.
 
 ## Application responsibilities
 
+- Never use Angular `@defer` or RxJS `defer()` as an optimization unless the user explicitly
+  requests it in the current task. A general request to optimize does not grant permission
+  to add or expand either form of `defer`.
 - Keep API clients focused on HTTP. Build URLs, headers and request bodies, preserve HTTP status
   codes and return typed observables for callers to subscribe to. Keep transfer state out of clients.
 - Put core logic in feature signals such as `uploadSignal` and `downloadSignal`. They own session
@@ -97,8 +100,8 @@ In the final response, briefly report which checks passed, failed, or could not 
   helpers in `transfer/`, and browser settings in `environment/`. Keep HTTP clients in `api/`.
 - Put dialogs opened by the app shell in `dialogs/`. About, Release Notes and Privacy Policy use
   `dialogs/information-dialog/` for their shared layout and controls. Keep feature-specific dialogs
-  with their feature, such as `upload/share-dialog/`. Both transfer pages use
-  `transfer/transfer-confirmation-dialog/` for confirmations.
+  with their feature. Both transfer pages use `transfer/share-dialog/` for the Share button and QR
+  code and `transfer/transfer-confirmation-dialog/` for confirmations.
 - Use the `-dialog` suffix for every dialog's folder, file base name and selector. End the
   class name with `Dialog`. For example, `dialogs/privacy-policy-dialog/` contains
   `PrivacyPolicyDialog` (`app-privacy-policy-dialog`). The routed `PrivacyPolicy` page and the
@@ -135,7 +138,7 @@ Key locations:
 Run these commands from the repository root using the locally installed tooling.
 
 | Task                          | Command                     |
-|-------------------------------|-----------------------------|
+| ----------------------------- | --------------------------- |
 | Install locked dependencies   | `npm ci`                    |
 | Run release checks and build  | `npm run check`             |
 | Start the development server  | `npm start`                 |
@@ -213,6 +216,24 @@ inherits indentation from `.editorconfig` and uses Angular CLI defaults.
   Tailwind entry and Optimus provider. Unlayered SCSS takes precedence over layered styles.
 - Use Prettier for formatting; the Tailwind ESLint rules check correctness.
 
+### UI consistency
+
+- Before changing a control, find the same action on the upload and download pages in both
+  Standard and Secure modes. Reuse the existing component where possible. Match the label,
+  icon, size, padding, spacing, colors, focus ring and disabled and loading states.
+- Use the upload toolbar as the reference for transfer buttons. Use the theme's filled primary
+  style with dark text and icons. Let the theme dim disabled actions. Keep the 8px gap between
+  buttons. Below the shared `toolbar` breakpoint, use 42px square buttons, hide labels visually
+  and preserve accessible names and descriptive titles. Hide decorative icons from screen readers.
+- Use the folder icon (`pi pi-folder`) for **Choose Files**, the refresh arrow for **Retry Upload**
+  and **Retry Download**, and the three-node share icon for **Standard Share** and **Secure Share**.
+  Keep retry labels singular and use the tooltip to identify the action being retried.
+- Keep retry buttons on the inner edge of the left toolbar group. Place **Retry Upload** after
+  **Choose Files**. On download put **Share** first, then **Relock** in Secure mode, then
+  **Retry Download** when available. Keep the download actions on the right.
+- Check affected states on desktop and mobile, including empty, active, failed and disabled
+  states. Verify keyboard access, focus after closing dialogs, toolbar order and spacing.
+
 ## Components and templates
 
 - Use standalone components. Angular 22 defaults to standalone components and OnPush change
@@ -223,6 +244,10 @@ inherits indentation from `.editorconfig` and uses Angular CLI defaults.
 - Use built-in `@if`, `@for`, and `@switch` control flow. Give `@for` a stable tracking key.
 - Keep templates simple; move complex transformations into TypeScript or computed signals.
 - Use direct class and style bindings. Import only the directives and pipes a template needs.
+- Define all Optimus UI pass-through settings (`[pt]`, `[ptOptions]` and nested component props
+  such as `[uploadButtonProps]`) in the owning HTML template. Use inline object literals or a
+  template-local `@let` for reuse. Keep state and decisions in TypeScript and bind their values
+  directly, for example `[uploadButtonProps]="{ disabled: !upload.canRetry() }"`.
 - Declare host bindings and listeners in the decorator's `host` metadata.
 - Lazy-load feature routes when adding independently navigable features.
 - Use semantic HTML, labeled controls, keyboard interaction, visible focus, and appropriate contrast
@@ -268,10 +293,14 @@ matches the Angular version installed in this repository and the project convent
 
 - Never create or amend a Git commit.
 - Leave all changes uncommitted for manual review.
-- Always provide a suggested commit message after completing changes.
+- Always provide one suggested commit message after completing changes.
+- By default, cover all pending changes in this repository, including work that predates the
+  current task. Narrow the scope only when the user explicitly requests it.
+- Review `git status --short --untracked-files=all`, `git diff --cached` and `git diff`.
+  Inspect untracked files separately. Summarize the combined result and describe each change once.
 - For similar changes across Snap Copy projects, follow the user's example or a recent matching
   commit in an authorized repository. Reuse the title, bullet wording, and order for shared changes.
-- Adapt only the version and project-specific details. Include only changes made during this task.
+- Adapt only the version and project-specific details.
 - Start with a concise, descriptive title summarizing the overall changes.
 - Separate the title from the bullet points with a blank line.
 - Format supporting details as bullet points using `-`.

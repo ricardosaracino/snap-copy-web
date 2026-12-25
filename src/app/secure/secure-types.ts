@@ -86,7 +86,7 @@ export interface CryptoJobs {
   decrypt: {
     input: { entry: SecureFile; bytes: Blob } & (
       { preview: false } | { preview: true; deadline: number }
-      );
+    );
     output: Blob;
   };
 }

@@ -47,8 +47,8 @@ export class SecureWorker {
       }
 
       const receive = ({
-                         data: response,
-                       }: MessageEvent<WorkerResponse<CryptoJobs[K]['output']>>) => {
+        data: response,
+      }: MessageEvent<WorkerResponse<CryptoJobs[K]['output']>>) => {
 
         if (response.id !== id) {
           return;

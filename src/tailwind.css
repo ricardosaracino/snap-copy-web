@@ -10,6 +10,8 @@
 @source not './app/**/*.spec.ts';
 
 @theme {
+  /* Leave room for five labeled transfer actions on one row. */
+  --breakpoint-toolbar: 54rem;
   --font-sans:
     'Open Sans', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
 }

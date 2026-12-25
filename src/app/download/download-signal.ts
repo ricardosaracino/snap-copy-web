@@ -67,6 +67,7 @@ export interface DownloadSignal {
   readonly loading: Signal<boolean>;
   readonly queuing: Signal<boolean>;
   readonly activeAction: Signal<DownloadAction | null>;
+  readonly canShare: Signal<boolean>;
   readonly canDownloadAll: Signal<boolean>;
   readonly confirmDownloadAll: Signal<boolean>;
   readonly canRetry: Signal<boolean>;
@@ -673,6 +674,7 @@ export function downloadSignal(uuid: string): DownloadSignal {
     secure: !!secure,
     locked,
     unlocking: computed(() => secure?.unlocking() ?? false),
+    canShare: computed(() => files().length > listing().expired),
     canDownloadAll,
     confirmDownloadAll,
     canRetry,

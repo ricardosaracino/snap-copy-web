@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Reopen the transfer link and QR code from the download toolbar with **Standard Share** or **Secure Share**. Download selections do not change which files the link shares.
+
+### Improved
+
+- Label retry actions **Retry Upload** and **Retry Download** and keep them on the inside of the left toolbar group. Switch both toolbars to icons before the longer labels wrap.
+- Rename **Choose** to **Choose Files** and replace the plus sign with a folder icon.
+- Keep **Continue** disabled until the recipient enters at least four characters in Secure Copy. Skip the length warning for incomplete keys.
+
+### Technical Changes
+
+- Reuse the Share button and QR dialog on both transfer pages. Update the architecture diagram, toolbar screenshots and UI guidelines.
+- Update the commit message guidelines to cover all staged, unstaged and untracked changes by default.
+- Require an explicit request before using Angular `@defer` or RxJS `defer()` for optimization.
+- Move the upload Retry button settings into the template and document the convention for Optimus UI pass-through settings.
+- Fix project formatting and lint errors.
+
 ## [2.0.2] - Draft
 
 ### Added

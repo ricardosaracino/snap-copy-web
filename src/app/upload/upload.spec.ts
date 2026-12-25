@@ -122,16 +122,21 @@ describe('Upload', () => {
 
   function expectUploadFailure(...names: string[]): void {
     expectUploadErrors(...names.map((name) =>
-      `Failure ${name} · No response received. Check your connection and select Retry.`,
+      `Failure ${name} · No response received. Check your connection and select Retry Upload.`,
     ));
   }
 
   it('titles the upload controls and keeps decorative icons out of their names', () => {
-    const chooseIcon = chooseButton().querySelector('[data-p-icon="plus"]');
+    const chooseIcon = chooseButton().querySelector('.pi-folder');
     const retryIcon = retryButton().querySelector('.pi-refresh');
     expect(chooseIcon?.getAttribute('aria-hidden')).toBe('true');
     expect(retryIcon?.getAttribute('aria-hidden')).toBe('true');
-    expect(chooseButton().title).toBe('Choose files');
+    expect(chooseButton().textContent.trim()).toBe('Choose Files');
+    expect(chooseButton().title).toBe('Choose Files');
+    expect(element.querySelector('input[type="file"]')?.getAttribute('aria-label')).toBe(
+      'Choose Files',
+    );
+    expect(retryButton().textContent.trim()).toBe('Retry Upload');
     expect(retryButton().title).toBe('Retry failed uploads');
     expect(shareButton().getAttribute('aria-haspopup')).toBe('dialog');
   });
@@ -371,19 +376,11 @@ describe('Upload', () => {
   }
 
   function retryButton(): HTMLButtonElement {
-    const button = Array.from(element.querySelectorAll<HTMLButtonElement>('button')).find(
-      (candidate) => candidate.textContent?.trim() === 'Retry',
-    );
-    expect(button).toBeDefined();
-    return button!;
+    return element.querySelector<HTMLButtonElement>('button[aria-label="Retry Upload"]')!;
   }
 
   function chooseButton(): HTMLButtonElement {
-    const button = Array.from(element.querySelectorAll<HTMLButtonElement>('button')).find(
-      (candidate) => candidate.textContent?.trim() === 'Choose',
-    );
-    expect(button).toBeDefined();
-    return button!;
+    return element.querySelector<HTMLButtonElement>('button[aria-label="Choose Files"]')!;
   }
 
   function fileRow(name: string): HTMLElement {
@@ -1153,7 +1150,7 @@ describe('Upload', () => {
     expect(revoke).toHaveBeenCalledExactlyOnceWith('blob:rejected');
     expectUploadErrors(
       'Rejected photo.png · The server couldn’t process this file.',
-      'Failure second.txt · No response received. Check your connection and select Retry.',
+      'Failure second.txt · No response received. Check your connection and select Retry Upload.',
     );
     expect(displayedFileGroups()).toEqual([[temporary.name]]);
     expectFileStatus(temporary.name, 'Failed', 'text-red-400');

@@ -8,7 +8,7 @@
 Share files between devices with a link or QR code. You don't need an account.
 
 | Mode                                | Start a transfer                                              | What recipients need                                        |
-|-------------------------------------|---------------------------------------------------------------|-------------------------------------------------------------|
+| ----------------------------------- | ------------------------------------------------------------- | ----------------------------------------------------------- |
 | [Standard Share](#upload-and-share) | Choose or drop files on the homepage.                         | The link or QR code gives anyone access to available files. |
 | [Secure Share](#secure-share)       | Select **Secure Copy**, set a key, then choose or drop files. | The link or QR code and the key, sent separately.           |
 
@@ -34,7 +34,7 @@ full size. The [sharing dialog](docs/screenshots/share.png) and the
 [standalone privacy policy](docs/screenshots/privacy-policy.png) are also available.
 
 | Upload and share                                                                                                 | Download selected files                                                                                                                 |
-|------------------------------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------|
+| ---------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | [![Completed uploads in last modified order](docs/screenshots/upload.png)](docs/screenshots/upload.png)          | [![Download and Sequential buttons above a list with one file unchecked](docs/screenshots/download.png)](docs/screenshots/download.png) |
 | **Create a Secure Copy key**                                                                                     | **Review the Privacy Policy**                                                                                                           |
 | [![Secure Copy key and confirmation fields](docs/screenshots/secure-copy.png)](docs/screenshots/secure-copy.png) | [![Privacy Policy dialog opened from the upload page](docs/screenshots/privacy-dialog.png)](docs/screenshots/privacy-dialog.png)        |
@@ -85,7 +85,7 @@ See the [npm approval documentation](https://docs.npmjs.com/cli/v11/commands/npm
 These commands use the tools installed in the project.
 
 | Task                                             | Command                     |
-|--------------------------------------------------|-----------------------------|
+| ------------------------------------------------ | --------------------------- |
 | Development server                               | `npm start`                 |
 | Release checks and production build              | `npm run check`             |
 | Production build, including postbuild processing | `npm run build`             |
@@ -137,6 +137,8 @@ To generate a component with the local CLI, run
 ## Architecture
 
 The upload and download components handle file selection, dialogs and other browser interactions.
+Both use [ShareDialog](src/app/transfer/share-dialog/share-dialog.ts) for the Share button,
+download link and QR code. The dialog builds the link locally from the transfer ID and sharing mode.
 The [upload](src/app/upload/upload-signal.ts) and [download](src/app/download/download-signal.ts)
 signals manage queues, retries, cancellation and which actions are available. Both use the
 [`TransferApi`](src/app/api/transfer-api.ts) HTTP contract. The download signal selects a
@@ -150,6 +152,8 @@ flowchart TD
   App --> settings[EnvironmentSettings]
   Upload --> send[uploadSignal]
   Download --> receive[downloadSignal]
+  Upload --> share[ShareDialog]
+  Download --> share
   receive --> destinations[downloadProviders]
   destinations -->|Download| parallel[AsyncDownloadProvider]
   parallel -->|Save through browser| browser[BrowserDownloadProvider]
@@ -211,10 +215,12 @@ for the distinction between file and transfer deadlines.
    files. The transfer clock starts when the first encrypted file is ready to upload.
 4. When uploads finish or you pause them, select **Secure Share** once the browser has saved
    the encryption details and confirmed at least one file is available. If saving those details
-   fails, **Retry Secure Share** sends them again without uploading the files a second time.
+   fails, select **Retry Upload** in the error message to resend the details without uploading
+   the files again.
 5. Send the key separately from the link or QR code. Both point to `/secure/download/:uuid`.
-   Recipients enter the key and select **Continue** to see the files. **Download** saves the
-   checked files. **Relock** hides the list and requires the key again.
+   Recipients enter the key and select **Continue** to see the files. **Continue** stays disabled
+   until the key has at least four characters. **Download** saves the checked files. **Relock**
+   hides the list and requires the key again.
 
 The server receives encrypted names, files and optional previews. It can see encrypted sizes,
 file counts, preview availability and request times. Encrypted originals, previews and the
@@ -313,6 +319,8 @@ clears its keys and returns to the key prompt. Refresh the download page to see 
 
 ### Upload and share
 
+- Select **Choose Files** (the folder icon) to open the file picker, or drag files onto the
+  upload card.
 - Each drop or picker selection appears above earlier batches. Within each batch, files are
   listed and uploaded by last modified time, oldest first. Files with the same timestamp keep
   their selection order. Uploads start automatically and run one at a time. A new batch waits
@@ -349,9 +357,9 @@ clears its keys and returns to the key prompt. Refresh the download page to see 
 #### Rejected and failed uploads
 
 | Result       | What happened                                                                                                                                | What to do                                                                                                                   |
-|--------------|----------------------------------------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------|
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
 | **Rejected** | The file failed a local size check or the server returned HTTP 400, 413, 415 or 422. The file stays out of the list, totals and retry queue. | Check the message and choose a corrected file. You can reuse its name immediately. The message clears on the next selection. |
-| **Failure**  | The upload failed twice, including cases where the browser received no response. The file stays in the list.                                 | Follow the message. **Retry** queues failed files in their original order after pending uploads.                             |
+| **Failure**  | The upload failed twice, including cases where the browser received no response. The file stays in the list.                                 | Follow the message. **Retry Upload** queues failed files in their original order after pending uploads.                      |
 
 HTTP 413 can indicate a file size, file count, transfer size or storage limit. A browser may
 finish sending the file before receiving that response. [Upload feedback](src/app/upload/upload-error.ts)
@@ -368,8 +376,14 @@ temporary image URLs when previews change, files expire or are removed, or you l
 The download page loads the group's file list once. It shows filenames, sizes, and available
 thumbnails in the order the API returns them. Reload the page to see later uploads.
 
+Select **Standard Share** or **Secure Share** at the start of the toolbar to reopen the
+[QR code and link](docs/screenshots/share.png). Scan the code on another device or send the
+link to share the entire transfer. Checkboxes only control which files you download. For
+Secure Share, send the key separately.
+
 If [no files appear](docs/screenshots/download-empty.png), check that the download URL is
-correct. The files may have expired or been removed. If the list fails to load, select **Retry** above the error. After Secure Share accepts the key, you can retry the listing
+correct. The files may have expired or been removed. If the list fails to load, select
+**Retry Download** above the error. After Secure Share accepts the key, you can retry the listing
 without entering the key again until you relock the files or the transfer ends.
 
 - Each available file starts checked. Use the checkbox beside its download button to exclude it.
@@ -395,7 +409,7 @@ without entering the key again until you relock the files or the transfer ends.
   actual write time, so the order on disk can vary. Single files always use browser downloads.
 - Each file gets one automatic retry. If only the local save fails, Snap Copy reuses the bytes
   already in memory. It does not fetch or decrypt them again. If both attempts fail, the row
-  moves to the top and the batch continues in its original order. Select **Retry** to request
+  moves to the top and the batch continues in its original order. Select **Retry Download** to request
   just the failed files using the last batch's mode.
 - The status above the list counts completed downloads among the checked files, including
   earlier downloads on this page. Ignored files are excluded from progress and download counts.
@@ -430,7 +444,7 @@ large file, the bar shows 25%. When it finishes, 90% of the bytes and 1 of 11 fi
 transferred, so the bar shows 50%.
 
 | Files transferred | Size progress | File count progress | Blended progress |
-|-------------------|--------------:|--------------------:|-----------------:|
+| ----------------- | ------------: | ------------------: | ---------------: |
 | Half of file 1    |           45% |                4.5% |              25% |
 | 1 of 11           |           90% |                9.1% |              50% |
 | 3 of 11           |           92% |               27.3% |              60% |
@@ -544,7 +558,7 @@ The browser continues to use server deadlines for expiration.
 See [api.models.ts](src/app/api/api.models.ts) for the request and response types.
 
 | Shared method                                 | Observable result                                   |
-|-----------------------------------------------|-----------------------------------------------------|
+| --------------------------------------------- | --------------------------------------------------- |
 | `createTransfer(uuid)`                        | Sender grant with a write token and expiration time |
 | `checkTransfer(uuid)`                         | Transfer deadline and server time                   |
 | `uploadFileEvents(uuid, payload, writeToken)` | Upload progress and the saved file's metadata       |
