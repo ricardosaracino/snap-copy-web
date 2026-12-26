@@ -75,10 +75,10 @@
 <footer
   class="z-1 flex shrink-0 flex-wrap items-center justify-between gap-x-4 bg-surface-900 p-3 shadow-[0_-16px_16px] shadow-black ring-1 ring-white/8 max-[360px]:px-2 max-[38rem]:py-1.5 min-[448px]:gap-x-7"
 >
-  <div class="@container flex-1 max-[38rem]:order-last max-[38rem]:basis-full">
+  <div class="@container hidden flex-1 sm:block">
     <div class="flex flex-col items-start text-muted-color @xs:flex-row @xs:items-center @xs:gap-2">
-      <small class="hidden text-sm sm:block">© {{ year }} Ricardo Saracino</small>
-      <span aria-hidden="true" class="hidden sm:@xs:inline">·</span>
+      <small class="text-sm">© {{ year }} Ricardo Saracino</small>
+      <span aria-hidden="true" class="hidden @xs:inline">·</span>
       <ng-container [ngTemplateOutlet]="privacyAction"/>
     </div>
   </div>

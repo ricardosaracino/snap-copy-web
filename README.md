@@ -480,8 +480,10 @@ Angular bundles [CHANGES_STORE.md](CHANGES_STORE.md) for the Release Notes dialo
 newest first, with a `## Release VERSION` heading, a blank line and one short bullet per line.
 Include only changes users will notice. The dialog displays plain text.
 
-Select **Private by Design** in the footer or About to open the Privacy Policy dialog without
-leaving the current transfer. The privacy policy is also available as a standalone page at
+Select **More options** → **Privacy Policy** to open the policy without leaving the current transfer.
+In About, select **Private by Design** below the copyright. Larger screens also show this shortcut
+in the footer.
+The privacy policy is also available as a standalone page at
 [`/privacy-policy`](https://snapcopy.cc/privacy-policy). Edit [PRIVACY.md](PRIVACY.md) to update both
 views. The prerendered page includes the full policy. The browser loads the shared policy content
 when you visit the page or open the dialog for the first time.

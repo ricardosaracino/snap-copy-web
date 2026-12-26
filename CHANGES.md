@@ -11,6 +11,7 @@
 - Label retry actions **Retry Upload** and **Retry Download** and keep them on the inside of the left toolbar group. Switch both toolbars to icons before the longer labels wrap.
 - Rename **Choose** to **Choose Files** and replace the plus sign with a folder icon.
 - Keep **Continue** disabled until the recipient enters at least four characters in Secure Copy. Skip the length warning for incomplete keys.
+- Hide **Private by Design** in the mobile footer and place it below the copyright in About on all screen sizes.
 
 ### Technical Changes
 

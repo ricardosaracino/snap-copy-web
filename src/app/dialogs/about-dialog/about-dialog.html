@@ -8,7 +8,7 @@
     Share files between devices using a link or QR code. No account required.
   </p>
 
-  <div class="@container mt-6">
+  <div class="mt-6">
     <p class="m-0 text-sm text-muted-color">Version {{ version }}</p>
     @if (buildTimestamp) {
       <p class="m-0 mt-1 text-sm text-muted-color">
@@ -18,9 +18,8 @@
         </time>
       </p>
     }
-    <div class="mt-2 flex flex-col items-start text-muted-color @xs:flex-row @xs:items-center @xs:gap-2">
+    <div class="mt-2 flex flex-col items-start text-muted-color">
       <small class="text-sm">© {{ year() }} Ricardo Saracino</small>
-      <span aria-hidden="true" class="hidden @xs:inline">·</span>
       <ng-content/>
     </div>
   </div>
