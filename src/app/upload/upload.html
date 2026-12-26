@@ -39,8 +39,8 @@
       <app-transfer-message severity="warn">{{ error }}</app-transfer-message>
     }
 
-    @let chooseLabel = 'Choose Files';
-    @let retryLabel = 'Retry Upload';
+    @let chooseLabel = 'Choose files';
+    @let retryLabel = 'Retry upload';
     <p-fileupload
       #uploader
       (drop)="$event.preventDefault()"
@@ -88,7 +88,7 @@
               }"
               ariaLabel="Delete all files"
               icon="pi pi-trash"
-              label="Delete All"
+              label="Delete all"
               styleClass="toolbar:min-w-30.5"
               type="button"
             />
@@ -153,13 +153,13 @@
               <span>Could not save the encryption details. Select {{ retryLabel }} to enable sharing.</span>
               <p-button
                 (onClick)="upload.retryManifest()"
+                [ariaLabel]="retryLabel + ' for secure share'"
                 [disabled]="upload.deleting()"
                 [label]="retryLabel"
                 [pt]="{
                   root: { title: 'Retry saving encryption details' },
                   icon: { 'aria-hidden': 'true' },
                 }"
-                ariaLabel="Retry Upload for Secure Share"
                 icon="pi pi-refresh"
                 styleClass="font-normal max-toolbar:size-10.5 max-toolbar:p-0 max-toolbar:[&_.p-button-label]:sr-only"
                 type="button"
@@ -178,7 +178,7 @@
         @for (failure of upload.failures(); track failure.file) {
           <app-transfer-message severity="error">
             Failure {{ failure.file.name }} ·
-            {{ failure.message || 'Select Retry Upload.' }}
+            {{ failure.message || 'Select ' + retryLabel + '.' }}
           </app-transfer-message>
         }
 
@@ -240,7 +240,7 @@
         <li>
           <span class="font-semibold">Scan</span>
           <p class="mt-2 mb-0 text-muted-color">
-            @let shareLabel = upload.secure ? 'Secure Share' : 'Standard Share';
+            @let shareLabel = upload.secure ? 'Secure share' : 'Standard share';
             Select {{ shareLabel }} after uploading, then scan the QR code with your phone's camera.
           </p>
         </li>

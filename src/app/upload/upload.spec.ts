@@ -74,7 +74,7 @@ describe('Upload', () => {
   }
 
   function shareButton(): HTMLButtonElement {
-    return element.querySelector<HTMLButtonElement>('button[title="Standard Share"]')!;
+    return element.querySelector<HTMLButtonElement>('button[title="Standard share"]')!;
   }
 
   function deleteAllButton(): HTMLButtonElement | null {
@@ -83,7 +83,7 @@ describe('Upload', () => {
 
   async function confirmDeletion(
     trigger: HTMLButtonElement,
-    action: 'Delete' | 'Remove' | 'Delete All',
+    action: 'Delete' | 'Remove' | 'Delete all',
   ): Promise<void> {
     expect(trigger.getAttribute('aria-haspopup')).toBe('dialog');
     trigger.click();
@@ -122,7 +122,7 @@ describe('Upload', () => {
 
   function expectUploadFailure(...names: string[]): void {
     expectUploadErrors(...names.map((name) =>
-      `Failure ${name} · No response received. Check your connection and select Retry Upload.`,
+      `Failure ${name} · No response received. Check your connection and select Retry upload.`,
     ));
   }
 
@@ -131,20 +131,20 @@ describe('Upload', () => {
     const retryIcon = retryButton().querySelector('.pi-refresh');
     expect(chooseIcon?.getAttribute('aria-hidden')).toBe('true');
     expect(retryIcon?.getAttribute('aria-hidden')).toBe('true');
-    expect(chooseButton().textContent.trim()).toBe('Choose Files');
-    expect(chooseButton().title).toBe('Choose Files');
+    expect(chooseButton().textContent.trim()).toBe('Choose files');
+    expect(chooseButton().title).toBe('Choose files');
     expect(element.querySelector('input[type="file"]')?.getAttribute('aria-label')).toBe(
-      'Choose Files',
+      'Choose files',
     );
-    expect(retryButton().textContent.trim()).toBe('Retry Upload');
+    expect(retryButton().textContent.trim()).toBe('Retry upload');
     expect(retryButton().title).toBe('Retry failed uploads');
     expect(shareButton().getAttribute('aria-haspopup')).toBe('dialog');
   });
 
-  it('keeps the Standard Share label fixed and shows transfer totals while files remain', async () => {
+  it('keeps the Standard share label fixed and shows transfer totals while files remain', async () => {
     const content = element.querySelector('.p-fileupload-content')!;
     const emptyMessage = 'Drag and drop your files here to upload them.';
-    expect(shareButton().textContent?.trim()).toBe('Standard Share');
+    expect(shareButton().textContent?.trim()).toBe('Standard share');
     expect(shareButton().disabled).toBe(true);
     expect(content.textContent).toContain(emptyMessage);
     expect(displayedFileGroups()).toEqual([]);
@@ -167,7 +167,7 @@ describe('Upload', () => {
     ).not.toBe(0);
     succeedRequest(http.expectOne({ method: 'POST', url: `/api/v2/upload/${uuid}` }));
     await fixture.whenStable();
-    expect(shareButton().textContent?.trim()).toBe('Standard Share');
+    expect(shareButton().textContent?.trim()).toBe('Standard share');
     expect(shareButton().disabled).toBe(false);
     expect(content.textContent).not.toContain(emptyMessage);
     expect(displayedFileGroups()).toEqual([['a.txt']]);
@@ -190,7 +190,7 @@ describe('Upload', () => {
     await confirmDeletion(removeButton(file.name), 'Delete');
     http.expectOne({ method: 'DELETE', url: `/api/v2/upload/${uuid}/YS50eHQ` }).flush(null);
     await fixture.whenStable();
-    expect(shareButton().textContent?.trim()).toBe('Standard Share');
+    expect(shareButton().textContent?.trim()).toBe('Standard share');
     expect(shareButton().disabled).toBe(true);
     expect(content.textContent).toContain(emptyMessage);
     expect(displayedFileGroups()).toEqual([]);
@@ -376,11 +376,11 @@ describe('Upload', () => {
   }
 
   function retryButton(): HTMLButtonElement {
-    return element.querySelector<HTMLButtonElement>('button[aria-label="Retry Upload"]')!;
+    return element.querySelector<HTMLButtonElement>('button[aria-label="Retry upload"]')!;
   }
 
   function chooseButton(): HTMLButtonElement {
-    return element.querySelector<HTMLButtonElement>('button[aria-label="Choose Files"]')!;
+    return element.querySelector<HTMLButtonElement>('button[aria-label="Choose files"]')!;
   }
 
   function fileRow(name: string): HTMLElement {
@@ -1009,7 +1009,7 @@ describe('Upload', () => {
 
     expect(uploader.files).toEqual([]);
     expect(uploader.uploadedFiles).toEqual([file]);
-    expect(shareButton().textContent?.trim()).toBe('Standard Share');
+    expect(shareButton().textContent?.trim()).toBe('Standard share');
     expectStatus('1 of 1 file uploaded · 0 failed');
     expectFileStatus(file.name, 'Completed', 'text-green-400');
     expectRemoveButton(file.name, { loading: false, disabled: false });
@@ -1150,7 +1150,7 @@ describe('Upload', () => {
     expect(revoke).toHaveBeenCalledExactlyOnceWith('blob:rejected');
     expectUploadErrors(
       'Rejected photo.png · The server couldn’t process this file.',
-      'Failure second.txt · No response received. Check your connection and select Retry Upload.',
+      'Failure second.txt · No response received. Check your connection and select Retry upload.',
     );
     expect(displayedFileGroups()).toEqual([[temporary.name]]);
     expectFileStatus(temporary.name, 'Failed', 'text-red-400');
@@ -1391,7 +1391,7 @@ describe('Upload', () => {
         succeedRequest(next);
         await fixture.whenStable();
         expect(uploader.uploadedFiles).toEqual([first, other]);
-        expect(shareButton().textContent?.trim()).toBe('Standard Share');
+        expect(shareButton().textContent?.trim()).toBe('Standard share');
         expectStatus('2 of 2 files uploaded · 0 failed');
       },
     );
@@ -1432,7 +1432,7 @@ describe('Upload', () => {
 
       expect(uploader.uploadedFiles).toEqual([...files, added]);
       expect(uploader.files).toEqual([]);
-      expect(shareButton().textContent?.trim()).toBe('Standard Share');
+      expect(shareButton().textContent?.trim()).toBe('Standard share');
       expectStatus('5 of 5 files uploaded · 0 failed');
     });
 
@@ -1449,7 +1449,7 @@ describe('Upload', () => {
       expect(uploader.uploadedFiles).toEqual([original]);
       expect(element.querySelectorAll('.p-fileupload-file')).toHaveLength(1);
       expect(element.querySelector('[aria-label="Overall upload progress"]')).toBeNull();
-      expect(shareButton().textContent?.trim()).toBe('Standard Share');
+      expect(shareButton().textContent?.trim()).toBe('Standard share');
       expectStatus('1 of 1 file uploaded · 0 failed');
 
       const added = new File(['new'], 'b.txt');
@@ -1459,7 +1459,7 @@ describe('Upload', () => {
       succeedRequest(request);
       await fixture.whenStable();
       expect(uploader.uploadedFiles).toEqual([original, added]);
-      expect(shareButton().textContent?.trim()).toBe('Standard Share');
+      expect(shareButton().textContent?.trim()).toBe('Standard share');
       expectStatus('2 of 2 files uploaded · 0 failed');
     });
 
@@ -1495,7 +1495,7 @@ describe('Upload', () => {
         await fixture.whenStable();
         expect(uploader.files).toEqual([]);
         expect(uploader.uploadedFiles).toEqual([expected]);
-        expect(shareButton().textContent?.trim()).toBe('Standard Share');
+        expect(shareButton().textContent?.trim()).toBe('Standard share');
         expectStatus('1 of 1 file uploaded · 0 failed');
       },
     );
@@ -1621,7 +1621,7 @@ describe('Upload', () => {
       expect(dialog.textContent).toContain('Delete all files?');
       expect(dialog.textContent).toContain('remove 2 files from the upload list');
       expect(dialog.textContent).toContain('delete 1 uploaded file from the server');
-      expect(confirmationButton('Delete All').classList).not.toContain('p-button-secondary');
+      expect(confirmationButton('Delete all').classList).not.toContain('p-button-secondary');
       const cancel = confirmationButton('Cancel');
       expect(cancel.classList).toContain('p-button-secondary');
       await vi.waitFor(() => expect(document.activeElement).toBe(cancel));
@@ -1708,14 +1708,14 @@ describe('Upload', () => {
     succeed(c, d);
     await fixture.whenStable();
     const button = deleteAllButton()!;
-    expect(button.textContent.trim()).toBe('Delete All');
+    expect(button.textContent.trim()).toBe('Delete all');
     expect(button.title).toBe('Delete all files');
     expect(button.classList).not.toContain('p-button-secondary');
     expect(button.querySelector('.pi-trash')?.getAttribute('aria-hidden')).toBe('true');
     expect(
       button.compareDocumentPosition(shareButton()) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).not.toBe(0);
-    await confirmDeletion(button, 'Delete All');
+    await confirmDeletion(button, 'Delete all');
 
     const rows = [c, d, b, a];
     for (const file of [a, b, d, c]) {
@@ -1759,7 +1759,7 @@ describe('Upload', () => {
     await fixture.whenStable();
     expect(active.cancelled).toBe(true);
     expect(queueButton()?.textContent.trim()).toBe('Continue');
-    await confirmDeletion(deleteAllButton()!, 'Delete All');
+    await confirmDeletion(deleteAllButton()!, 'Delete all');
     await fixture.whenStable();
     expect(displayedFileGroups()).toEqual([[failed.name, completed.name]]);
     expect(uploader.files).toEqual([failed]);
@@ -1782,7 +1782,7 @@ describe('Upload', () => {
     select(file);
     failUpload(file.name);
     await fixture.whenStable();
-    await confirmDeletion(deleteAllButton()!, 'Delete All');
+    await confirmDeletion(deleteAllButton()!, 'Delete all');
     await fixture.whenStable();
     expect(displayedFileGroups()).toEqual([]);
     expectUploadErrors();
@@ -1797,14 +1797,14 @@ describe('Upload', () => {
     select(a, b);
     succeed(a, b);
     await fixture.whenStable();
-    await confirmDeletion(deleteAllButton()!, 'Delete All');
+    await confirmDeletion(deleteAllButton()!, 'Delete all');
     deleteRequest(b).flush(null, { status: 500, statusText: 'Server Error' });
     deleteRequest(a).flush(null);
     await fixture.whenStable();
     expect(displayedFileGroups()).toEqual([[b.name]]);
     expectUploadErrors('Some files could not be deleted. Try again.');
     expect(shareButton().disabled).toBe(false);
-    await confirmDeletion(deleteAllButton()!, 'Delete All');
+    await confirmDeletion(deleteAllButton()!, 'Delete all');
     deleteRequest(b).flush(null);
     await fixture.whenStable();
     expectUploadErrors();
@@ -1817,7 +1817,7 @@ describe('Upload', () => {
     select(a, b);
     succeed(a, b);
     await fixture.whenStable();
-    await confirmDeletion(deleteAllButton()!, 'Delete All');
+    await confirmDeletion(deleteAllButton()!, 'Delete all');
     const active = deleteRequest(b);
     uuidv4.mockReturnValue(nextUuid);
     window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
@@ -1955,7 +1955,7 @@ describe('Upload', () => {
       });
       await fixture.whenStable();
       expect(uploader.uploadedFiles).toEqual([other]);
-      expect(shareButton().textContent?.trim()).toBe('Standard Share');
+      expect(shareButton().textContent?.trim()).toBe('Standard share');
 
       select(replacement, original);
       const request = http.expectOne(`/api/v2/upload/${uuid}`);
@@ -1965,7 +1965,7 @@ describe('Upload', () => {
       expect(uploader.files).toEqual([]);
       expect(uploader.uploadedFiles).toEqual([other, replacement]);
       expect(element.querySelectorAll('.p-fileupload-file')).toHaveLength(2);
-      expect(shareButton().textContent?.trim()).toBe('Standard Share');
+      expect(shareButton().textContent?.trim()).toBe('Standard share');
     },
   );
 

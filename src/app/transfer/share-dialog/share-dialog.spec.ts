@@ -60,7 +60,7 @@ describe('ShareDialog', () => {
   it.each([false, true])('labels the share button and QR dialog (secure=%s)', async (secure) => {
     fixture.componentRef.setInput('secure', secure);
     const button = await openShare();
-    expect(button.title).toBe(secure ? 'Secure Share' : 'Standard Share');
+    expect(button.title).toBe(secure ? 'Secure share' : 'Standard share');
     expect(button.textContent.trim()).toBe(button.title);
     expect(button.querySelector('.pi-share-alt')?.getAttribute('aria-hidden')).toBe('true');
     expect(button.getAttribute('aria-haspopup')).toBe('dialog');

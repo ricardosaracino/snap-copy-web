@@ -53,6 +53,7 @@
     >
       @let listError = downloads.error();
       @let failed = downloads.failedCount();
+      @let retryLabel = 'Retry download';
       <ng-template #header>
         @if (files.length > 0) {
           <app-share-dialog
@@ -72,7 +73,6 @@
           />
         }
         @if (listError || failed > 0) {
-          @let retryLabel = 'Retry Download';
           @let retryTitle = listError ? 'Retry loading files' : 'Retry failed files';
           <p-button
             (onClick)="listError ? downloads.load() : startDownloadBatch('retry')"
@@ -167,7 +167,7 @@
             <app-transfer-message severity="error">{{ folderError }}</app-transfer-message>
           } @else if (!downloads.queuing() && failed > 0) {
             <app-transfer-message severity="error">
-              Some files could not be downloaded. Select Retry Download.
+              Some files could not be downloaded. Select {{ retryLabel }}.
             </app-transfer-message>
           }
         </div>

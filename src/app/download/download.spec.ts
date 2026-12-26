@@ -206,7 +206,7 @@ describe('Download', () => {
   }
 
   function shareButton(): HTMLButtonElement {
-    return element.querySelector<HTMLButtonElement>('button[title="Standard Share"]')!;
+    return element.querySelector<HTMLButtonElement>('button[title="Standard share"]')!;
   }
 
   function downloadAllButton(): HTMLButtonElement {
@@ -230,8 +230,8 @@ describe('Download', () => {
   }
 
   function expectPrimaryRetry(button: HTMLButtonElement): void {
-    expect(button.textContent.trim()).toBe('Retry Download');
-    expect(button.getAttribute('aria-label')).toBe('Retry Download');
+    expect(button.textContent.trim()).toBe('Retry download');
+    expect(button.getAttribute('aria-label')).toBe('Retry download');
     expect(button.querySelector('.pi-refresh')?.getAttribute('aria-hidden')).toBe('true');
     expect(button.classList).not.toContain('p-button-outlined');
     expect(button.classList).not.toContain('p-button-secondary');
@@ -250,7 +250,7 @@ describe('Download', () => {
   function expectDownloadFailure(): void {
     const error = element.querySelector('p-card p-message[role="alert"]');
     expect(error?.textContent?.trim()).toBe(
-      'Some files could not be downloaded. Select Retry Download.',
+      'Some files could not be downloaded. Select Retry download.',
     );
     expect(error?.classList.contains('bg-surface-800')).toBe(true);
     expect(error?.classList.contains('text-red-400')).toBe(true);

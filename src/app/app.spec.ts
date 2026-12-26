@@ -343,9 +343,9 @@ describe('App', () => {
     const standardText = uploadText();
     expect(standardText).toContain('Send files from your computer to your phone with a QR code.');
     expect(standardText).toContain('How it works');
-    expect(standardText).toContain('Select Standard Share after uploading');
-    expect(share()?.textContent?.trim()).toBe('Standard Share');
-    expect(share()?.getAttribute('title')).toBe('Standard Share');
+    expect(standardText).toContain('Select Standard share after uploading');
+    expect(share()?.textContent?.trim()).toBe('Standard share');
+    expect(share()?.getAttribute('title')).toBe('Standard share');
     expect(share()?.querySelector('.pi-share-alt')?.getAttribute('aria-hidden')).toBe('true');
 
     await router.navigateByUrl('/secure');
@@ -355,11 +355,11 @@ describe('App', () => {
     TestWorker.current.finish('create', manifestFixture);
     await fixture.whenStable();
     expectTitle(standardTitle);
-    expect(uploadText()).toContain('Select Secure Share after uploading');
+    expect(uploadText()).toContain('Select Secure share after uploading');
     expect(uploadText()).toContain('Send the transfer key separately from the link.');
     expect(standardText).not.toContain('transfer key');
-    expect(share()?.textContent?.trim()).toBe('Secure Share');
-    expect(share()?.getAttribute('title')).toBe('Secure Share');
+    expect(share()?.textContent?.trim()).toBe('Secure share');
+    expect(share()?.getAttribute('title')).toBe('Secure share');
     expect(share()?.querySelector('.pi-share-alt')?.getAttribute('aria-hidden')).toBe('true');
     expect(element.querySelector('app-upload')?.textContent).not.toContain('End session');
 
@@ -453,7 +453,7 @@ describe('App', () => {
     expect(relock()).not.toBeNull();
 
     const [share, lock] = gallery()!.querySelectorAll('button');
-    expect(share.textContent.trim()).toBe('Secure Share');
+    expect(share.textContent.trim()).toBe('Secure share');
     expect(lock).toBe(relock());
     share.click();
     await fixture.whenStable();
@@ -482,8 +482,8 @@ describe('App', () => {
     expect(gallery.textContent).toContain('Could not load the file list.');
     expect(gallery.querySelector('app-transfer-key-prompt')).toBeNull();
     const [relock, retry] = gallery.querySelectorAll('button');
-    expect(retry.textContent.trim()).toBe('Retry Download');
-    expect(retry.getAttribute('aria-label')).toBe('Retry Download');
+    expect(retry.textContent.trim()).toBe('Retry download');
+    expect(retry.getAttribute('aria-label')).toBe('Retry download');
     expect(retry.title).toBe('Retry loading files');
     expect(retry.classList).not.toContain('p-button-outlined');
     expect(relock.getAttribute('aria-label')).toBe('Relock files');
@@ -497,7 +497,7 @@ describe('App', () => {
     TestWorker.current.finish('names', ['photo.jpg']);
     await fixture.whenStable();
     expect(unlock).toHaveBeenCalledOnce();
-    expect(gallery.querySelector('button[aria-label="Retry Download"]')).toBeNull();
+    expect(gallery.querySelector('button[aria-label="Retry download"]')).toBeNull();
     const row = gallery.querySelector('li')!;
     expect(row.textContent).toContain('photo.jpg');
     expect(row.querySelector('app-transfer-status')?.textContent.trim()).toBe('Expired');

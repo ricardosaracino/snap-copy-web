@@ -7,13 +7,13 @@ const unavailable = 'This transfer is unavailable. Start a new transfer.';
 
 const busy = 'The server is busy. Try again in a moment.';
 
-const timedOut = 'The upload timed out. Select Retry Upload.';
+const timedOut = 'The upload timed out. Select Retry upload.';
 
 // The HTTP status alone determines whether the file stays in the retry queue.
 const errors: Partial<Record<number, UploadError>> = {
   0: {
     status: 'failed',
-    message: 'No response received. Check your connection and select Retry Upload.',
+    message: 'No response received. Check your connection and select Retry upload.',
   },
   400: { status: 'rejected', message: 'Check the file and its name, then try again.' },
   401: { status: 'failed', message: unavailable },

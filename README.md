@@ -12,9 +12,9 @@ Share files between devices with a link or QR code. You don't need an account.
 | [Standard Share](#upload-and-share) | Choose or drop files on the homepage.                         | The link or QR code gives anyone access to available files. |
 | [Secure Share](#secure-share)       | Select **Secure Copy**, set a key, then choose or drop files. | The link or QR code and the key, sent separately.           |
 
-Select **Standard Share** or **Secure Share** after uploading or pausing the queue to get a
+Select **Standard share** or **Secure share** after uploading or pausing the queue to get a
 link and QR code for the available files. Keep the upload page open to add or remove files.
-The link also covers files you add later, even after **Delete All**. To share with a new
+The link also covers files you add later, even after **Delete all**. To share with a new
 group, select the logo to start a new transfer. Files left in the previous transfer stay
 available through the original link until they expire.
 
@@ -208,14 +208,14 @@ for the distinction between file and transfer deadlines.
 
 1. Select **Secure Copy** (closed lock) or open `/secure` over HTTPS or localhost. On narrow
    screens, only the lock icon appears. **Standard Copy** (open lock) switches back.
-2. Choose **Generate Passphrase** for six random words or enter a unique key. We recommend at
+2. Choose **Generate passphrase** for six random words or enter a unique key. We recommend at
    least 16 characters. The minimum is four. Use the eye icons to check each entry and save
    the key somewhere safe. Snap Copy can’t recover it.
 3. Confirm the key and select **Continue**. This step stays on your device. Choose or drop
    files. The transfer clock starts when the first encrypted file is ready to upload.
-4. When uploads finish or you pause them, select **Secure Share** once the browser has saved
+4. When uploads finish or you pause them, select **Secure share** once the browser has saved
    the encryption details and confirmed at least one file is available. If saving those details
-   fails, select **Retry Upload** in the error message to resend the details without uploading
+   fails, select **Retry upload** in the error message to resend the details without uploading
    the files again.
 5. Send the key separately from the link or QR code. Both point to `/secure/download/:uuid`.
    Recipients enter the key and select **Continue** to see the files. **Continue** stays disabled
@@ -319,7 +319,7 @@ clears its keys and returns to the key prompt. Refresh the download page to see 
 
 ### Upload and share
 
-- Select **Choose Files** (the folder icon) to open the file picker, or drag files onto the
+- Select **Choose files** (the folder icon) to open the file picker, or drag files onto the
   upload card.
 - Each drop or picker selection appears above earlier batches. Within each batch, files are
   listed and uploaded by last modified time, oldest first. Files with the same timestamp keep
@@ -334,7 +334,7 @@ clears its keys and returns to the key prompt. Refresh the download page to see 
   overhead before starting encryption. Other files continue uploading in order.
 - The API checks file size, filename length, file count, transfer size and available storage.
   Both modes show the filename and reason for a rejection or failure above the file list.
-- During uploads, **Standard Share** or **Secure Share** shows a spinner and is disabled.
+- During uploads, **Standard share** or **Secure share** shows a spinner and is disabled.
   Select **Cancel** to stop the current upload and pause the queue. You can add or remove
   files while paused. **Continue** restarts the interrupted file from the beginning and
   uploads the remaining files in order. Completed files stay uploaded.
@@ -347,7 +347,7 @@ clears its keys and returns to the key prompt. Refresh the download page to see 
   Its row and preview remain visible with a spinner until the API
   confirms removal. An already missing file counts as removed. Other errors leave the file in
   place so you can try again. You can't remove files while an upload or deletion is in progress.
-- Select **Delete All** (the trash icon) when uploads finish or are paused. Confirm once for
+- Select **Delete all** (the trash icon) when uploads finish or are paused. Confirm once for
   the whole list, or select **Cancel** to keep every file. The app works from
   the bottom of the list up, clearing pending and failed files locally and deleting each completed
   file from the server. If a deletion fails, the app keeps that file and continues with the rest.
@@ -359,7 +359,7 @@ clears its keys and returns to the key prompt. Refresh the download page to see 
 | Result       | What happened                                                                                                                                | What to do                                                                                                                   |
 | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
 | **Rejected** | The file failed a local size check or the server returned HTTP 400, 413, 415 or 422. The file stays out of the list, totals and retry queue. | Check the message and choose a corrected file. You can reuse its name immediately. The message clears on the next selection. |
-| **Failure**  | The upload failed twice, including cases where the browser received no response. The file stays in the list.                                 | Follow the message. **Retry Upload** queues failed files in their original order after pending uploads.                      |
+| **Failure**  | The upload failed twice, including cases where the browser received no response. The file stays in the list.                                 | Follow the message. **Retry upload** queues failed files in their original order after pending uploads.                      |
 
 HTTP 413 can indicate a file size, file count, transfer size or storage limit. A browser may
 finish sending the file before receiving that response. [Upload feedback](src/app/upload/upload-error.ts)
@@ -376,14 +376,14 @@ temporary image URLs when previews change, files expire or are removed, or you l
 The download page loads the group's file list once. It shows filenames, sizes, and available
 thumbnails in the order the API returns them. Reload the page to see later uploads.
 
-Select **Standard Share** or **Secure Share** at the start of the toolbar to reopen the
+Select **Standard share** or **Secure share** at the start of the toolbar to reopen the
 [QR code and link](docs/screenshots/share.png). Scan the code on another device or send the
 link to share the entire transfer. Checkboxes only control which files you download. For
 Secure Share, send the key separately.
 
 If [no files appear](docs/screenshots/download-empty.png), check that the download URL is
 correct. The files may have expired or been removed. If the list fails to load, select
-**Retry Download** above the error. After Secure Share accepts the key, you can retry the listing
+**Retry download** above the error. After Secure Share accepts the key, you can retry the listing
 without entering the key again until you relock the files or the transfer ends.
 
 - Each available file starts checked. Use the checkbox beside its download button to exclude it.
@@ -409,7 +409,7 @@ without entering the key again until you relock the files or the transfer ends.
   actual write time, so the order on disk can vary. Single files always use browser downloads.
 - Each file gets one automatic retry. If only the local save fails, Snap Copy reuses the bytes
   already in memory. It does not fetch or decrypt them again. If both attempts fail, the row
-  moves to the top and the batch continues in its original order. Select **Retry Download** to request
+  moves to the top and the batch continues in its original order. Select **Retry download** to request
   just the failed files using the last batch's mode.
 - The status above the list counts completed downloads among the checked files, including
   earlier downloads on this page. Ignored files are excluded from progress and download counts.
@@ -613,7 +613,7 @@ that file in the API. The picker filters out duplicate display names.
 Downloads keep the `Content-Disposition` and `Content-Length` headers. The calling code handles
 saving the Blob. To delete a file, the client sends `DELETE /upload/:uuid/:slug` under the
 current mode's API base URL with no body. A successful deletion returns HTTP 204. Missing files
-and repeated deletions return HTTP 404. **Delete All** sends one request per completed upload,
+and repeated deletions return HTTP 404. **Delete all** sends one request per completed upload,
 one at a time, and leaves the transfer open for new uploads. Only the sender can upload, replace
 or delete files.
 

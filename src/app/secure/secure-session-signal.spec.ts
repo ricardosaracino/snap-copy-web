@@ -367,7 +367,7 @@ describe('Secure Share signals', () => {
     expect(sender.failures()).toEqual([{
       file,
       status: 'failed',
-      message: 'No response received. Check your connection and select Retry Upload.',
+      message: 'No response received. Check your connection and select Retry upload.',
     }]);
     expect(sender.canRetry()).toBe(true);
 

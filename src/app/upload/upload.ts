@@ -270,7 +270,7 @@ export class Upload {
       message += ` It will also delete ${uploaded} uploaded ${uploaded === 1 ? 'file' : 'files'} from the server.`;
     }
 
-    return { header: 'Delete all files?', message, acceptLabel: 'Delete All' };
+    return { header: 'Delete all files?', message, acceptLabel: 'Delete all' };
   }
 
   private deleteAll(): void {

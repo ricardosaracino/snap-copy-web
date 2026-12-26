@@ -3,12 +3,12 @@
 > Snap Copy shares files between devices using a download link or QR code. No account is required.
 
 For Standard Share, choose or drop files on the homepage. Once a file is available, select
-Standard Share to get a link and QR code. Anyone with either can view and download the available
+Standard share to get a link and QR code. Anyone with either can view and download the available
 files. The server processes these files without end-to-end encryption.
 
 For Secure Share, choose Secure Copy (closed lock) before adding files. Generate a six-word
 passphrase or enter and confirm your own key. The browser encrypts files, names and previews
-before upload. Select Secure Share and send the key separately from the link or QR code.
+before upload. Select Secure share and send the key separately from the link or QR code.
 Recipients need both to open files. Snap Copy can’t recover the key.
 
 The API sets and enforces upload limits in both modes. The browser can skip oversized files
@@ -19,7 +19,7 @@ confirmed files once uploads finish or pause.
 Recipients can preview supported images and download checked files individually or in a batch.
 Download skips completed files while any checked files remain unfinished.
 
-Only the sender can add or remove files. Confirm removal of one file or use Delete All to
+Only the sender can add or remove files. Confirm removal of one file or use Delete all to
 clear the list and delete completed uploads. Leaving or refreshing the upload page ends that access.
 Each file is available for up to one hour after its upload finishes unless removed earlier.
 Adding files does not extend earlier deadlines. Expired files are skipped during downloads.

@@ -181,7 +181,7 @@ describe('TransferKeyPrompt', () => {
     await enter(confirm, 'previous key');
     expect(submit.disabled).toBe(false);
     Array.from(element.querySelectorAll('button'))
-      .find((button) => button.textContent.trim() === 'Generate Passphrase')!
+      .find((button) => button.textContent.trim() === 'Generate passphrase')!
       .click();
     await fixture.whenStable();
     const userSecret = input.value;
@@ -269,7 +269,7 @@ describe('TransferKeyPrompt', () => {
     expect(element.textContent).not.toContain('at least 4 characters');
     expect(element.textContent).not.toContain('16 or more characters');
     expect(input.labels?.[0]?.textContent.trim()).toBe('Key');
-    expect(element.textContent).not.toContain('Generate Passphrase');
+    expect(element.textContent).not.toContain('Generate passphrase');
     expect(element.textContent).not.toContain('Cancel');
     expect(confirm.disabled).toBe(true);
     await enter(input, '1234');

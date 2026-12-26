@@ -480,7 +480,7 @@ describe('uploadSignal', () => {
     expect(uploads.failures()).toEqual([{
       status: 'failed',
       file: first,
-      message: 'No response received. Check your connection and select Retry Upload.',
+      message: 'No response received. Check your connection and select Retry upload.',
     }]);
 
     uploads.upload([first]).subscribe();

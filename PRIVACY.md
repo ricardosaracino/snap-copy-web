@@ -46,7 +46,7 @@ remove them. Relocking a Secure Share or deleting files from Snap Copy cannot er
 copies. Secure Share saves decrypted files, so anyone who can open the saved copies can
 read them without the transfer key.
 
-You can remove uploaded files individually or select Delete All on the original upload
+You can remove uploaded files individually or select Delete all on the original upload
 page. After you confirm, the app asks the server to delete each selected file and its
 preview. For pending or failed uploads, it only removes the entry from your list. If a
 deletion fails, the file may still be available. You can retry while the transfer is active.
@@ -57,7 +57,7 @@ Only the sender’s browser receives the token needed to add, replace, or remove
 The browser keeps it in memory. The server stores a one-way digest of the token.
 Neither the link nor the QR code contains it.
 
-Delete All leaves the transfer open. Anyone with the old link can still access files you
+Delete all leaves the transfer open. Anyone with the old link can still access files you
 add to that transfer. To get a different link, wait for deletions to finish and refresh
 the upload page. Leaving or refreshing the page ends your ability to manage the previous
 transfer. It does not delete the files.

@@ -25,6 +25,11 @@ and the Angular guidance below when adding or changing application code.
 
 ## Application responsibilities
 
+- Always keep client-side user data and application state in browser memory only. This includes
+  keys, write tokens, files, previews, transfer queues, form values and preferences. Never persist
+  them in localStorage, sessionStorage, IndexedDB, cookies, the Cache API or other device storage.
+  Release references and revoke object URLs when no longer needed. Only write files to disk for
+  downloads the user requests. This rule does not change the documented API flows.
 - Never use Angular `@defer` or RxJS `defer()` as an optimization unless the user explicitly
   requests it in the current task. A general request to optimize does not grant permission
   to add or expand either form of `defer`.
@@ -216,7 +221,22 @@ inherits indentation from `.editorconfig` and uses Angular CLI defaults.
   Tailwind entry and Optimus provider. Unlayered SCSS takes precedence over layered styles.
 - Use Prettier for formatting; the Tailwind ESLint rules check correctness.
 
-### UI consistency
+## UI Consistency
+
+- Follow the existing design system and visual conventions.
+- Reference similar screens and components before implementing changes.
+- Reuse existing components, styles, utilities, and design tokens.
+- Maintain consistent colors, typography, spacing, sizing, alignment, borders, corner radii, shadows, and icons.
+- Follow established layout, formatting, and interaction patterns.
+- Use sentence case for all button labels. Keep **Secure Copy**, **Standard Copy** and
+  **Private by Design** exactly as written. Preserve the existing casing of all footer and menu text.
+  Match button names in accessible labels, tooltips and instructions.
+- Preserve responsive behaviour, accessibility, and interactive states.
+- Avoid hardcoded values, arbitrary styling, and unnecessary overrides.
+- Do not introduce new visual conventions or redesign unrelated elements unless explicitly requested.
+- Verify visual consistency and check for regressions before completing changes.
+
+### Transfer controls
 
 - Before changing a control, find the same action on the upload and download pages in both
   Standard and Secure modes. Reuse the existing component where possible. Match the label,
@@ -225,12 +245,12 @@ inherits indentation from `.editorconfig` and uses Angular CLI defaults.
   style with dark text and icons. Let the theme dim disabled actions. Keep the 8px gap between
   buttons. Below the shared `toolbar` breakpoint, use 42px square buttons, hide labels visually
   and preserve accessible names and descriptive titles. Hide decorative icons from screen readers.
-- Use the folder icon (`pi pi-folder`) for **Choose Files**, the refresh arrow for **Retry Upload**
-  and **Retry Download**, and the three-node share icon for **Standard Share** and **Secure Share**.
+- Use the folder icon (`pi pi-folder`) for **Choose files**, the refresh arrow for **Retry upload**
+  and **Retry download**, and the three-node share icon for **Standard share** and **Secure share**.
   Keep retry labels singular and use the tooltip to identify the action being retried.
-- Keep retry buttons on the inner edge of the left toolbar group. Place **Retry Upload** after
-  **Choose Files**. On download put **Share** first, then **Relock** in Secure mode, then
-  **Retry Download** when available. Keep the download actions on the right.
+- Keep retry buttons on the inner edge of the left toolbar group. Place **Retry upload** after
+  **Choose files**. On download put **Standard share** or **Secure share** first, then **Relock**
+  in Secure mode, then **Retry download** when available. Keep the download actions on the right.
 - Check affected states on desktop and mobile, including empty, active, failed and disabled
   states. Verify keyboard access, focus after closing dialogs, toolbar order and spacing.
 

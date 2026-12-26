@@ -1,3 +1,12 @@
+## Release 2.0.3
+
+- Open the link and QR code from the download toolbar to share the whole transfer, even if you select only some files.
+- Look for the folder icon beside Choose files.
+- Retry upload and Retry download now appear next to the other controls on the left.
+- On smaller screens, toolbar buttons switch to icons before their labels wrap.
+- When unlocking Secure Copy, Continue stays disabled until you enter at least four characters.
+- On phones, find Private by Design in About instead of the footer.
+
 ## Release 2.0.2
 
 - New upload batches appear at the top. Files in each batch upload from oldest to newest by last modified time.

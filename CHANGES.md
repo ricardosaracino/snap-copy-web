@@ -1,25 +1,30 @@
 # Changelog
 
-## Unreleased
+## [2.0.3] - Draft
 
 ### Added
 
-- Reopen the transfer link and QR code from the download toolbar with **Standard Share** or **Secure Share**. Download selections do not change which files the link shares.
+- Reopen the transfer link and QR code from the download toolbar with **Standard share** or **Secure share**. Download selections do not change which files the link shares.
 
 ### Improved
 
-- Label retry actions **Retry Upload** and **Retry Download** and keep them on the inside of the left toolbar group. Switch both toolbars to icons before the longer labels wrap.
-- Rename **Choose** to **Choose Files** and replace the plus sign with a folder icon.
+- Use sentence case for button labels, including **Delete all** and **Generate passphrase**.
+- Label retry actions **Retry upload** and **Retry download** and keep them on the inside of the left toolbar group. Switch both toolbars to icons before the longer labels wrap.
+- Rename **Choose** to **Choose files** and replace the plus sign with a folder icon.
 - Keep **Continue** disabled until the recipient enters at least four characters in Secure Copy. Skip the length warning for incomplete keys.
 - Hide **Private by Design** in the mobile footer and place it below the copyright in About on all screen sizes.
 
 ### Technical Changes
 
-- Reuse the Share button and QR dialog on both transfer pages. Update the architecture diagram, toolbar screenshots and UI guidelines.
+- Document the requirement to keep client-side user data and application state in browser memory, except for downloads the user requests.
+- Reuse the Share button and QR dialog on both transfer pages. Update the architecture diagram and toolbar screenshots.
+- Expand the UI guidelines in `AGENTS.md` to cover design system reuse, button casing, transfer controls, accessibility and visual regression checks.
 - Update the commit message guidelines to cover all staged, unstaged and untracked changes by default.
 - Require an explicit request before using Angular `@defer` or RxJS `defer()` for optimization.
 - Move the upload Retry button settings into the template and document the convention for Optimus UI pass-through settings.
+- Update the transitive dependencies `dom-serializer`, `entities` and `domutils` in the lockfile.
 - Fix project formatting and lint errors.
+- Synchronize the application and lockfile versions at 2.0.3.
 
 ## [2.0.2] - Draft
 
