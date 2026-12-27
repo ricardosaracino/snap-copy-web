@@ -1,0 +1,25 @@
+# Snap Copy Web handoffs
+
+[Shared proposal](https://github.com/ricardosaracino/snap-copy-proposal) · [Roadmap](https://github.com/ricardosaracino/snap-copy-proposal/blob/main/ROADMAP.md) · [All projects](https://github.com/ricardosaracino/snap-copy-proposal/blob/main/handoffs/README.md) · [Acceptance tests](https://github.com/ricardosaracino/snap-copy-proposal/blob/main/TESTING.md)
+
+Planning branch based on [main at f291a33](https://github.com/ricardosaracino/snap-copy-web/tree/f291a33ce4fb40a781660c8ddfd93aff07f36fc8). These briefs describe proposed work.
+
+Keep the current Angular components, signals and shared providers wherever possible. The browser serves as the first receiver and fallback sender for phones without an app.
+
+| Handoff                                       | Outcome                                                                             | Test |
+| --------------------------------------------- | ----------------------------------------------------------------------------------- | ---- |
+| [Shared WebSockets](websockets.md)            | Keep active Angular views current without polling.                                  | WS   |
+| [Reverse Copy](reverse-copy.md)               | Let a PC receive files from a phone using the existing upload and download screens. | RC   |
+| [Live gallery](live-gallery.md)               | Refresh the visible download list without rebuilding the current batch.             | LG   |
+| [Snap Paste](snap-paste.md)                   | Paste a screenshot, URL or text into the existing file review flow.                 | SP   |
+| [Strip metadata](strip-metadata.md)           | Remove tested image metadata locally before uploading or encrypting.                | SM   |
+| [Transfer receipts](transfer-receipts.md)     | Show useful per-file delivery status without claiming an unverified browser save.   | TR   |
+| [Burn after download](burn-after-download.md) | Offer burn only for supported transfers with a confirmable destination.             | BA   |
+| [Snap Copy Live](snap-copy-live.md)           | Pair two visible browser sessions and send several reviewed batches.                | PL   |
+| [Snap Request](snap-request.md)               | Create an upload-only collection and an accessible guest submission page.           | SR   |
+
+## Verification
+
+Test Angular signals, templates and browser behaviour, then run `npm run check`. Verify keyboard focus, narrow screens and both sharing modes.
+
+Follow the [project instructions](../AGENTS.md). Update privacy text and release notes when behaviour changes. Keep planned work out of store announcements.
