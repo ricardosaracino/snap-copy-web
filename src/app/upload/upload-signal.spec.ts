@@ -1,14 +1,113 @@
 import { HttpErrorResponse, HttpEventType, HttpRequest, HttpResponse, provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting, TestRequest } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { ActivatedRoute, convertToParamMap, Router } from '@angular/router';
 import { EMPTY, Observable, of, take } from 'rxjs';
 import { FileResponse } from '../api/api.models';
+import { ReceiveApi } from '../api/receive-api';
+import { SecureApi } from '../api/secure-api';
 import { StandardApi } from '../api/standard-api';
 import { environmentFixture } from '../api/test/environment';
+import { manifestFixture } from '../api/test/manifest';
 import { mockSender, uploadResponse } from '../api/test/sender';
 import { TransferApi } from '../api/transfer-api';
 import { EnvironmentSettings } from '../environment/environment-settings';
+import { TestWorker } from '../secure/test/worker';
 import { UploadOutcome, UploadSignal, uploadSignal } from './upload-signal';
+
+describe.each(['standard', 'secure'])('QR uploads in %s mode', (mode) => {
+  const secure = mode === 'secure';
+  const uuid = '00000000-0000-4000-8000-000000000001';
+  const token = 's'.repeat(43);
+  const base = secure ? '/api/v2/secure' : '/api/v2';
+  const upload = base + '/upload/' + uuid;
+  const manifest = base + '/manifest/' + uuid;
+  const first = new File(['a'], 'a.txt');
+  const second = new File(['b'], 'b.txt');
+  let http: HttpTestingController;
+  let uploads: UploadSignal;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubGlobal('Worker', TestWorker);
+    const info = { writeToken: token };
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: TransferApi, useClass: secure ? SecureApi : StandardApi },
+        { provide: ActivatedRoute, useValue: { snapshot: { paramMap: convertToParamMap({ uuid }) } } },
+        { provide: Router, useValue: { currentNavigation: () => ({ extras: { info } }) } },
+        ReceiveApi,
+      ],
+    });
+    http = TestBed.inject(HttpTestingController);
+    uploads = TestBed.runInInjectionContext(() => uploadSignal());
+    expect(info.writeToken).toBeUndefined();
+    uploads.upload([first]).subscribe();
+    http.expectOne('/api/v2/receive/' + uuid + '?mode=' + mode).flush({
+      readable: false,
+      serverTime: new Date().toISOString(),
+      expiresAt: new Date(Date.now() + 5000).toISOString(),
+    });
+    http.expectNone(() => true);
+    if (secure) {
+      uploads.initialize('test key');
+      TestWorker.current.finish('create', manifestFixture);
+    }
+    uploads.upload([first, second]).subscribe();
+    if (secure) {
+      TestWorker.current.finish('encrypt', { entry: uploadResponse(first), original: first });
+      http.expectNone(upload);
+    }
+  });
+
+  afterEach(() => {
+    try {
+      http.verify();
+    } finally {
+      TestBed.resetTestingModule();
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+
+  it('cancels the active request and queue at the fixed QR deadline', () => {
+    const pending = http.expectOne(secure ? manifest : upload);
+    vi.advanceTimersByTime(5000);
+    expect(pending.cancelled).toBe(true);
+    expect(uploads.link()).toBe('unavailable');
+    expect(uploads.uuid()).toBe('');
+    expect(uploads.uploading()).toBe(false);
+    uploads.upload([second]).subscribe();
+    http.expectNone(() => true);
+  });
+
+  it('stops the queue on revoked access or a conflicting Secure manifest', () => {
+    const path = secure ? manifest : upload;
+    http.expectOne(path).error(new ProgressEvent('error'));
+    http.expectOne(path).flush(null, { status: secure ? 409 : 401, statusText: 'Unavailable' });
+    expect(uploads.link()).toBe('unavailable');
+    expect(uploads.canRetry()).toBe(false);
+    http.expectNone(() => true);
+  });
+
+  it('reuses the scanned token and confirmed manifest for later files', () => {
+    if (secure) {
+      http.expectOne(manifest).error(new ProgressEvent('error'));
+      http.expectOne(manifest).flush(null);
+    }
+    http.expectOne(upload).flush(uploadResponse(first));
+    if (secure) {
+      TestWorker.current.finish('encrypt', { entry: uploadResponse(second), original: second });
+    }
+    const request = http.expectOne(upload);
+    expect(request.request.headers.get('Authorization')).toBe('Bearer ' + token);
+    request.flush(uploadResponse(second));
+    expect(uploads.results()).toHaveLength(2);
+    expect(uploads.canShare()).toBe(false);
+  });
+});
 
 describe('uploadSignal', () => {
   let http: HttpTestingController;

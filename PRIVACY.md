@@ -1,16 +1,20 @@
 # Privacy Policy
 
-Last updated: 2026-12-24
+Last updated: 2026-12-28
 
-You can share files by link or QR code without an account. Uploads start when you choose
-or drop files, unless the queue is paused. Cancel stops the current upload in your
-browser and pauses the queue. Files the server has already received stay available.
+You can share files by link or QR code without an account. When you start a transfer yourself,
+uploads start when you choose or drop files, unless the queue is paused. Cancel stops
+the current upload in your browser and pauses the queue. Files the server has already
+received stay available.
 
 ## Files and sharing <!-- #files -->
 
-Your browser creates the QR code from the download link. Both give access to the same
+Your browser creates the sharing QR code from the download link. Both give access to the same
 transfer, including files you add later. If you want to share with a different group,
 start a new transfer before adding those files.
+
+Selecting Copy link puts the QR code’s link on your device’s clipboard. Snap Copy does
+not read or clear your clipboard.
 
 With Standard Share, anyone with the link or QR code can see filenames, sizes, and
 previews and download the available files. Our server receives and stores the files
@@ -27,6 +31,14 @@ file sizes, expiration times, and which files have previews.
 Your browser uses each file’s last modified time to sort an upload batch. Snap Copy does
 not send this timestamp as a separate field. Files may contain their own dates and other
 metadata.
+
+With Reverse Copy, the private upload link and QR code contain the transfer's write token.
+Anyone with either can upload or delete files and stop receiving until write access
+ends. The app removes the token from the address bar when the link opens. Choosing files
+starts uploading them immediately. Secure Copy also requires a transfer key.
+A live connection tells the receiving device when to check for changes. These updates
+omit filenames and file contents. Leaving the receiving page asks the server to close
+write access. Files already shared stay available until they expire or are deleted.
 
 ## Storage and deletion <!-- #retention -->
 
@@ -53,14 +65,14 @@ deletion fails, the file may still be available. You can retry while the transfe
 
 ## Security <!-- #security -->
 
-Only the sender’s browser receives the token needed to add, replace, or remove files.
-The browser keeps it in memory. The server stores a one-way digest of the token.
-Neither the link nor the QR code contains it.
+The browser keeps the write token in memory. The server stores a one-way digest of it.
+Download links and download QR codes omit the token. Only Reverse Copy shares the
+write token with another device through the private upload link or QR code.
 
-Delete all leaves the transfer open. Anyone with the old link can still access files you
-add to that transfer. To get a different link, wait for deletions to finish and refresh
-the upload page. Leaving or refreshing the page ends your ability to manage the previous
-transfer. It does not delete the files.
+Delete all leaves the transfer open. The same download link works for files you add later.
+For a new download link, start a new transfer. For a new private upload link, choose a
+receiving mode again. Leaving or refreshing the upload page clears its write token without
+deleting files. An active private upload link can still be used until write access ends.
 
 Use a strong, unique Secure Share key or have your browser generate a six-word
 passphrase. The key stays on your device. Your browser does not send it to Snap Copy or

@@ -6,6 +6,20 @@ export function isSlug(value: unknown): value is Slug {
   return typeof value === 'string' && /^[A-Za-z0-9_-]+$/.test(value);
 }
 
+/** Write tokens and event tickets use the same unpadded Base64URL format. */
+export function isGrant(value: unknown): value is string {
+
+  return typeof value === 'string' && /^[\w-]{43}$/.test(value);
+}
+
+export function isTransferId(value: unknown): value is string {
+
+  return (
+    typeof value === 'string' &&
+    /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i.test(value)
+  );
+}
+
 export interface TransferGrant {
   expiresAt: string;
   writeToken: string;

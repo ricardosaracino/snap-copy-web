@@ -12,6 +12,7 @@ import {
   dialogButton,
   dialogWithTitle,
   fillSupport,
+  mockClipboard,
   supportDialog,
   supportInput,
   waitForSupport,
@@ -61,16 +62,45 @@ describe('App', () => {
     return document.querySelector<HTMLElement>('[role="menu"][aria-label="More options"]');
   }
 
-  function expectTransferNavigation(secure: boolean): void {
+  function modeButton(): HTMLButtonElement {
+    return element.querySelector<HTMLButtonElement>('nav button[aria-controls="header-modes_list"]')!;
+  }
+
+  async function openModes(): Promise<HTMLElement> {
+    modeButton().focus();
+    modeButton().click();
+    await fixture.whenStable();
+    const menu = document.querySelector<HTMLElement>('[role="menu"][aria-label="Transfer options"]')!;
+    expect(menu).not.toBeNull();
+    expect(menu.id).toBe(modeButton().getAttribute('aria-controls'));
+    expect(modeButton().getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement).toBe(menu);
+    expect(optionsMenu()).toBeNull();
+    return menu;
+  }
+
+  function modeIcon(container: Element): string {
+    const icon = container.querySelector('svg')!;
+    expect(icon.getAttribute('aria-hidden')).toBe('true');
+    return Array.from(icon.querySelectorAll('path'), (path) => path.getAttribute('d')).join(' ');
+  }
+
+  function expectTransferNavigation(secure: boolean, receiving = false): void {
     const home = element.querySelector('nav a[aria-label="Home"]');
-    const label = secure ? 'Standard Copy' : 'Secure Copy';
-    const link = element.querySelector(`nav a[aria-label="${label}"]`);
-    expect(home?.getAttribute('href')).toBe(secure ? '/secure' : '/');
-    expect(link?.getAttribute('href')).toBe(secure ? '/' : '/secure');
-    expect(link?.getAttribute('title')).toBe(`Switch to ${label}`);
-    expect(link?.textContent?.trim()).toBe(label);
-    const icon = link?.querySelector(secure ? '.pi-lock-open' : '.pi-lock');
-    expect(icon?.getAttribute('aria-hidden')).toBe('true');
+    const label = `${receiving ? 'Receive' : 'Send'} with ${secure ? 'Secure' : 'Standard'} Copy`;
+    const button = modeButton();
+    const homePath = secure ? '/secure' : '/';
+    const receivePath = secure ? '/secure/receive' : '/receive';
+    expect(home?.getAttribute('href')).toBe(receiving ? receivePath : homePath);
+    expect(button.getAttribute('aria-haspopup')).toBe('menu');
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+    expect(button.getAttribute('aria-label')).toContain(label);
+    expect(button.title).toBe(label);
+    expect(button.textContent.trim()).toBe(label);
+    const chevron = button.querySelector('.pi-chevron-down');
+    expect(chevron?.getAttribute('aria-hidden')).toBe('true');
+    expect(chevron?.previousElementSibling?.textContent).toBe(label);
+    expect(modeIcon(button)).toBeTruthy();
   }
 
   function expectTitle(title: string): void {
@@ -159,6 +189,68 @@ describe('App', () => {
     expect(element.querySelector('main router-outlet')).not.toBeNull();
   });
 
+  it('offers four transfer modes in a separate menu and restores focus on Escape', async () => {
+    const menu = await openModes();
+    http.expectNone(() => true);
+    expect(menu.querySelector('[role="menuitem"][aria-disabled="true"]')).toBeNull();
+    expect(menu.parentElement?.querySelector('h2, .pi-chevron-right')).toBeNull();
+    const links = Array.from(menu.querySelectorAll('a'));
+    expect(links.map((link) => {
+      const [label, description] = link.querySelectorAll('span > span');
+      expect(link.closest('[role="menuitem"]')?.getAttribute('aria-label')).toBe(label.textContent);
+      return [label.textContent, description.textContent, link.getAttribute('href')];
+    })).toEqual([
+      ['Send with Standard Copy', 'Quick transfer', '/'],
+      ['Receive with Standard Copy', 'Receive files', '/receive'],
+      ['Send with Secure Copy', 'Encrypted send', '/secure'],
+      ['Receive with Secure Copy', 'Encrypted receive', '/secure/receive'],
+    ]);
+    expect(new Set(links.map(modeIcon)).size).toBe(4);
+    expect(modeIcon(modeButton())).toBe(modeIcon(links[0]));
+    menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
+    await fixture.whenStable();
+    expect(document.activeElement).toBe(modeButton());
+    expect(modeButton().getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('switches to Secure Copy with the keyboard', async () => {
+    const menu = await openModes();
+    const icon = modeIcon(menu.querySelector('a[href="/secure"]')!);
+    for (const key of ['End', 'ArrowUp', 'Enter']) {
+      menu.dispatchEvent(new KeyboardEvent('keydown', { key, code: key, bubbles: true }));
+      await fixture.whenStable();
+    }
+    expect(TestBed.inject(Router).url).toBe('/secure');
+    expectTransferNavigation(true);
+    expect(modeIcon(modeButton())).toBe(icon);
+  });
+
+  it.each([false, true])(
+    'keeps Home in the selected receive mode and requests a fresh transfer (secure=%s)',
+    async (secure) => {
+      const path = secure ? '/secure/receive' : '/receive';
+      const menu = await openModes();
+      const link = menu.querySelector<HTMLAnchorElement>(`a[href="${path}"]`)!;
+      const icon = modeIcon(link);
+      link.click();
+      const expectTransferRequest = async () => {
+        await fixture.whenStable();
+        expect(TestBed.inject(Router).url).toBe(path);
+        expectTransferNavigation(secure, true);
+        expect(modeIcon(modeButton())).toBe(icon);
+        http.expectOne({ method: 'POST', url: '/api/v2/receive' })
+          .flush(null, { status: 503, statusText: 'Unavailable' });
+        await fixture.whenStable();
+      };
+      await expectTransferRequest();
+      const first = element.querySelector('app-download');
+      expect(first).not.toBeNull();
+      element.querySelector<HTMLAnchorElement>('nav a[aria-label="Home"]')!.click();
+      await expectTransferRequest();
+      expect(element.querySelector('app-download')).not.toBe(first);
+    },
+  );
+
   it('keeps canonical URLs on public pages and clears them on transfer links', async () => {
     const router = TestBed.inject(Router);
     for (const [path, canonical] of [
@@ -236,7 +328,12 @@ describe('App', () => {
     const main = element.querySelector('main')!;
     const click = async (label: string, destination: string) => {
       main.scrollTop = 200;
-      nav.querySelector<HTMLAnchorElement>(`a[aria-label="${label}"]`)!.click();
+      if (label === 'Home') {
+        nav.querySelector<HTMLAnchorElement>('a[aria-label="Home"]')!.click();
+      } else {
+        const menu = await openModes();
+        menu.querySelector<HTMLAnchorElement>(`[aria-label="Send with ${label}"] a`)!.click();
+      }
       await fixture.whenStable();
       expect(router.url).toBe(destination);
       expect(element.querySelector('nav')).toBe(nav);
@@ -458,7 +555,9 @@ describe('App', () => {
     share.click();
     await fixture.whenStable();
     const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
-    expect(dialog.querySelector<HTMLAnchorElement>('a')?.href).toBe(
+    const writeText = mockClipboard();
+    dialogButton(dialog, 'Copy link').click();
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(
       new URL('secure/download/' + uuid, document.baseURI).href,
     );
     expect(dialog.textContent).toContain('Send the transfer key separately from the link.');

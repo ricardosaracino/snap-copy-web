@@ -83,6 +83,48 @@ describe('downloadSignal', () => {
     });
   }
 
+  it('retries a failed gallery refresh without losing selections or completed files', () => {
+    loadFiles();
+    downloads.setSelected(downloads.files()[0], false);
+    downloads.download(downloads.files()[1]);
+    downloads.refresh();
+    http.expectNone(listUrl);
+    http.expectOne(listUrl + '/' + report.slug).flush(new Blob(['saved']));
+    downloads.refresh();
+    http.expectOne(listUrl).flush(null, { status: 503, statusText: 'Unavailable' });
+    expect(downloads.error()).toBeTruthy();
+    downloads.refresh();
+    http.expectOne(listUrl).flush({ files: [photo, report, batchFiles[0]] });
+    expect(downloads.error()).toBeNull();
+    expect(downloads.files().map(row => [row.selected, row.downloaded])).toEqual([
+      [false, false], [true, true], [true, false],
+    ]);
+  });
+
+  it('keeps the same gallery when a reconnect returns an identical listing', () => {
+    loadFiles();
+    downloads.setSelected(downloads.files()[1], false);
+    const rows = downloads.files();
+    downloads.refresh();
+    http.expectOne(listUrl).flush({ files: [{ ...photo }, { ...report }] });
+    expect(downloads.loading()).toBe(false);
+    expect(downloads.files()).toBe(rows);
+    expect(downloads.selectedCount()).toBe(1);
+  });
+
+  it('reuses unchanged rows in server order and refreshes replaced file metadata', () => {
+    loadFiles();
+    downloads.setSelected(downloads.files()[1], false);
+    const [original, kept] = downloads.files();
+    downloads.refresh();
+    http.expectOne(listUrl).flush({ files: [report, { ...photo, thumbnailUrl: '/updated' }] });
+    const [first, replaced] = downloads.files();
+    expect(first).toBe(kept);
+    expect(first.selected).toBe(false);
+    expect(replaced).not.toBe(original);
+    expect(replaced.thumbnailSrc()).toBe('/api/v2/updated');
+  });
+
   it('downloads three files at a time by default and saves in response order', () => {
     const { picker } = mockDownloadFolder();
     loadFiles(batchFiles);

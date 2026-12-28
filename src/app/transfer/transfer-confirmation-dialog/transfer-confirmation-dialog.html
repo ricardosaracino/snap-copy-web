@@ -1,11 +1,17 @@
 @if (prompt(); as confirmation) {
+  @let labels = {
+    remove: { header: 'Remove file?', accept: 'Remove' },
+    delete: { header: 'Delete file?', accept: 'Delete' },
+    'delete-all': { header: 'Delete all files?', accept: 'Delete all' },
+    'download-again': { header: 'Download selected files again?', accept: 'Download again' },
+  }[confirmation.action];
   <p-dialog
     (onHide)="onHide()"
     [(visible)]="visible"
     [blockScroll]="true"
     [draggable]="false"
     [focusOnShow]="false"
-    [header]="confirmation.header"
+    [header]="labels.header"
     [modal]="true"
     [pt]="{ root: { 'aria-describedby': 'transfer-confirmation-message' } }"
     [resizable]="false"
@@ -14,7 +20,29 @@
     closeAriaLabel="Cancel confirmation"
     styleClass="w-96 max-w-[calc(100vw-2rem)]"
   >
-    <p class="m-0 wrap-anywhere" id="transfer-confirmation-message">{{ confirmation.message }}</p>
+    <p class="m-0 wrap-anywhere" id="transfer-confirmation-message">
+      @switch (confirmation.action) {
+        @case ('remove') {
+          “{{ confirmation.filename }}” will be removed from the upload list.
+        }
+        @case ('delete') {
+          “{{ confirmation.filename }}” will be deleted from the server.
+          Anyone with the link will lose access to this file.
+        }
+        @case ('delete-all') {
+          This will remove {{ confirmation.count }} {{ confirmation.count === 1 ? 'file' : 'files' }}
+          from the upload list.
+          @if (confirmation.uploaded) {
+            It will also delete {{ confirmation.uploaded }} uploaded
+            {{ confirmation.uploaded === 1 ? 'file' : 'files' }} from the server.
+          }
+        }
+        @case ('download-again') {
+          This will download {{ confirmation.count }} selected
+          {{ confirmation.count === 1 ? 'file' : 'files' }} again, including files already downloaded.
+        }
+      }
+    </p>
 
     <ng-template #footer>
       <p-button
@@ -24,7 +52,7 @@
         severity="secondary"
         type="button"
       />
-      <p-button (onClick)="accept()" [label]="confirmation.acceptLabel" type="button"/>
+      <p-button (onClick)="accept()" [label]="labels.accept" type="button"/>
     </ng-template>
   </p-dialog>
 }

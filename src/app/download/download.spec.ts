@@ -6,7 +6,12 @@ import NoSleepApp from 'no-sleep-app';
 import { of } from 'rxjs';
 import { FileResponse } from '../api/api.models';
 import { appConfig } from '../app.config';
-import { confirmationButton, confirmationDialog } from '../dialogs/test/dialog';
+import {
+  confirmationButton,
+  confirmationDialog,
+  dialogButton,
+  mockClipboard,
+} from '../dialogs/test/dialog';
 import { mockObjectUrls } from '../files/test/object-urls';
 import { Download } from './download';
 
@@ -349,13 +354,15 @@ describe('Download', () => {
     expect(element.querySelector('button')).toBe(share);
     expect(share.disabled).toBe(false);
     const url = new URL('download/shared-group', document.baseURI).href;
+    const writeText = mockClipboard();
     for (let attempt = 0; attempt < 2; attempt++) {
       share.click();
       await fixture.whenStable();
       const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
-      expect(dialog.querySelector<HTMLAnchorElement>('a')?.href).toBe(url);
+      dialogButton(dialog, 'Copy link').click();
+      expect(writeText).toHaveBeenNthCalledWith(attempt + 1, url);
       expect(dialog.querySelector('[aria-label="QR code for the share link"]')).not.toBeNull();
-      dialog.querySelector<HTMLButtonElement>('[aria-label="Close share dialog"]')!.click();
+      dialogButton(dialog, 'Cancel').click();
       await fixture.whenStable();
       expect(document.activeElement).toBe(share);
     }

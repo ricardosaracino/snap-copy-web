@@ -1,3 +1,15 @@
+## Release 2.1.0
+
+- Choose how to send or receive files as soon as you open the transfer menu. On phones, tap the selected mode’s icon in the header.
+- Scan the private QR code in Receive Files and choose files on your phone. Keep the receiving page open until all files arrive.
+- Under each QR code, select Cancel on the left or Copy link on the right.
+- See how long the sender can add files on the QR code screen, in the Secure Copy key prompt and above the received files.
+- Select Cancel on the QR code screen or in the Secure Copy key prompt to return home.
+- Keep your selections and download progress as more files arrive.
+- Select Refresh to check for new files if live updates stop.
+- Find errors above the fields in Secure Copy and Support.
+- Send Files, Receive Files, Share Files and Secure Copy now use matching cards.
+
 ## Release 2.0.3
 
 - Open the link and QR code from the download toolbar to share the whole transfer, even if you select only some files.

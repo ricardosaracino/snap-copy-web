@@ -84,9 +84,10 @@ test('keeps the Angular default, environment example and development proxy on /a
   const proxy = JSON.parse(await read(serve.options.proxyConfig));
   const rule = proxy[base + '/**'];
   assert.equal(rule.target, 'http://localhost:3000');
+  assert.equal(rule.ws, true);
   const [[pattern, replacement]] = Object.entries(rule.pathRewrite);
   const rewrite = (path) => path.replace(new RegExp(pattern), replacement);
-  for (const path of ['/transfer/id', '/secure/upload/id', '/mail']) {
+  for (const path of ['/transfer/id', '/secure/upload/id', '/mail', '/events', '/event-tickets']) {
     assert.equal(rewrite(base + path), path);
   }
   for (const path of ['/api/v20/upload/id', '/download/id', '/secure/download/id']) {

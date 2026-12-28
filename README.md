@@ -7,16 +7,21 @@
 
 Share files between devices with a link or QR code. You don't need an account.
 
-| Mode                                | Start a transfer                                              | What recipients need                                        |
-| ----------------------------------- | ------------------------------------------------------------- | ----------------------------------------------------------- |
-| [Standard Share](#upload-and-share) | Choose or drop files on the homepage.                         | The link or QR code gives anyone access to available files. |
-| [Secure Share](#secure-share)       | Select **Secure Copy**, set a key, then choose or drop files. | The link or QR code and the key, sent separately.           |
+| Mode                                | Start a transfer                                                        | What recipients need                                        |
+| ----------------------------------- | ----------------------------------------------------------------------- | ----------------------------------------------------------- |
+| [Standard Share](#upload-and-share) | Choose or drop files on the homepage.                                   | The link or QR code gives anyone access to available files. |
+| [Secure Share](#secure-share)       | Select **Send with Secure Copy**, set a key, then choose or drop files. | The link or QR code and the key, sent separately.           |
 
-Select **Standard share** or **Secure share** after uploading or pausing the queue to get a
-link and QR code for the available files. Keep the upload page open to add or remove files.
+Select **Standard share** or **Secure share** after uploading or pausing the queue. Scan the
+QR code or select **Copy link**. Keep the upload page open to add or remove files.
 The link also covers files you add later, even after **Delete all**. To share with a new
 group, select the logo to start a new transfer. Files left in the previous transfer stay
 available through the original link until they expire.
+
+To [receive files from your phone](#reverse-copy), open the transfer menu and choose
+**Receive with Standard Copy** or **Receive with Secure Copy**. Scan the private QR code
+on your phone to upload files. Keep the receiving page open until all files arrive.
+Only give this code to someone you trust to add or delete files.
 
 `snap-copy-web` is the Angular 22 frontend for Snap Copy. It uses TypeScript 6, RxJS, Tailwind CSS 4,
 SCSS, and Optimus UI. The [Snap Copy API](https://github.com/ricardosaracino/snap-copy-api)
@@ -29,15 +34,23 @@ The footer links to the [Android APK](https://github.com/ricardosaracino/snapcop
 
 ## Screenshots
 
-These screenshots use sample files and simulated API responses. Select an image to see it at
-full size. The [sharing dialog](docs/screenshots/share.png) and the
-[standalone privacy policy](docs/screenshots/privacy-policy.png) are also available.
+Select an image to see it at full size. These browser captures use sample files and simulated
+API responses. The QR codes point to a local test server.
 
-| Upload and share                                                                                                 | Download selected files                                                                                                                 |
-| ---------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| [![Completed uploads in last modified order](docs/screenshots/upload.png)](docs/screenshots/upload.png)          | [![Download and Sequential buttons above a list with one file unchecked](docs/screenshots/download.png)](docs/screenshots/download.png) |
-| **Create a Secure Copy key**                                                                                     | **Review the Privacy Policy**                                                                                                           |
-| [![Secure Copy key and confirmation fields](docs/screenshots/secure-copy.png)](docs/screenshots/secure-copy.png) | [![Privacy Policy dialog opened from the upload page](docs/screenshots/privacy-dialog.png)](docs/screenshots/privacy-dialog.png)        |
+| Choose a transfer mode                                                                                                        | Upload files                                                                                                                  |
+| ----------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| [![Transfer menu with four send and receive options](docs/screenshots/transfer-menu.png)](docs/screenshots/transfer-menu.png) | [![Three completed uploads](docs/screenshots/upload.png)](docs/screenshots/upload.png)                                        |
+| **Share a download link**                                                                                                     | **Download selected files**                                                                                                   |
+| [![Share Files with a QR code and Copy link](docs/screenshots/share.png)](docs/screenshots/share.png)                         | [![Download and Sequential with one file unchecked](docs/screenshots/download.png)](docs/screenshots/download.png)            |
+| **Receive from a phone**                                                                                                      | **Review incoming files**                                                                                                     |
+| [![Receive Files with a private upload QR code](docs/screenshots/receive.png)](docs/screenshots/receive.png)                  | [![The upload deadline above three received files](docs/screenshots/received-files.png)](docs/screenshots/received-files.png) |
+| **Set a key on the sending device**                                                                                           | **Unlock files on the receiving device**                                                                                      |
+| [![Secure Copy key and confirmation fields](docs/screenshots/secure-copy.png)](docs/screenshots/secure-copy.png)              | [![Secure Copy unlock prompt and upload deadline](docs/screenshots/secure-receive.png)](docs/screenshots/secure-receive.png)  |
+
+See also [sending from a phone](docs/screenshots/send-mobile.png),
+[an empty download list](docs/screenshots/download-empty.png), the
+[Privacy Policy dialog](docs/screenshots/privacy-dialog.png) and the
+[standalone policy](docs/screenshots/privacy-policy.png).
 
 ## Getting started
 
@@ -138,7 +151,8 @@ To generate a component with the local CLI, run
 
 The upload and download components handle file selection, dialogs and other browser interactions.
 Both use [ShareDialog](src/app/transfer/share-dialog/share-dialog.ts) for the Share button,
-download link and QR code. The dialog builds the link locally from the transfer ID and sharing mode.
+download link and QR code. It builds download links locally from the transfer ID and sharing mode.
+The receiving page supplies its private upload link to the same QR code and clipboard controls.
 The [upload](src/app/upload/upload-signal.ts) and [download](src/app/download/download-signal.ts)
 signals manage queues, retries, cancellation and which actions are available. Both use the
 [`TransferApi`](src/app/api/transfer-api.ts) HTTP contract. The download signal selects a
@@ -151,7 +165,17 @@ specific to Secure Share. The API paths assume the default [base URL](#api-confi
 flowchart TD
   App --> settings[EnvironmentSettings]
   Upload --> send[uploadSignal]
+  send -->|Check upload link| intake[ReceiveApi]
+  Download --> incoming[receiveSignal]
+  incoming --> intake
+  intake -->|POST /api/v2/receive| backend[Snap Copy API]
+  intake -->|GET or DELETE /api/v2/receive/:uuid| backend
+  incoming --> events[TransferEvents]
+  events --> tickets[EventTicketApi]
+  tickets -->|POST /api/v2/event-tickets| backend
+  backend -->|WebSocket /api/v2/events| events
   Download --> receive[downloadSignal]
+  incoming -->|Open or refresh received files| receive
   Upload --> share[ShareDialog]
   Download --> share
   receive --> destinations[downloadProviders]
@@ -167,6 +191,7 @@ flowchart TD
   receive -.-> session
   session --> worker["Secure Share worker"]
   sender -->|Create, upload or delete| transfer[TransferApi]
+  incoming -->|Check for transfer deletion| transfer
   receive -->|List and download| transfer
   send -->|Upload deadlines| expiry[TransferExpirySignal]
   receive -->|Listing deadlines| expiry
@@ -177,7 +202,7 @@ flowchart TD
   sender -.->|Publish manifest| secure
   session -.->|Read manifest| secure
   mail --> email[EmailApi]
-  environment -->|/api/v2/environment| backend[Snap Copy API]
+  environment -->|GET /api/v2/environment| backend
   standard -->|/api/v2| backend
   secure -->|/api/v2/secure| backend
   email -->|/api/v2/mail| backend
@@ -188,6 +213,28 @@ flowchart TD
 [`EmailApi`](src/app/api/email-api.ts) uses the same [public API base](#api-configuration) on
 every route. The app shell loads [public settings](#public-environment) once at startup.
 The API is the source of truth for upload limits, retention and transfer availability.
+
+The Reverse Copy routes also provide [ReceiveApi](src/app/api/receive-api.ts).
+The [receive signal](src/app/download/receive-signal.ts) creates a transfer and builds
+a private upload link from its UUID and write token. **Receive Files** uses the same URL
+for the QR code and **Copy link**. The phone checks the token before enabling the existing
+upload queue. Both devices keep the token in memory.
+The receiver waits for a readable transfer, including a published Secure manifest,
+before opening the download gallery.
+
+Both Receive options are available as soon as the transfer menu opens. Selecting one starts
+the transfer directly with `POST /receive`. Once the transfer is created,
+[TransferEvents](src/app/transfer/transfer-events.ts) requests a short-lived ticket through
+[EventTicketApi](src/app/api/event-ticket-api.ts). Active subscriptions share one WebSocket.
+Reconnecting renews their tickets. The receiver checks readiness over HTTP after subscribing
+and on changes, with at most one check in flight. If live updates are unavailable, select
+**Refresh** to check for files. Uploads, manifests and downloads continue over HTTP.
+Leaving the page releases the subscription and asks the API to stop receiving.
+
+The receive signal waits for the current listing or download batch to finish before applying
+the latest update. The download signal matches files by slug and metadata, keeps the API's
+order and reuses unchanged rows. Secure Copy decrypts only new or replaced filenames. Removing
+a file cancels its preview request and releases any local preview URL.
 
 The [sender signal](src/app/upload/sender-signal.ts) keeps the write token in memory and retries
 manifest publication independently of file uploads. Each
@@ -204,10 +251,36 @@ for the distinction between file and transfer deadlines.
 
 ## Application behavior
 
+### Reverse Copy
+
+1. In the [transfer menu](docs/screenshots/transfer-menu.png) on the receiving device, choose
+   **Receive with Standard Copy** (`/receive`) or **Receive with Secure Copy** (`/secure/receive`).
+   Keep the receiving page open until all files arrive.
+2. Scan the [QR code](docs/screenshots/receive.png) with your phone, or select **Copy link**
+   and open the private link on your phone. Both open `/send/:uuid#writeToken` or
+   `/secure/send/:uuid#writeToken`.
+   The app removes the fragment from the address bar.
+   For Secure Copy, set the transfer key on your phone and give it to the receiver separately.
+3. [Choose files on your phone](docs/screenshots/send-mobile.png). Uploads start immediately.
+   In Secure Copy, the receiving device replaces the QR code with a
+   [key prompt](docs/screenshots/secure-receive.png) once the encrypted transfer is ready.
+   Enter the key and select **Continue** to see the files, or **Cancel** to clear the key
+   and return home. If live updates stop, select **Refresh**.
+4. While the QR code is visible, select **Cancel** to close the code and return to Standard Copy.
+   If a file arrives during cancellation, it stays available for download.
+5. Above the [received files](docs/screenshots/received-files.png), a separate line shows when
+   the sender must finish adding files. Each file stays available until the time shown beside it.
+   To get a new QR code, choose a receiving mode again from the transfer menu.
+
+Keep the upload link and QR code private. Anyone with either can upload or delete files
+and stop receiving until the API closes write access. You can reuse both while active. Keep the
+same phone page open for Secure Copy because a new encryption session cannot replace the
+existing manifest. The API sets a fixed deadline even if the browser closes unexpectedly.
+
 ### Secure Share
 
-1. Select **Secure Copy** (closed lock) or open `/secure` over HTTPS or localhost. On narrow
-   screens, only the lock icon appears. **Standard Copy** (open lock) switches back.
+1. Choose **Send with Secure Copy** in the transfer menu or open `/secure` over HTTPS or
+   localhost. Choose **Send with Standard Copy** to switch back.
 2. Choose **Generate passphrase** for six random words or enter a unique key. We recommend at
    least 16 characters. The minimum is four. Use the eye icons to check each entry and save
    the key somewhere safe. Snap Copy can’t recover it.
@@ -229,10 +302,12 @@ the manifest can try guesses offline.
 
 #### Secure upload and download requests
 
-When the first encrypted file is ready, the sender calls `PUT /api/v2/secure/transfer/:uuid`.
+For ordinary shares, when the first encrypted file is ready, the sender calls `PUT /api/v2/secure/transfer/:uuid`.
 With the returned token, the browser sends `PUT /api/v2/secure/manifest/:uuid` and the first
 `POST /api/v2/secure/upload/:uuid` in parallel. The upload queue continues while the manifest
 is pending. The browser retries a failed manifest request once automatically.
+Reverse Copy uses the existing transfer and confirms manifest publication before uploading
+encrypted files. This prevents a second scan from adding files with incompatible keys.
 Each multipart upload sends an encrypted file and optional encrypted preview with the same
 encrypted filename. Retrying a file reuses the encrypted bytes and filename.
 The sender deletes a file and its preview with one `DELETE /api/v2/secure/upload/:uuid/:slug`.
@@ -315,7 +390,11 @@ Only successful sender operations can extend transfer access. A completed upload
 Secure Share manifest or a successful file deletion can move the deadline. A rejected upload,
 a failed deletion or a recipient download leaves the deadline unchanged. An upload must finish
 while the transfer is still active. When access ends, the upload page starts fresh. Secure Share
-clears its keys and returns to the key prompt. Refresh the download page to see files added later.
+clears its keys and returns to the key prompt.
+
+Reverse Copy has a separate deadline for adding files. The API sets it when the receiver
+creates the QR code. Uploading more files leaves that deadline unchanged. After it passes,
+you can still download each file until the expiration time in its row.
 
 ### Upload and share
 
@@ -339,9 +418,9 @@ clears its keys and returns to the key prompt. Refresh the download page to see 
   files while paused. **Continue** restarts the interrupted file from the beginning and
   uploads the remaining files in order. Completed files stay uploaded.
 - When uploads finish or you pause them, you can share files the API has confirmed are still
-  available. Both sharing modes use the same three-node share icon. The share dialog shows a
-  [QR code and a download link](docs/screenshots/share.png) for the current group.
-  Select the **×** in the top-right corner or press **Escape** to return to the upload page.
+  available. Both sharing modes use the same three-node share icon. In **Share Files**,
+  scan the [QR code](docs/screenshots/share.png) or select **Copy link** to copy the group's
+  download link. Select **Cancel**, the **×** or press **Escape** to close the dialog.
 - Select the **×** beside a file to review and confirm its removal. Pending and failed files
   leave the upload list. Removing a completed upload deletes it from the server.
   Its row and preview remain visible with a spinner until the API
@@ -373,13 +452,17 @@ temporary image URLs when previews change, files expire or are removed, or you l
 
 ### Download
 
-The download page loads the group's file list once. It shows filenames, sizes, and available
-thumbnails in the order the API returns them. Reload the page to see later uploads.
+Opening a download link loads the group's file list once. It shows filenames, sizes and
+available thumbnails in the order the API returns them. Reload the page to see later uploads.
+With Reverse Copy, keep the receiving page open. New files appear automatically when live
+updates are available. If updates stop, select **Refresh** on the page. Your selections and
+download results stay in place for unchanged files.
 
-Select **Standard share** or **Secure share** at the start of the toolbar to reopen the
-[QR code and link](docs/screenshots/share.png). Scan the code on another device or send the
-link to share the entire transfer. Checkboxes only control which files you download. For
-Secure Share, send the key separately.
+When you open a download link, select **Standard share** or **Secure share** at the start
+of the toolbar to reopen the [QR code](docs/screenshots/share.png). Scan the code on another
+device or select **Copy link** to share the entire transfer. Reverse Copy omits these sharing
+controls from received file lists. Checkboxes only control which files you download.
+For Secure Share, send the key separately.
 
 If [no files appear](docs/screenshots/download-empty.png), check that the download URL is
 correct. The files may have expired or been removed. If the list fails to load, select
@@ -532,6 +615,11 @@ npm run build
 
 [proxy.conf.json](proxy.conf.json) forwards `/api/v2/**` to `http://localhost:3000` during development
 and strips the `/api/v2` prefix. Restart the development server after changing the proxy.
+For live updates the proxy also forwards WebSocket upgrades. In production, forward
+`/api/v2/events` to `/events` with the upgrade headers and the original Origin.
+The trusted loopback proxy must set `X-Forwarded-Proto: https`. Allow the WebSocket
+origin in the site's CSP `connect-src` and the site origin in the API's
+`EVENT_ORIGINS`. Use a single API process for active Reverse Copy transfers.
 The development proxy is excluded from the build. See
 [CORS and transfer headers](https://github.com/ricardosaracino/snap-copy-ops#cors-and-transfer-headers)
 in Snap Copy Ops for production proxy settings.
@@ -574,12 +662,14 @@ See [api.models.ts](src/app/api/api.models.ts) for the request and response type
 saves it. [EmailApi](src/app/api/email-api.ts) handles `sendSupportEmail(request)` on every route.
 
 Requests start when you subscribe to their Observables. Use the original UUID as the transfer
-identifier. At the first upload the client calls `PUT /api/v2/transfer/:uuid` for Standard Share
+identifier. For ordinary shares the first upload calls `PUT /api/v2/transfer/:uuid` for Standard Share
 or `PUT /api/v2/secure/transfer/:uuid` for Secure Share.
 Both modes send an empty request body and receive `{ expiresAt, writeToken }` in the body.
 The [sender signal](src/app/upload/sender-signal.ts) keeps the token in memory for one transfer.
 The HTTP client adds `Authorization: Bearer <writeToken>` to file uploads, manifest publication
-and deletions. All reads and shared links omit the token.
+and deletions. Reverse Copy creates the transfer with `POST /api/v2/receive` and uses the same
+token for receive status, event tickets and stopping writes. Download requests, download
+links and their QR codes omit the token.
 Use the file's `slug` unchanged for downloads, previews and deletions. Standard Share
 returns the display name in `filename`. Secure Share returns the encrypted name in both
 fields. The worker decrypts the display name locally and leaves the slug unchanged.
@@ -614,8 +704,8 @@ Downloads keep the `Content-Disposition` and `Content-Length` headers. The calli
 saving the Blob. To delete a file, the client sends `DELETE /upload/:uuid/:slug` under the
 current mode's API base URL with no body. A successful deletion returns HTTP 204. Missing files
 and repeated deletions return HTTP 404. **Delete all** sends one request per completed upload,
-one at a time, and leaves the transfer open for new uploads. Only the sender can upload, replace
-or delete files.
+one at a time, and leaves the transfer open for new uploads. Uploading, replacing or deleting
+files requires an active write token. Reverse Copy includes it in the private upload link.
 
 The client checks file lists for unique slugs and valid metadata before displaying them.
 HTTP errors arrive as Angular `HttpErrorResponse` values. Uploads may include an optional
@@ -644,10 +734,14 @@ feature routes in [app.routes.ts](src/app/app.routes.ts). The application shell 
 [About, Release Notes, Privacy Policy, and Support dialogs](src/app/dialogs/) on first use.
 About, Release Notes and Privacy Policy share the
 [information dialog](src/app/dialogs/information-dialog/) for layout, keyboard focus and the Close
-button. Opening these dialogs keeps the current route and transfers intact. The upload page
-includes its Share dialog. Upload removals and repeat downloads use the same
+button. Opening these dialogs keeps the current route and transfers intact. Both transfer pages
+use the same [Share dialog](src/app/transfer/share-dialog/). Upload removals and repeat downloads share a
 [confirmation dialog](src/app/transfer/transfer-confirmation-dialog/). The key prompt and
 passphrase word list load only when Secure Copy asks for a key.
+
+Secure Copy, Receive Files, Send Files and Share Files use 24px of padding and a 16px gap
+below the heading. Align the cards at the top and let their content determine the height.
+Place errors above the affected inputs and before the action buttons.
 
 Tailwind CSS 4 and the Optimus Tailwind extension are loaded through
 [src/tailwind.css](src/tailwind.css) and processed by the PostCSS plugin in
@@ -671,7 +765,7 @@ See [AGENTS.md](AGENTS.md) for component, accessibility, state, testing, and for
 The build produces static files with client hydration.
 [Server routes](src/app/app.routes.server.ts) prerender `/` into `index.html` and `/privacy-policy`
 into `privacy-policy/index.html`. Requests for `/secure`, `/secure/download/:uuid`,
-`/download/:uuid` and other fallback routes use the
+`/download/:uuid`, `/receive`, `/secure/receive`, `/send/:uuid`, `/secure/send/:uuid` and other fallback routes use the
 `index.csr.html` client shell. The frontend needs a static file server, and the API runs separately.
 
 Search engines can index the homepage and privacy policy, which use `https://snapcopy.cc/` and

@@ -69,12 +69,14 @@ describe('SupportDialog', () => {
         'Enter a subject.',
       );
       expect(supportInput('subject').getAttribute('aria-invalid')).toBe('true');
+      expect(supportInput('subject').previousElementSibling?.id).toBe('support-subject-error');
     }
     if (!body.trim()) {
       expect(dialog.querySelector('#support-body-error')?.textContent?.trim()).toBe(
         'Enter a message.',
       );
       expect(supportInput('body').getAttribute('aria-invalid')).toBe('true');
+      expect(supportInput('body').previousElementSibling?.id).toBe('support-body-error');
     }
   });
 
@@ -94,6 +96,7 @@ describe('SupportDialog', () => {
       );
       expect(supportInput('from').getAttribute('aria-invalid')).toBe('true');
       expect(supportInput('from').getAttribute('aria-describedby')).toBe('support-from-error');
+      expect(supportInput('from').previousElementSibling?.id).toBe('support-from-error');
     },
   );
 
@@ -155,6 +158,7 @@ describe('SupportDialog', () => {
           : 'Could not send your message. Please try again.',
       );
       expect(dialog.querySelector('#support-send-error')?.getAttribute('role')).toBe('alert');
+      expect(supportInput('from').parentElement?.previousElementSibling?.id).toBe('support-send-error');
       expect(dialogButton(dialog, 'Send email').disabled).toBe(false);
       expect(dialogButton(dialog, 'Close').disabled).toBe(false);
       for (const field of ['from', 'subject', 'body'] as const) {

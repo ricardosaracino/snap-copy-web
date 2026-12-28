@@ -1,10 +1,13 @@
+@let summary = counts();
+@let complete = summary && summary.total > 0 && summary.completed === summary.total;
+@let textSeverity = !summary ? severity() : summary.failed > 0 ? 'error' : complete ? 'success' : 'warn';
 <p-message
   [attr.aria-live]="severity() === 'error' ? 'assertive' : 'polite'"
   [attr.role]="severity() === 'secondary' ? 'status' : 'alert'"
   [severity]="severity()"
-  [class.text-red-400]="textSeverity() === 'error'"
-  [class.text-orange-400]="textSeverity() === 'warn'"
-  [class.text-green-400]="textSeverity() === 'success'"
+  [class.text-red-400]="textSeverity === 'error'"
+  [class.text-orange-400]="textSeverity === 'warn'"
+  [class.text-green-400]="textSeverity === 'success'"
   aria-atomic="true"
   class="w-full bg-surface-800 wrap-anywhere shadow-none outline-none"
 >

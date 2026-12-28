@@ -1,7 +1,6 @@
 import { NgOptimizedImage, NgTemplateOutlet } from '@angular/common';
-import { Component, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { isActive, Router, RouterLink, RouterOutlet } from '@angular/router';
-import { MenuItem } from '@openng/optimus-ui/api';
 import { ButtonDirective, ButtonIcon, ButtonLabel } from '@openng/optimus-ui/button';
 import { Menu } from '@openng/optimus-ui/menu';
 import { AboutDialog } from './dialogs/about-dialog/about-dialog';
@@ -9,18 +8,6 @@ import { PrivacyPolicyDialog } from './dialogs/privacy-policy-dialog/privacy-pol
 import { ReleaseNotesDialog } from './dialogs/release-notes-dialog/release-notes-dialog';
 import { SupportDialog } from './dialogs/support-dialog/support-dialog';
 import { EnvironmentSettings } from './environment/environment-settings';
-
-interface FooterGroup {
-  readonly label: string;
-  readonly support?: boolean;
-  readonly links: readonly {
-    href: string;
-    label: string;
-    shortLabel?: string;
-    icon?: string;
-    image?: string;
-  }[];
-}
 
 @Component({
   host: {
@@ -56,74 +43,16 @@ export class App {
 
   protected readonly supportVisible = signal(false);
 
-  protected readonly secure = isActive('/secure', inject(Router));
+  private readonly router = inject(Router);
 
-  protected readonly options: MenuItem[] = [
-    { label: 'About', icon: 'pi pi-info-circle', command: () => this.aboutVisible.set(true) },
-    {
-      label: 'Release Notes',
-      icon: 'pi pi-history',
-      command: () => this.releaseNotesVisible.set(true),
-    },
-    { label: 'Privacy Policy', icon: 'pi pi-shield', command: () => this.privacyVisible.set(true) },
-    {
-      label: 'Support',
-      icon: 'pi pi-question-circle',
-      command: () => this.supportVisible.set(true),
-    },
-  ];
+  protected readonly secure = isActive('/secure', this.router);
 
-  protected readonly footerGroups: readonly FooterGroup[] = [
-    {
-      label: 'Downloads',
-      links: [
-        {
-          href: 'https://github.com/ricardosaracino/snapcopy-android/raw/refs/heads/main/releases/latest/download/snapcopy.apk',
-          label: 'Download the Android app',
-          shortLabel: 'Android App',
-          icon: 'pi pi-android',
-        },
-        {
-          href: 'https://apps.microsoft.com/detail/9n5r51nhg5rn?hl=en-US&gl=CA',
-          label: 'Download the Windows app from the Microsoft Store',
-          shortLabel: 'Windows App',
-          icon: 'pi pi-microsoft',
-        },
-        {
-          href: 'https://chromewebstore.google.com/detail/snap-scrape/phjhhaebghiidafogammhkgmnodakgfa',
-          label: 'Get Snap Scrape from the Chrome Web Store',
-          shortLabel: 'Snap Scrape',
-          image: 'snap-scrape.svg',
-        },
-      ],
-    },
-    {
-      label: 'Social links and support',
-      support: true,
-      links: [
-        {
-          href: 'https://github.com/ricardosaracino',
-          label: 'GitHub profile for ricardosaracino',
-          icon: 'pi pi-github',
-        },
-        {
-          href: 'https://www.linkedin.com/in/ricardo-saracino/',
-          label: 'LinkedIn profile for Ricardo Saracino',
-          icon: 'pi pi-linkedin',
-        },
-        {
-          href: 'https://www.facebook.com/profile.php?id=100025263383397',
-          label: 'Facebook profile for Ricardo Saracino',
-          icon: 'pi pi-facebook',
-        },
-        {
-          href: 'https://x.com/ricardosaracino',
-          label: 'X profile for Ricardo Saracino',
-          icon: 'pi pi-twitter',
-        },
-      ],
-    },
-  ];
+  protected readonly receiving = computed(() => {
+
+    this.router.lastSuccessfulNavigation();
+
+    return this.router.routerState.snapshot.root.firstChild?.data['receiving'] === true;
+  });
 
   protected dialogOpener: HTMLButtonElement | undefined;
 

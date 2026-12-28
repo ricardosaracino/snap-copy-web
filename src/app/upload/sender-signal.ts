@@ -12,7 +12,7 @@ import {
   takeUntil,
   tap,
 } from 'rxjs';
-import { Slug, TransferGrant, UploadPayload } from '../api/api.models';
+import { Slug, UploadPayload } from '../api/api.models';
 import { SecureApi } from '../api/secure-api';
 import { TransferApi } from '../api/transfer-api';
 import { secureSessionSignal } from '../secure/secure-session-signal';
@@ -21,7 +21,7 @@ import { SecureManifest } from '../secure/secure-types';
 export type ManifestStatus = 'pending' | 'ready' | 'failed';
 
 /** Sender credentials and prepared files live only for the current upload page. */
-export function senderSignal(api: TransferApi, uuid: () => string) {
+export function senderSignal(api: TransferApi, uuid: () => string, linked = false) {
 
   const secure = api instanceof SecureApi ? secureSessionSignal(api, uuid) : null;
 
@@ -29,7 +29,7 @@ export function senderSignal(api: TransferApi, uuid: () => string) {
 
   const publication = signal<ManifestStatus>(secure ? 'pending' : 'ready');
 
-  let grant: Observable<TransferGrant> | undefined;
+  let grant: Observable<string> | undefined;
   let manifest: SecureManifest | undefined;
   let writeToken: string | undefined;
   let staged = new WeakMap<File, UploadPayload>();
@@ -57,10 +57,15 @@ export function senderSignal(api: TransferApi, uuid: () => string) {
       throw new Error('Secure mode required.');
     }
 
-    return secure.initialize(userSecret).pipe(
-      tap((created) => {
+    const session = secure;
 
-        manifest = created;
+    return session.initialize(userSecret).pipe(
+      tap({
+        next: (created) => {
+
+          manifest = created;
+        },
+        error: () => session.lock(),
       }),
     );
   }
@@ -83,12 +88,49 @@ export function senderSignal(api: TransferApi, uuid: () => string) {
       });
   }
 
-  function authorize(): Observable<TransferGrant> {
+  function useWriteToken(token: string): void {
+
+    if (!linked || writeToken || !uuid()) {
+      throw new Error('Unexpected write token.');
+    }
+
+    writeToken = token;
+  }
+
+  function authorize(): Observable<string> {
+
+    if (linked) {
+      const token = writeToken;
+
+      if (!token) {
+        throw new Error('Missing write token.');
+      }
+
+      if (!(api instanceof SecureApi)) {
+        return of(token);
+      }
+
+      if (!manifest) {
+        throw new Error('Missing encryption details.');
+      }
+
+      // Two scans can create different keys. Confirm the manifest before sending any ciphertext.
+      grant ??= api.publishManifest(uuid(), manifest, token).pipe(
+        tap(() => publication.set('ready')),
+        map(() => token),
+        takeUntil(end),
+        shareReplay({ bufferSize: 1, refCount: true }),
+      );
+
+      return grant;
+    }
 
     // Cancelling one file must not discard the only copy of the write token.
-    grant ??= api
-      .createTransfer(uuid())
-      .pipe(takeUntil(end), shareReplay({ bufferSize: 1, refCount: false }));
+    grant ??= api.createTransfer(uuid()).pipe(
+      map((credentials) => credentials.writeToken),
+      takeUntil(end),
+      shareReplay({ bufferSize: 1, refCount: false }),
+    );
 
     return grant;
   }
@@ -121,10 +163,10 @@ export function senderSignal(api: TransferApi, uuid: () => string) {
     return prepare(file).pipe(
       concatMap((payload) =>
         authorize().pipe(
-          concatMap((credentials) => {
+          concatMap((token) => {
 
             if (!writeToken) {
-              writeToken = credentials.writeToken;
+              writeToken = token;
               publishManifest();
             }
 
@@ -168,6 +210,7 @@ export function senderSignal(api: TransferApi, uuid: () => string) {
     secure: !!secure,
     locked: computed(() => secure?.locked() ?? false),
     unlocking: computed(() => secure?.unlocking() ?? false),
+    useWriteToken,
     initialize,
     reset,
     upload,

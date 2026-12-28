@@ -7,7 +7,12 @@ import { environmentFixture } from '../api/test/environment';
 import { mockSender, slugFor, uploadResponse } from '../api/test/sender';
 import { TransferApi } from '../api/transfer-api';
 import { appConfig } from '../app.config';
-import { confirmationButton, confirmationDialog } from '../dialogs/test/dialog';
+import {
+  confirmationButton,
+  confirmationDialog,
+  dialogButton,
+  mockClipboard,
+} from '../dialogs/test/dialog';
 import { EnvironmentSettings } from '../environment/environment-settings';
 import { mockObjectUrls } from '../files/test/object-urls';
 import { Upload } from './upload';
@@ -292,7 +297,7 @@ describe('Upload', () => {
     expectStatus('1 of 1 file uploaded · 0 failed');
   });
 
-  it.each(['header close', 'Escape'] as const)(
+  it.each(['header close', 'Escape', 'Cancel'] as const)(
     'opens the share dialog, restores focus after %s, and supports reopening',
     async (action) => {
       const file = new File(['contents'], 'a.txt');
@@ -306,13 +311,17 @@ describe('Upload', () => {
       await fixture.whenStable();
       const dialog = document.querySelector<HTMLElement>('[role="dialog"][aria-modal="true"]')!;
       const url = new URL(`download/${uuid}`, document.baseURI).href;
-      expect(dialog.querySelector<HTMLAnchorElement>('a')?.href).toBe(url);
+      const writeText = mockClipboard();
+      dialogButton(dialog, 'Copy link').click();
+      expect(writeText).toHaveBeenCalledExactlyOnceWith(url);
       expect(dialog.querySelector('.p-dialog-footer')).toBeNull();
       const close = dialog.querySelector<HTMLButtonElement>('[aria-label="Close share dialog"]')!;
       close.focus();
 
       if (action === 'header close') {
         close.click();
+      } else if (action === 'Cancel') {
+        dialogButton(dialog, 'Cancel').click();
       } else {
         close.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
       }
@@ -322,7 +331,8 @@ describe('Upload', () => {
       expect(document.activeElement).toBe(trigger);
       trigger.click();
       await fixture.whenStable();
-      expect(document.querySelector<HTMLAnchorElement>('[role="dialog"] a')?.href).toBe(url);
+      dialogButton(document.querySelector<HTMLElement>('[role="dialog"]')!, 'Copy link').click();
+      expect(writeText).toHaveBeenNthCalledWith(2, url);
       document.querySelector<HTMLButtonElement>('[aria-label="Close share dialog"]')!.click();
       await fixture.whenStable();
     },

@@ -767,6 +767,41 @@ describe('Secure Share signals', () => {
     expect(receiver.error()).toContain('expired');
   });
 
+  it('only decodes added names and releases removed previews on a live refresh', () => {
+    const { revoke } = mockObjectUrls(() => 'blob:kept');
+    const receiver = TestBed.runInInjectionContext(() => downloadSignal(uuid));
+    receiver.load(userSecret);
+    getManifest();
+    const second = { ...entry, slug: 'B'.repeat(72), name: 'second.png' };
+    const third = { ...entry, slug: 'C'.repeat(72), name: 'third.png' };
+    const added = { ...entry, slug: 'D'.repeat(72), name: 'new.txt', preview: false };
+    list([entry, second, third]);
+    http.expectOne(thumb + entry.slug).flush(preview);
+    const worker = TestWorker.current;
+    worker.finish('decrypt', preview);
+    const active = http.expectOne(thumb + second.slug);
+    receiver.setSelected(receiver.files()[0], false);
+    const kept = receiver.files()[0];
+
+    receiver.refresh();
+    http.expectOne(base + '/download/' + uuid).flush({ files: [added, entry].map(storedFile) });
+    expect(worker.jobs[0].data).toEqual({ slugs: [added.slug] });
+    worker.finish('names', [added.name]);
+    expect(active.cancelled).toBe(true);
+    http.expectNone(thumb + third.slug);
+    expect(receiver.files()[0].filename).toBe(added.name);
+    expect(receiver.files()[1]).toBe(kept);
+    expect(kept.selected).toBe(false);
+    expect(kept.thumbnailSrc()).toBe('blob:kept');
+    expect(revoke).not.toHaveBeenCalled();
+
+    receiver.refresh();
+    http.expectOne(base + '/download/' + uuid).flush({ files: [storedFile(added)] });
+    expect(worker.jobs).toHaveLength(0);
+    expect(kept.thumbnailSrc()).toBeNull();
+    expect(revoke).toHaveBeenCalledExactlyOnceWith('blob:kept');
+  });
+
   it('generates local previews and revokes them when the unlocked transfer expires', () => {
     const { revoke } = mockObjectUrls(() => 'blob:preview');
     const receiver = TestBed.runInInjectionContext(() => downloadSignal(uuid));

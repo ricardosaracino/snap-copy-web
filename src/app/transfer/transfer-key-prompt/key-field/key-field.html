@@ -1,8 +1,11 @@
+@let fieldId = confirmation() ? 'transfer-key-confirm' : 'transfer-key';
+@let keyDescription = invalid() ? 'transfer-key-hint transfer-key-error' : 'transfer-key-hint';
+@let confirmationDescription = invalid() ? 'transfer-key-error' : null;
 <input
   #control
-  [id]="fieldId()"
+  [id]="fieldId"
   (blur)="blurred.emit()"
-  [attr.aria-describedby]="description()"
+  [attr.aria-describedby]="confirmation() ? confirmationDescription : keyDescription"
   [attr.aria-invalid]="invalid() || null"
   [type]="visible() ? 'text' : 'password'"
   [disabled]="disabled()"
@@ -19,7 +22,7 @@
 />
 <button
   type="button"
-  [attr.aria-controls]="fieldId()"
+  [attr.aria-controls]="fieldId"
   [attr.aria-label]="(visible() ? 'Hide ' : 'Show ') + (confirmation() ? 'confirmation' : 'key')"
   class="absolute inset-y-0 end-1 my-auto grid size-10 place-items-center rounded-full text-surface-400 transition-colors enabled:cursor-pointer enabled:hover:bg-(--p-button-text-secondary-hover-background) enabled:hover:text-primary enabled:active:bg-(--p-button-text-secondary-active-background) focus-visible:outline-2 focus-visible:outline-primary"
   [disabled]="disabled()"

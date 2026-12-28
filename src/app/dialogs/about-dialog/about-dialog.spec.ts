@@ -30,6 +30,8 @@ describe('AboutDialog', () => {
     expect(dialog.textContent).toContain('No account required.');
     expect(dialog.textContent).toContain('Keep the upload page open to add or remove files.');
     expect(dialog.textContent).toContain('The same link works for files you add later.');
+    expect(dialog.textContent).toContain('Scan the private QR code');
+    expect(dialog.textContent).toContain('keep the receiving page open until all files arrive.');
     expect(dialog.textContent).toContain('With Standard Share, anyone with the link');
     expect(dialog.textContent).toContain('With Secure Share, send the transfer key separately');
     expect(dialog.textContent).toContain('Your browser encrypts files, filenames, and previews');

@@ -3,6 +3,7 @@ import { inject } from '@angular/core';
 import { map, Observable } from 'rxjs';
 import {
   FileResponse,
+  isGrant,
   ListFilesResponse,
   readFileList,
   Slug,
@@ -26,8 +27,7 @@ export abstract class TransferApi {
         map(({ body, headers }) => {
 
           if (
-            typeof body?.writeToken !== 'string' ||
-            !/^[\w-]{43}$/.test(body.writeToken) ||
+            !isGrant(body?.writeToken) ||
             !Number.isFinite(Date.parse(body.expiresAt)) ||
             !(transferDeadline(headers, body.expiresAt) > serverTime(headers))
           ) {

@@ -1,3 +1,4 @@
+import { DecimalPipe } from '@angular/common';
 import { Component, effect, ElementRef, input, output, signal, viewChild } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { ButtonDirective } from '@openng/optimus-ui/button';
@@ -10,10 +11,7 @@ import {
 import { TransferMessage } from '../transfer-message/transfer-message';
 import { KeyField } from './key-field/key-field';
 
-interface KeyValidation {
-  field: 'key' | 'confirmation';
-  message: string;
-}
+type KeyValidation = 'length' | 'mismatch' | 'submittedMismatch';
 
 @Component({
   selector: 'app-transfer-key-prompt',
@@ -21,13 +19,15 @@ interface KeyValidation {
     class: 'mx-auto block max-w-lg px-5 py-10',
     '(window:pagehide)': 'clear()',
   },
-  imports: [ButtonDirective, KeyField, RouterLink, TransferMessage],
+  imports: [ButtonDirective, DecimalPipe, KeyField, RouterLink, TransferMessage],
   templateUrl: './transfer-key-prompt.html',
   styleUrl: './transfer-key-prompt.scss',
 })
 export class TransferKeyPrompt {
 
   readonly creating = input(false);
+
+  readonly receiving = input(false);
 
   readonly busy = input.required<boolean>();
 
@@ -38,6 +38,8 @@ export class TransferKeyPrompt {
   readonly submitted = output<string>();
 
   protected readonly minimumKeyLength = MIN_USER_SECRET_LENGTH;
+
+  protected readonly maximumKeyBytes = MAX_USER_SECRET_BYTES;
 
   protected readonly visible = signal(false);
 
@@ -81,11 +83,23 @@ export class TransferKeyPrompt {
     this.canContinue.set(valid);
 
     if (this.creating() && matches && userSecret && !valid) {
-      this.validation.set(this.keyLengthError());
+      this.validation.set('length');
     } else if (!matches && finished && confirmation) {
-      this.validation.set({ field: 'confirmation', message: 'The keys don’t match.' });
+      this.validation.set('mismatch');
     } else {
       this.validation.set(null);
+    }
+  }
+
+  protected keepConfirmationFocus(event: MouseEvent, confirmation: HTMLInputElement): void {
+
+    // A mismatch shown on blur can move the button before the click completes.
+    if (
+      confirmation.matches(':focus') &&
+      event.target instanceof Element &&
+      event.target.closest('button')
+    ) {
+      event.preventDefault();
     }
   }
 
@@ -131,11 +145,7 @@ export class TransferKeyPrompt {
     this.clear();
 
     if (!valid || !matches) {
-      this.validation.set(
-        valid
-          ? { field: 'confirmation', message: 'The keys didn’t match. Try again.' }
-          : this.keyLengthError(),
-      );
+      this.validation.set(valid ? 'submittedMismatch' : 'length');
       userSecretInput.focus();
 
       return;
@@ -165,15 +175,5 @@ export class TransferKeyPrompt {
 
       return false;
     }
-  }
-
-  private keyLengthError(): KeyValidation {
-
-    const limit = MAX_USER_SECRET_BYTES.toLocaleString('en-US');
-
-    return {
-      field: 'key',
-      message: `Use at least ${MIN_USER_SECRET_LENGTH} characters and at most ${limit} bytes.`,
-    };
   }
 }

@@ -1,4 +1,13 @@
-import { ActivatedRouteSnapshot, BaseRouteReuseStrategy, Routes } from '@angular/router';
+import { inject } from '@angular/core';
+import {
+  ActivatedRouteSnapshot,
+  BaseRouteReuseStrategy,
+  CanActivateFn,
+  RedirectCommand,
+  Router,
+  Routes,
+} from '@angular/router';
+import { ReceiveApi } from './api/receive-api';
 import { SecureApi } from './api/secure-api';
 import { TransferApi } from './api/transfer-api';
 import { PageSeo } from './page-seo';
@@ -20,10 +29,31 @@ export class TransferRouteReuseStrategy extends BaseRouteReuseStrategy {
   ): boolean {
 
     return (
-      future.routeConfig?.loadComponent !== loadUpload && super.shouldReuseRoute(future, current)
+      future.routeConfig?.loadComponent !== loadUpload &&
+      !future.data['receiving'] &&
+      super.shouldReuseRoute(future, current)
     );
   }
 }
+
+// Redirect before activating the upload page. Navigation info stays out of history.state.
+const scrubWriteToken: CanActivateFn = (route, state) => {
+
+  if (route.fragment === null) {
+    return true;
+  }
+
+  const clean = inject(Router).parseUrl(state.url.split('#')[0]);
+
+  return new RedirectCommand(clean, { replaceUrl: true, info: { writeToken: route.fragment } });
+};
+
+const reverseCopyData = {
+  seo: {
+    description: 'Scan a QR code to send files from your phone to your computer.',
+    robots: 'noindex, nofollow',
+  } satisfies PageSeo,
+};
 
 const secureData = {
   seo: {
@@ -55,6 +85,46 @@ export const routes: Routes = [
     title: uploadTitle,
     data: secureData,
     providers: [{ provide: TransferApi, useClass: SecureApi }],
+    loadComponent: loadUpload,
+  },
+
+  {
+    path: 'receive',
+    pathMatch: 'full',
+    title: 'Receive Files | Snap Copy',
+    data: { ...reverseCopyData, receiving: true },
+    providers: [ReceiveApi],
+    loadComponent: loadDownload,
+  },
+
+  {
+    path: 'secure/receive',
+    pathMatch: 'full',
+    title: 'Receive Encrypted Files | Snap Copy',
+    data: { ...reverseCopyData, receiving: true },
+    providers: [{ provide: TransferApi, useClass: SecureApi }, ReceiveApi],
+    loadComponent: loadDownload,
+  },
+
+  {
+    path: 'send/:uuid',
+    pathMatch: 'full',
+    title: 'Send Files | Snap Copy',
+    data: reverseCopyData,
+    canActivate: [scrubWriteToken],
+    runGuardsAndResolvers: 'always',
+    providers: [ReceiveApi],
+    loadComponent: loadUpload,
+  },
+
+  {
+    path: 'secure/send/:uuid',
+    pathMatch: 'full',
+    title: 'Send Encrypted Files | Snap Copy',
+    data: reverseCopyData,
+    canActivate: [scrubWriteToken],
+    runGuardsAndResolvers: 'always',
+    providers: [{ provide: TransferApi, useClass: SecureApi }, ReceiveApi],
     loadComponent: loadUpload,
   },
 

@@ -29,6 +29,12 @@ export function dialogButton(dialog: HTMLElement, label: string): HTMLButtonElem
   )!;
 }
 
+export function mockClipboard() {
+  const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined);
+  vi.stubGlobal('navigator', { clipboard: { writeText } });
+  return writeText;
+}
+
 export function confirmationDialog(): HTMLElement {
   const dialog = document.querySelector<HTMLElement>('[role="alertdialog"][aria-modal="true"]');
   expect(dialog).not.toBeNull();

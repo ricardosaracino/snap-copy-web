@@ -3,6 +3,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { QRCodeComponent } from 'angularx-qrcode';
 import { appConfig } from '../../app.config';
+import { dialogButton, mockClipboard } from '../../dialogs/test/dialog';
 import { ShareDialog } from './share-dialog';
 
 // Test the dialog's QR inputs without invoking the library's browser-only renderer.
@@ -36,6 +37,8 @@ describe('ShareDialog', () => {
 
   afterEach(() => {
     fixture.destroy();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
 
@@ -71,6 +74,14 @@ describe('ShareDialog', () => {
     expect(heading.querySelector('.pi-share-alt')?.getAttribute('aria-hidden')).toBe('true');
     expect(heading.id).toBeTruthy();
     expect(dialog.getAttribute('aria-labelledby')).toBe(heading.id);
+    const qr = dialog.querySelector('[role="img"]')!;
+    expect(qr.previousElementSibling).toBeNull();
+    expect(dialog.querySelector('a')).toBeNull();
+    expect(dialog.textContent).not.toContain('/download/');
+    const cancel = dialogButton(dialog, 'Cancel');
+    const copy = dialogButton(dialog, 'Copy link');
+    expect(cancel.closest('p-button')?.nextElementSibling).toBe(copy.closest('p-button'));
+    expect(cancel.classList.contains('p-button-secondary')).toBe(true);
   });
 
   it('closes the QR dialog when the link changes or sharing becomes unavailable', async () => {
@@ -79,7 +90,8 @@ describe('ShareDialog', () => {
     await fixture.whenStable();
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     const button = await openShare();
-    expect(document.querySelector('[role="dialog"] a')?.textContent).toContain('/download/next-group');
+    const qr = fixture.debugElement.query(By.directive(QrCodeStub)).componentInstance as QrCodeStub;
+    expect(qr.qrdata()).toContain('/download/next-group');
     fixture.componentRef.setInput('disabled', true);
     await fixture.whenStable();
     expect(button.disabled).toBe(true);
@@ -91,34 +103,77 @@ describe('ShareDialog', () => {
     fixture.componentRef.setInput('secure', true);
     fixture.componentRef.setInput('uuid', 'shared-group');
     await openShare();
-    const link = document.querySelector<HTMLAnchorElement>('[role="dialog"] a')!;
+    const writeText = mockClipboard();
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+    dialogButton(dialog, 'Copy link').click();
     const qr = fixture.debugElement.query(By.directive(QrCodeStub)).componentInstance as QrCodeStub;
-    expect(link.href).toBe('https://snapcopy.example/secure/download/shared-group');
-    expect(qr.qrdata()).toBe(link.href);
-    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
-      'Send the transfer key separately from the link.',
-    );
+    expect(qr.qrdata()).toBe('https://snapcopy.example/secure/download/shared-group');
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(qr.qrdata());
+    expect(dialog.textContent).toContain('Send the transfer key separately from the link.');
   });
 
-  it('uses the same absolute, encoded URL for the QR code and sharing link', async () => {
+  it('copies the exact QR code URL on request and briefly confirms success', async () => {
     vi.spyOn(document, 'baseURI', 'get').mockReturnValue('https://snapcopy.example/tools/');
+    const writeText = mockClipboard();
     await openShare();
 
     const url = 'https://snapcopy.example/tools/download/shared%20group%2Fencoded';
     const dialog = document.querySelector<HTMLElement>('[role="dialog"][aria-modal="true"]')!;
-    const link = dialog.querySelector<HTMLAnchorElement>('a')!;
     const qrCode = fixture.debugElement.query(By.directive(QrCodeStub))
       .componentInstance as QrCodeStub;
 
     expect(dialog.textContent).not.toContain('transfer key');
-    expect(link.href).toBe(url);
-    expect(link.textContent?.trim()).toBe(url);
-    expect(link.getAttribute('aria-label')).toBe('Open share link in a new tab');
-    expect(link.target).toBe('_blank');
-    expect(link.rel).toBe('noopener noreferrer');
+    expect(writeText).not.toHaveBeenCalled();
     expect(qrCode.qrdata()).toBe(url);
     expect(dialog.querySelector('[role="img"]')?.getAttribute('aria-label')).toBe(
       'QR code for the share link',
     );
+    vi.useFakeTimers();
+    const copy = dialogButton(dialog, 'Copy link');
+    copy.click();
+    await vi.advanceTimersByTimeAsync(0);
+    fixture.detectChanges();
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(url);
+    expect(copy.textContent.trim()).toBe('Copied');
+    await vi.advanceTimersByTimeAsync(2000);
+    fixture.detectChanges();
+    expect(copy.textContent.trim()).toBe('Copy link');
+  });
+
+  it('keeps the QR code available and allows retry when clipboard access fails', async () => {
+    await openShare();
+    const writeText = mockClipboard().mockRejectedValueOnce(new Error('Denied'));
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+    const copy = dialogButton(dialog, 'Copy link');
+    copy.click();
+    await fixture.whenStable();
+    const error = dialog.querySelector('[role="alert"]')!;
+    expect(error.textContent).toContain('Could not copy');
+    expect(error.compareDocumentPosition(copy) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(dialog.querySelector('qrcode')).not.toBeNull();
+    expect(copy.textContent.trim()).toBe('Copy link');
+    copy.click();
+    await fixture.whenStable();
+    expect(writeText).toHaveBeenCalledTimes(2);
+    expect(copy.textContent.trim()).toBe('Copied');
+    expect(dialog.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('ignores clipboard results from a previous opening', async () => {
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    mockClipboard().mockReturnValueOnce(pending);
+    const trigger = await openShare();
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+    dialogButton(dialog, 'Copy link').click();
+    dialogButton(dialog, 'Cancel').click();
+    await fixture.whenStable();
+    expect(document.activeElement).toBe(trigger);
+    await openShare();
+    finish();
+    await fixture.whenStable();
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Copy link');
   });
 });

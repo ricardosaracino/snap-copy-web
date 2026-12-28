@@ -1,5 +1,7 @@
-import { computed, DestroyRef, inject, Signal, signal } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
+import { computed, DestroyRef, DOCUMENT, inject, Signal, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, Router } from '@angular/router';
 import {
   catchError,
   concatMap,
@@ -12,14 +14,18 @@ import {
   retry,
   Subject,
   Subscriber,
+  switchMap,
   takeUntil,
   tap,
+  timer,
 } from 'rxjs';
 import { v4 as uuidv4 } from 'uuid';
-import { isSlug, readFileExpiry, Slug } from '../api/api.models';
+import { isGrant, isSlug, isTransferId, readFileExpiry, Slug } from '../api/api.models';
+import { ReceiveApi } from '../api/receive-api';
 import { TransferApi } from '../api/transfer-api';
 import { EnvironmentSettings } from '../environment/environment-settings';
 import { encryptedSize } from '../secure/secure-types';
+import { canUseUploadLink, receiveAccessEnded } from '../transfer/receive-access';
 import { TransferExpirySignal } from '../transfer/transfer-expiry-signal';
 import { appendTransferBatch, Transfer, transferProgress } from '../transfer/transfer-progress';
 import { ManifestStatus, senderSignal } from './sender-signal';
@@ -45,6 +51,8 @@ interface UploadRejection {
 }
 
 export type UploadOutcome = UploadSuccess | UploadFailure | UploadRejection;
+
+type UploadLink = 'checking' | 'incomplete' | 'unavailable' | 'active' | null;
 
 interface DeleteOutcome {
   readonly file: File;
@@ -72,6 +80,7 @@ export interface UploadSignal {
   readonly progress: Signal<number>;
   readonly results: Signal<readonly UploadSuccess[]>;
   readonly failures: Signal<readonly UploadFailure[]>;
+  readonly link: Signal<UploadLink>;
 
   initialize(userSecret: string): void;
 
@@ -104,17 +113,23 @@ interface UploadState {
 }
 
 /** Create in a component injection context. Selections share one sequential upload queue. */
-export function uploadSignal(uuid: string): UploadSignal {
+export function uploadSignal(uuid?: string): UploadSignal {
 
   const api = inject(TransferApi);
 
   const environment = inject(EnvironmentSettings);
 
-  const currentUuid = signal(uuid);
+  const receive = inject(ReceiveApi, { optional: true });
 
-  const sender = senderSignal(api, currentUuid);
+  const link = signal<UploadLink>(null);
 
-  const { secure, locked, unlocking, manifestStatus, retryManifest } = sender;
+  const currentUuid = signal(receive ? '' : (uuid ?? uuidv4()));
+
+  const sender = senderSignal(api, currentUuid, !!receive);
+
+  const { secure, unlocking, manifestStatus, retryManifest } = sender;
+
+  const locked = computed(() => !!currentUuid() && sender.locked());
 
   const error = signal<string | null>(null);
 
@@ -193,11 +208,57 @@ export function uploadSignal(uuid: string): UploadSignal {
 
   const canShare = computed(
     () =>
+      !receive &&
       !uploading() &&
       !deletingAll() &&
       manifestStatus() === 'ready' &&
       results().some(({ file }) => file !== deletingFile() && !expiredFiles().has(file)),
   );
+
+  if (receive) {
+    const id = inject(ActivatedRoute).snapshot.paramMap.get('uuid') ?? '';
+
+    const info = inject(Router).currentNavigation()?.extras.info;
+
+    const document = inject(DOCUMENT);
+
+    let token: unknown;
+
+    if (info && typeof info === 'object' && 'writeToken' in info) {
+      token = info.writeToken;
+      info.writeToken = undefined;
+    }
+
+    if (!isTransferId(id) || !isGrant(token)) {
+      link.set('incomplete');
+    } else if (!canUseUploadLink(document)) {
+      link.set('unavailable');
+    } else {
+      link.set('checking');
+
+      receive
+        .check(id, token)
+        .pipe(
+          switchMap(({ deadline }) => {
+
+            currentUuid.set(id);
+
+            sender.useWriteToken(token);
+
+            link.set('active');
+
+            // The QR code has its own fixed deadline, even if uploads extend file access.
+            return timer(new Date(deadline));
+          }),
+          takeUntil(cancel),
+          takeUntilDestroyed(destroyRef),
+        )
+        .subscribe({
+          next: () => reset(),
+          error: () => reset(),
+        });
+    }
+  }
 
   function reset(message: string | null = null): void {
 
@@ -219,13 +280,24 @@ export function uploadSignal(uuid: string): UploadSignal {
     error.set(message);
 
     if (!destroyRef.destroyed) {
-      currentUuid.set(uuidv4());
+      if (receive) {
+        link.set('unavailable');
+      }
+
+      currentUuid.set(receive ? '' : uuidv4());
     }
   }
 
   function initialize(userSecret: string): void {
 
-    if (!secure || destroyRef.destroyed || !locked() || unlocking() || !userSecret) {
+    if (
+      !currentUuid() ||
+      !secure ||
+      destroyRef.destroyed ||
+      !locked() ||
+      unlocking() ||
+      !userSecret
+    ) {
       return;
     }
 
@@ -235,7 +307,16 @@ export function uploadSignal(uuid: string): UploadSignal {
       .initialize(userSecret)
       .pipe(takeUntil(cancel), takeUntilDestroyed(destroyRef))
       .subscribe({
-        error: () => reset('Could not start Secure Copy. Try entering your key again.'),
+        error: () => {
+
+          const message = 'Could not start Secure Copy. Try entering your key again.';
+
+          if (receive) {
+            error.set(message);
+          } else {
+            reset(message);
+          }
+        },
       });
   }
 
@@ -349,6 +430,20 @@ export function uploadSignal(uuid: string): UploadSignal {
           slug: response.body.slug,
           expiresAt: readFileExpiry(response.body.expiresAt),
         };
+      }),
+      catchError((error: unknown) => {
+
+        if (
+          receive &&
+          (receiveAccessEnded(error) ||
+            (error instanceof HttpErrorResponse && error.status === 409))
+        ) {
+          reset();
+
+          return EMPTY;
+        }
+
+        throw error;
       }),
       retry({
         count: 1,
@@ -491,7 +586,7 @@ export function uploadSignal(uuid: string): UploadSignal {
 
     return queueOperation<UploadOutcome>((subscriber) => {
 
-      if (resetting || locked()) {
+      if (!currentUuid() || resetting || locked()) {
         subscriber.complete();
 
         return;
@@ -667,6 +762,7 @@ export function uploadSignal(uuid: string): UploadSignal {
     completedFiles,
     expiredFiles,
     lock: () => reset(),
+    link: link.asReadonly(),
     initialize,
     uploading,
     paused: paused.asReadonly(),

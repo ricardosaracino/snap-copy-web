@@ -11,7 +11,6 @@ import { DomSanitizer, SafeUrl } from '@angular/platform-browser';
 import { Button } from '@openng/optimus-ui/button';
 import { FileSelectEvent, FileUpload, FileUploadHandlerEvent } from '@openng/optimus-ui/fileupload';
 import { Observable } from 'rxjs';
-import { v4 as uuidv4 } from 'uuid';
 import { FileDetails } from '../files/file-details/file-details';
 import { syncSecureTransferTitle } from '../page-seo';
 import { ShareDialog } from '../transfer/share-dialog/share-dialog';
@@ -79,7 +78,7 @@ function droppedFolders({ originalEvent, files }: FileSelectEvent): Set<File> {
 })
 export class Upload {
 
-  protected readonly upload = uploadSignal(uuidv4());
+  protected readonly upload = uploadSignal();
 
   // The queue finishes earlier batches first. The list shows the latest batch at the top.
   protected readonly displayFiles = signal<readonly PreviewFile[]>([]);
@@ -88,7 +87,7 @@ export class Upload {
 
   protected readonly rejections = signal<readonly { filename: string; message: string }[]>([]);
 
-  protected readonly deleteError = signal<string | null>(null);
+  protected readonly deleteError = signal<'file' | 'all' | null>(null);
 
   private readonly sanitizer = inject(DomSanitizer);
 
@@ -133,8 +132,8 @@ export class Upload {
 
       this.clearPreviews();
 
-      // Secure Share removes the widget when it returns to the key prompt.
-      if (!this.upload.secure) {
+      // Only ordinary Standard Copy keeps the widget mounted between transfers.
+      if (!this.upload.secure && !this.upload.link()) {
         const uploader = this.fileUpload();
 
         uploader.uploadedFiles = [];
@@ -203,6 +202,7 @@ export class Upload {
 
     if (added.length > 0) {
       this.displayFiles.update((files) => [...added, ...files]);
+
       this.trackUploads(this.upload.upload(added));
     }
   }
@@ -226,7 +226,12 @@ export class Upload {
     const files = this.displayFiles();
 
     this.confirmation()?.open({
-      ...this.deletePrompt(file),
+      ...(file
+        ? {
+            action: this.upload.completedFiles().has(file) ? 'delete' : 'remove',
+            filename: file.name,
+          }
+        : { action: 'delete-all', count: files.length, uploaded: this.upload.results().length }),
       opener: event.currentTarget,
       accept: () => {
 
@@ -244,35 +249,6 @@ export class Upload {
     });
   }
 
-  private deletePrompt(file?: File) {
-
-    if (file) {
-      return this.upload.completedFiles().has(file)
-        ? {
-            header: 'Delete file?',
-            message: `“${file.name}” will be deleted from the server. Anyone with the link will lose access to this file.`,
-            acceptLabel: 'Delete',
-          }
-        : {
-            header: 'Remove file?',
-            message: `“${file.name}” will be removed from the upload list.`,
-            acceptLabel: 'Remove',
-          };
-    }
-
-    const count = this.displayFiles().length;
-
-    const uploaded = this.upload.results().length;
-
-    let message = `This will remove ${count} ${count === 1 ? 'file' : 'files'} from the upload list.`;
-
-    if (uploaded) {
-      message += ` It will also delete ${uploaded} uploaded ${uploaded === 1 ? 'file' : 'files'} from the server.`;
-    }
-
-    return { header: 'Delete all files?', message, acceptLabel: 'Delete all' };
-  }
-
   private deleteAll(): void {
 
     this.clearFeedback();
@@ -280,7 +256,7 @@ export class Upload {
     this.upload.deleteAll(this.displayFiles()).subscribe(({ file, deleted }) => {
 
       if (!deleted) {
-        this.deleteError.set('Some files could not be deleted. Try again.');
+        this.deleteError.set('all');
 
         return;
       }
@@ -303,7 +279,7 @@ export class Upload {
 
       this.upload.deleteUploadedFile(file).subscribe({
         next: () => this.syncAfterDeletion(),
-        error: () => this.deleteError.set('The file could not be deleted. Try removing it again.'),
+        error: () => this.deleteError.set('file'),
       });
 
       return;

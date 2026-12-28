@@ -1,11 +1,120 @@
-@if (downloads.locked()) {
+@let receiving = receive && !receive.closed() ? receive : null;
+@let deadline = receiving?.deadline();
+@let senderMessage = uuid() ? 'The sender can add more files until' : 'The sender can add files until';
+@let uploadDeadline = deadline ? senderMessage + ' ' + (deadline | date: 'mediumTime') + '.' : '';
+@let issue = receive?.error();
+@let receiveError = issue ? {
+  unavailable: 'Receiving files is unavailable on this site.',
+  create: 'Could not create a QR code. Try again.',
+  refresh: 'Could not check for new files. Select Refresh to try again.',
+  stop: 'Could not confirm that receiving stopped. Try again.',
+}[issue] : '';
+@let feedback = receiveError || (receiving?.offline() ? 'Live updates are unavailable. Select Refresh to check for files.' : '');
+@if (!uuid() && receive; as receiver) {
+  @let receiveTitle = 'Receive Files';
+  <section
+    [attr.aria-label]="receiveTitle"
+    aria-live="polite"
+    class="mx-auto w-96 max-w-[calc(100vw-2rem)] py-10"
+  >
+    <div
+      class="flex flex-col items-center gap-4 rounded-2xl border border-surface-700 bg-surface-900 p-6 text-center"
+    >
+      <h1 class="m-0 flex items-center gap-3 self-start text-2xl font-semibold">
+        <i aria-hidden="true" class="pi pi-share-alt text-xl text-primary"></i>
+        {{ receiveTitle }}
+      </h1>
+      @if (receiveError) {
+        <app-transfer-message severity="warn">{{ receiveError }}</app-transfer-message>
+      }
+      @if (receiver.closed()) {
+        @if (receiver.canRestart()) {
+          <p-button
+            (onClick)="receiver.restart()"
+            class="w-full"
+            label="Start receiving"
+            styleClass="w-full border-0 py-3 font-semibold"
+            type="button"
+          />
+        }
+      } @else if (deadline) {
+        @let code = receiver.code();
+        @if (code) {
+          <app-share-dialog
+            (cancelReceiving)="receiver.stop()"
+            [loading]="receiver.stopping()"
+            [uploadLink]="code.link"
+            [uuid]="code.uuid"
+            class="w-full"
+          >
+            <p class="text-sm text-balance text-surface-300">
+              Keep this page open until all files arrive.
+              <span class="mt-1 block">{{ uploadDeadline }}</span>
+            </p>
+          </app-share-dialog>
+        } @else {
+          <p>Waiting for files…</p>
+          <p class="text-sm text-muted-color">{{ uploadDeadline }}</p>
+        }
+        @if (feedback && !receiveError) {
+          <p class="text-sm text-muted-color">{{ feedback }}</p>
+        }
+        <div class="flex w-full flex-wrap justify-center gap-2 empty:hidden">
+          @if (!code) {
+            <p-button
+              (onClick)="receiver.stop()"
+              [disabled]="receiver.stopping()"
+              [loading]="receiver.stopping()"
+              class="grow"
+              label="Cancel"
+              severity="secondary"
+              styleClass="h-12 w-full font-semibold"
+              type="button"
+            />
+          }
+          @if (feedback) {
+            <p-button
+              (onClick)="receiver.refresh()"
+              [disabled]="!receiver.canRefresh()"
+              class="grow"
+              icon="pi pi-refresh"
+              label="Refresh"
+              styleClass="w-full border-0 py-3 font-semibold"
+              type="button"
+            />
+          }
+        </div>
+      } @else {
+        <p>Creating your QR code…</p>
+      }
+    </div>
+  </section>
+} @else if (downloads.locked()) {
   @defer (on immediate) {
     <app-transfer-key-prompt
       [transferId]="uuid()"
+      [receiving]="!!receive"
       [busy]="downloads.unlocking()"
       [error]="downloads.error()"
       (submitted)="downloads.load($event)"
-    />
+    >
+      @if (uploadDeadline) {
+        <p>{{ uploadDeadline }}</p>
+      }
+      @if (receiving && feedback) {
+        <div class="mt-4 flex flex-col gap-2">
+          <app-transfer-message severity="warn">{{ feedback }}</app-transfer-message>
+          <p-button
+            (onClick)="receiving.refresh()"
+            [disabled]="!receiving.canRefresh()"
+            icon="pi pi-refresh"
+            label="Refresh"
+            styleClass="w-full"
+            type="button"
+          />
+        </div>
+      }
+    </app-transfer-key-prompt>
   } @placeholder {
     <p class="p-5 text-center text-muted-color" role="status">Loading Secure Copy…</p>
   } @error {
@@ -13,7 +122,7 @@
       Couldn’t load Secure Copy. Reload the page to try again.
     </app-transfer-message>
   }
-} @else {
+} @else if (uuid()) {
   @if (downloads.loading()) {
     <app-transfer-progress-bar label="Loading files"/>
   } @else if (downloads.queuing()) {
@@ -30,17 +139,27 @@
       <h1 class="m-0 text-2xl font-semibold text-balance sm:text-3xl">
         Files stay available for up to one hour.
       </h1>
-      @if (files.length > 1) {
+      @let empty = files.length === 0 && !downloads.loading();
+      @if (files.length > 1 || empty) {
         <p class="mt-3 mb-0 text-muted-color">
-          Uncheck files to skip them. Select Download to save in parallel or Sequential to save
-          in list order. Choose a folder if prompted.
-        </p>
-      } @else if (files.length === 0 && !downloads.loading()) {
-        <p class="mt-3 mb-0 text-muted-color">
-          Check that the download URL is correct. The files may have expired or been removed.
+          @if (files.length > 1) {
+            Uncheck files to skip them. Select Download to save in parallel or Sequential to save
+            in list order. Choose a folder if prompted.
+          } @else if (receive) {
+            No files are available. They may have expired or been removed.
+          } @else {
+            Check that the download URL is correct. The files may have expired or been removed.
+          }
         </p>
       }
+      @if (uploadDeadline) {
+        <p class="mt-3 mb-0 text-muted-color">{{ uploadDeadline }}</p>
+      }
     </header>
+
+    @if (feedback) {
+      <app-transfer-message severity="warn">{{ feedback }}</app-transfer-message>
+    }
 
     <p-card
       [pt]="{
@@ -55,7 +174,7 @@
       @let failed = downloads.failedCount();
       @let retryLabel = 'Retry download';
       <ng-template #header>
-        @if (files.length > 0) {
+        @if (!receive && files.length > 0) {
           <app-share-dialog
             [disabled]="!downloads.canShare()"
             [secure]="downloads.secure"
@@ -72,10 +191,22 @@
             label="Relock"
           />
         }
+        @if (receiving && feedback) {
+          <p-button
+            (onClick)="receiving.refresh()"
+            [disabled]="!receiving.canRefresh()"
+            [pt]="{ root: { title: 'Refresh received files' }, icon: { 'aria-hidden': 'true' } }"
+            ariaLabel="Refresh"
+            class="shrink-0"
+            icon="pi pi-refresh"
+            label="Refresh"
+            type="button"
+          />
+        }
         @if (listError || failed > 0) {
           @let retryTitle = listError ? 'Retry loading files' : 'Retry failed files';
           <p-button
-            (onClick)="listError ? downloads.load() : startDownloadBatch('retry')"
+            (onClick)="listError ? downloads.refresh() : startDownloadBatch('retry')"
             [ariaLabel]="retryLabel"
             [disabled]="!listError && !downloads.canRetry()"
             [label]="retryLabel"
@@ -163,7 +294,9 @@
             [total]="total"
             action="downloaded"
           />
-          @if (downloads.folderError(); as folderError) {
+          @if (listError) {
+            <app-transfer-message severity="error">{{ listError }} Select {{ retryLabel }}.</app-transfer-message>
+          } @else if (downloads.folderError(); as folderError) {
             <app-transfer-message severity="error">{{ folderError }}</app-transfer-message>
           } @else if (!downloads.queuing() && failed > 0) {
             <app-transfer-message severity="error">
@@ -205,7 +338,7 @@
                     (change)="downloads.setSelected(file, selection.checked)"
                     [attr.aria-label]="'Include ' + file.filename + ' in downloads'"
                     [checked]="file.selected"
-                    [disabled]="file.expired || downloads.queuing()"
+                    [disabled]="file.expired || downloads.loading() || downloads.queuing()"
                     class="peer size-full cursor-pointer appearance-none rounded-full transition-colors enabled:hover:bg-(--p-button-text-primary-hover-background) enabled:active:bg-(--p-button-text-primary-active-background) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed"
                     type="checkbox"
                   />
@@ -218,7 +351,7 @@
                 <p-button
                   (onClick)="downloads.download(file)"
                   [ariaLabel]="'Download ' + file.filename"
-                  [disabled]="file.expired || downloads.queuing() || !file.selected"
+                  [disabled]="file.expired || downloads.loading() || downloads.queuing() || !file.selected"
                   [loading]="file.downloading"
                   [rounded]="true"
                   [text]="true"

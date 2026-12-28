@@ -227,6 +227,13 @@ inherits indentation from `.editorconfig` and uses Angular CLI defaults.
 - Reference similar screens and components before implementing changes.
 - Reuse existing components, styles, utilities, and design tokens.
 - Maintain consistent colors, typography, spacing, sizing, alignment, borders, corner radii, shadows, and icons.
+- Use 24px of inner padding (`p-6`) on **Secure Copy**, **Receive Files** and **Share Files**
+  at every screen size. Align the top edges, headings, icons and QR codes. Keep 16px between
+  the heading and the content. Let each card fit its content, including when receiving stops.
+- Show field errors above the affected text input or textarea and form-wide errors above the
+  first input. Keep errors before the action buttons in both reading order and visual order,
+  including in dialogs without inputs. Preserve field descriptions, focus and keyboard access
+  when errors appear or clear.
 - Follow established layout, formatting, and interaction patterns.
 - Use sentence case for all button labels. Keep **Secure Copy**, **Standard Copy** and
   **Private by Design** exactly as written. Preserve the existing casing of all footer and menu text.
@@ -268,6 +275,11 @@ inherits indentation from `.editorconfig` and uses Angular CLI defaults.
   such as `[uploadButtonProps]`) in the owning HTML template. Use inline object literals or a
   template-local `@let` for reuse. Keep state and decisions in TypeScript and bind their values
   directly, for example `[uploadButtonProps]="{ disabled: !upload.canRetry() }"`.
+- Keep presentation data in the owning HTML template. Define menu models, footer link groups,
+  static content, labels, icons, links, presentation classes and display options inline or with
+  template-local `@let` declarations. Keep confirmation and validation copy in templates too.
+  Do not build these lists in TypeScript fields, computed signals or mapping functions. Keep
+  state, business decisions and reusable handlers in TypeScript and bind them in the template.
 - Declare host bindings and listeners in the decorator's `host` metadata.
 - Lazy-load feature routes when adding independently navigable features.
 - Use semantic HTML, labeled controls, keyboard interaction, visible focus, and appropriate contrast

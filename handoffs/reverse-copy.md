@@ -2,6 +2,9 @@
 
 [Project handoffs](README.md) · [Shared feature brief](https://github.com/ricardosaracino/snap-copy-proposal/blob/main/handoffs/reverse-copy.md) · [HTTP contract](https://github.com/ricardosaracino/snap-copy-proposal/blob/main/HTTP.md)
 
+> [Reverse Copy in Web 2.1.0](../README.md#reverse-copy) uses a private upload link with
+> a fixed deadline. The comparison code and approval steps below belong to the original proposal.
+
 Let a PC receive files from a phone using the existing upload and download screens.
 
 Depends on authorized receive scopes and the shared event channel.

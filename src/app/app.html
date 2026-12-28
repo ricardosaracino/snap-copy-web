@@ -1,32 +1,84 @@
+@let standardModes = {
+  send: {
+    label: 'Send with Standard Copy',
+    description: 'Quick transfer',
+    icon: 'upload',
+    routerLink: '/',
+  },
+  receive: {
+    label: 'Receive with Standard Copy',
+    description: 'Receive files',
+    icon: 'download',
+    routerLink: '/receive',
+  },
+};
+@let secureModes = {
+  send: {
+    label: 'Send with Secure Copy',
+    description: 'Encrypted send',
+    icon: 'shield-up',
+    routerLink: '/secure',
+  },
+  receive: {
+    label: 'Receive with Secure Copy',
+    description: 'Encrypted receive',
+    icon: 'shield-down',
+    routerLink: '/secure/receive',
+  },
+};
+@let modes = secure() ? secureModes : standardModes;
+@let activeMode = receiving() ? modes.receive : modes.send;
+
+<ng-template #transferIcon let-icon>
+  <svg
+    aria-hidden="true"
+    class="size-full"
+    fill="none"
+    stroke="currentColor"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    stroke-width="1.6"
+    viewBox="0 0 24 24"
+  >
+    @if (icon === 'upload' || icon === 'download') {
+      <path d="M4.5 20h15"/>
+      <path [attr.d]="icon === 'upload' ? 'M12 16V3.5M7 8.5l5-5 5 5' : 'M12 3.5V16M7 11l5 5 5-5'"/>
+    } @else {
+      <path d="M12 1.5c3 1.6 6 2.7 9 3.3v7.4c0 4.6-4.1 8.2-9 10.3-4.9-2.1-9-5.7-9-10.3V4.8c3-.6 6-1.7 9-3.3Z"/>
+      <path [attr.d]="icon === 'shield-up' ? 'M12 16V7M8 11l4-4 4 4' : 'M12 7v9M8 12l4 4 4-4'"/>
+    }
+  </svg>
+</ng-template>
+
 <nav
   aria-label="Main navigation"
   class="z-1 flex shrink-0 items-center gap-1 bg-surface-900 p-3 shadow-[0_16px_16px] shadow-black ring-1 ring-white/8 min-[420px]:gap-2 sm:gap-3"
 >
-  <a aria-label="Home" class="shrink-0" [routerLink]="secure() ? '/secure' : '/'">
+  <a aria-label="Home" class="shrink-0" [routerLink]="activeMode.routerLink">
     <img alt="" height="32" src="icon.svg" width="32"/>
   </a>
 
   <div class="hidden min-w-0 flex-1 text-2xl text-balance sm:block">Welcome to Snap Copy</div>
 
-  @let switchLabel = secure() ? 'Standard Copy' : 'Secure Copy';
-  <a
-    [attr.aria-label]="switchLabel"
-    [routerLink]="secure() ? '/' : '/secure'"
+  <button
+    (click)="modeMenu.toggle($event)"
+    [attr.aria-expanded]="modeMenu.visible ?? false"
+    [attr.aria-label]="activeMode.label + ', transfer options'"
     [rounded]="true"
     [text]="true"
-    [title]="'Switch to ' + switchLabel"
-    class="ms-auto shrink-0 max-sm:size-10 max-sm:p-0"
+    [title]="activeMode.label"
+    aria-controls="header-modes_list"
+    aria-haspopup="menu"
+    class="ms-auto h-10.5 shrink-0 max-md:w-10.5 max-md:p-0"
     pButton
+    type="button"
   >
-    <i
-      [class.pi-lock]="!secure()"
-      [class.pi-lock-open]="secure()"
-      aria-hidden="true"
-      class="pi text-2xl/none"
-      pButtonIcon
-    ></i>
-    <span class="hidden text-lg/none sm:inline" pButtonLabel>{{ switchLabel }}</span>
-  </a>
+    <span class="size-8 md:hidden" pButtonIcon>
+      <ng-container [ngTemplateOutlet]="transferIcon" [ngTemplateOutletContext]="{ $implicit: activeMode.icon }"/>
+    </span>
+    <span class="hidden text-lg/none md:inline" pButtonLabel>{{ activeMode.label }}</span>
+    <i aria-hidden="true" class="pi pi-chevron-down hidden md:inline"></i>
+  </button>
   <button
     #optionsButton
     (click)="optionsMenu.toggle($event)"
@@ -36,7 +88,7 @@
     aria-controls="header-options_list"
     aria-haspopup="menu"
     aria-label="More options"
-    class="ms-2 shrink-0 sm:ms-4"
+    class="shrink-0 max-md:size-10.5 max-md:p-0 md:ms-12"
     pButton
     type="button"
   >
@@ -45,9 +97,49 @@
 </nav>
 
 <p-menu
+  #modeMenu
+  [id]="'header-modes'"
+  [model]="[standardModes.send, standardModes.receive, secureModes.send, secureModes.receive]"
+  [popup]="true"
+  appendTo="body"
+  ariaLabel="Transfer options"
+  styleClass="mt-4 max-h-[calc(100dvh-5rem)] w-max max-w-[calc(100vw-1.5rem)] overflow-y-auto max-[384px]:ms-3"
+>
+  <ng-template #item let-item>
+    <a
+      [attr.aria-current]="item === activeMode ? 'true' : null"
+      [routerLink]="item.routerLink"
+      class="p-menu-item-link gap-3"
+      tabindex="-1"
+    >
+      <span class="size-8 shrink-0 text-primary">
+        <ng-container [ngTemplateOutlet]="transferIcon" [ngTemplateOutletContext]="{ $implicit: item.icon }"/>
+      </span>
+      <span class="min-w-0">
+        <span class="block text-base font-medium">{{ item.label }}</span>
+        <span class="block text-sm text-muted-color">{{ item.description }}</span>
+      </span>
+    </a>
+  </ng-template>
+</p-menu>
+
+<p-menu
   #optionsMenu
   [id]="'header-options'"
-  [model]="options"
+  [model]="[
+    { label: 'About', icon: 'pi pi-info-circle', command: () => aboutVisible.set(true) },
+    {
+      label: 'Release Notes',
+      icon: 'pi pi-history',
+      command: () => releaseNotesVisible.set(true),
+    },
+    { label: 'Privacy Policy', icon: 'pi pi-shield', command: () => privacyVisible.set(true) },
+    {
+      label: 'Support',
+      icon: 'pi pi-question-circle',
+      command: () => supportVisible.set(true),
+    },
+  ]"
   [popup]="true"
   [pt]="{ itemIcon: { class: 'text-primary' } }"
   appendTo="body"
@@ -72,6 +164,58 @@
   </button>
 </ng-template>
 
+@let footerGroups = [
+  {
+    label: 'Downloads',
+    links: [
+      {
+        href: 'https://github.com/ricardosaracino/snapcopy-android/raw/refs/heads/main/releases/latest/download/snapcopy.apk',
+        label: 'Download the Android app',
+        shortLabel: 'Android App',
+        icon: 'pi pi-android',
+      },
+      {
+        href: 'https://apps.microsoft.com/detail/9n5r51nhg5rn?hl=en-US&gl=CA',
+        label: 'Download the Windows app from the Microsoft Store',
+        shortLabel: 'Windows App',
+        icon: 'pi pi-microsoft',
+      },
+      {
+        href: 'https://chromewebstore.google.com/detail/snap-scrape/phjhhaebghiidafogammhkgmnodakgfa',
+        label: 'Get Snap Scrape from the Chrome Web Store',
+        shortLabel: 'Snap Scrape',
+        image: 'snap-scrape.svg',
+      },
+    ],
+  },
+  {
+    label: 'Social links and support',
+    support: true,
+    links: [
+      {
+        href: 'https://github.com/ricardosaracino',
+        label: 'GitHub profile for ricardosaracino',
+        icon: 'pi pi-github',
+      },
+      {
+        href: 'https://www.linkedin.com/in/ricardo-saracino/',
+        label: 'LinkedIn profile for Ricardo Saracino',
+        icon: 'pi pi-linkedin',
+      },
+      {
+        href: 'https://www.facebook.com/profile.php?id=100025263383397',
+        label: 'Facebook profile for Ricardo Saracino',
+        icon: 'pi pi-facebook',
+      },
+      {
+        href: 'https://x.com/ricardosaracino',
+        label: 'X profile for Ricardo Saracino',
+        icon: 'pi pi-twitter',
+      },
+    ],
+  },
+];
+
 <footer
   class="z-1 flex shrink-0 flex-wrap items-center justify-between gap-x-4 bg-surface-900 p-3 shadow-[0_-16px_16px] shadow-black ring-1 ring-white/8 max-[360px]:px-2 max-[38rem]:py-1.5 min-[448px]:gap-x-7"
 >
@@ -91,9 +235,10 @@
     >
       @for (link of group.links; track link.href) {
         @let label = link.label + ' (opens in a new tab)';
+        @let shortLabel = 'shortLabel' in link ? link.shortLabel : null;
         <a
           [attr.aria-label]="label"
-          [class]="link.shortLabel ? 'size-10 p-0 min-[60rem]:w-auto min-[60rem]:px-2' : ''"
+          [class]="shortLabel ? 'size-10 p-0 min-[60rem]:w-auto min-[60rem]:px-2' : ''"
           [href]="link.href"
           [rounded]="true"
           [text]="true"
@@ -102,14 +247,14 @@
           rel="noopener noreferrer"
           target="_blank"
         >
-          @if (link.image) {
+          @if ('image' in link && link.image) {
             <img [ngSrc]="link.image" alt="" height="24" loading="eager" pButtonIcon width="24"/>
           } @else {
             <i [class]="link.icon" aria-hidden="true" class="text-2xl/none" pButtonIcon></i>
           }
-          @if (link.shortLabel) {
+          @if (shortLabel) {
             <span class="hidden text-base/none whitespace-nowrap min-[60rem]:inline" pButtonLabel>
-              {{ link.shortLabel }}
+              {{ shortLabel }}
             </span>
           }
         </a>

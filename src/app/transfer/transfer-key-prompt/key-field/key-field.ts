@@ -1,4 +1,4 @@
-import { Component, computed, ElementRef, input, model, output, viewChild } from '@angular/core';
+import { Component, ElementRef, input, model, output, viewChild } from '@angular/core';
 
 @Component({
   host: { class: 'relative block' },
@@ -17,21 +17,6 @@ export class KeyField {
   readonly visible = model(false);
 
   readonly blurred = output<void>();
-
-  protected readonly fieldId = computed(() =>
-    this.confirmation() ? 'transfer-key-confirm' : 'transfer-key',
-  );
-
-  protected readonly description = computed(() => {
-
-    const error = this.invalid() ? 'transfer-key-error' : null;
-
-    if (this.confirmation()) {
-      return error;
-    }
-
-    return error ? 'transfer-key-hint transfer-key-error' : 'transfer-key-hint';
-  });
 
   private readonly control = viewChild.required<ElementRef<HTMLInputElement>>('control');
 

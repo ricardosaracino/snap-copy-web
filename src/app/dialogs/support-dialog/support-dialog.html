@@ -27,6 +27,12 @@
   >
     <p class="m-0 text-muted-color">To: support&#64;snapcopy.cc</p>
 
+    @if (supportMail.error(); as error) {
+      <p class="m-0 text-sm text-red-400" id="support-send-error" role="alert">
+        {{ error }}
+      </p>
+    }
+
     @let fieldClass =
       'w-full rounded-lg p-3 shadow-none focus-visible:outline-2 focus-visible:outline-primary aria-[invalid=false]:border-surface-600';
     @let fromField = supportForm.controls.from;
@@ -34,6 +40,11 @@
 
     <div class="flex flex-col gap-2">
       <label class="font-medium" for="support-from">Your email</label>
+      @if (fromInvalid) {
+        <p class="m-0 text-sm text-red-400" id="support-from-error" role="alert">
+          Enter a valid email address.
+        </p>
+      }
       <input
         #fromInput
         [attr.aria-describedby]="fromInvalid ? 'support-from-error' : null"
@@ -48,11 +59,6 @@
         required
         type="email"
       />
-      @if (fromInvalid) {
-        <p class="m-0 text-sm text-red-400" id="support-from-error" role="alert">
-          Enter a valid email address.
-        </p>
-      }
     </div>
 
     @let subjectField = supportForm.controls.subject;
@@ -60,6 +66,11 @@
 
     <div class="flex flex-col gap-2">
       <label class="font-medium" for="support-subject">Subject</label>
+      @if (subjectInvalid) {
+        <p class="m-0 text-sm text-red-400" id="support-subject-error" role="alert">
+          Enter a subject.
+        </p>
+      }
       <input
         [attr.aria-describedby]="subjectInvalid ? 'support-subject-error' : null"
         [attr.aria-invalid]="subjectInvalid"
@@ -72,11 +83,6 @@
         required
         type="text"
       />
-      @if (subjectInvalid) {
-        <p class="m-0 text-sm text-red-400" id="support-subject-error" role="alert">
-          Enter a subject.
-        </p>
-      }
     </div>
 
     @let bodyField = supportForm.controls.body;
@@ -84,6 +90,11 @@
 
     <div class="flex flex-col gap-2">
       <label class="font-medium" for="support-body">Message</label>
+      @if (bodyInvalid) {
+        <p class="m-0 text-sm text-red-400" id="support-body-error" role="alert">
+          Enter a message.
+        </p>
+      }
       <textarea
         [attr.aria-describedby]="bodyInvalid ? 'support-body-error' : null"
         [attr.aria-invalid]="bodyInvalid"
@@ -97,22 +108,11 @@
         required
         rows="6"
       ></textarea>
-      @if (bodyInvalid) {
-        <p class="m-0 text-sm text-red-400" id="support-body-error" role="alert">
-          Enter a message.
-        </p>
-      }
     </div>
 
     <p class="m-0 text-sm text-muted-color" id="support-email-hint">
       Send a message to Snap Copy support. We'll reply to your email address.
     </p>
-
-    @if (supportMail.error(); as error) {
-      <p class="m-0 text-sm text-red-400" id="support-send-error" role="alert">
-        {{ error }}
-      </p>
-    }
 
     <div class="flex flex-wrap justify-end gap-3 pt-4">
       <p-button

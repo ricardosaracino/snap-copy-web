@@ -1,60 +1,93 @@
-@let shareLabel = secure() ? 'Secure share' : 'Standard share';
-<p-button
-  #shareButton
-  (onClick)="visible.set(true)"
-  [disabled]="disabled()"
-  [label]="shareLabel"
-  [loading]="loading()"
-  [pt]="{
-    root: { title: shareLabel, 'aria-haspopup': 'dialog' },
-    icon: { 'aria-hidden': 'true' },
-  }"
-  icon="pi pi-share-alt"
-  type="button"
-/>
-
-<p-dialog
-  (onHide)="shareButton.el.nativeElement.querySelector('button')?.focus()"
-  [(visible)]="visible"
-  [blockScroll]="true"
-  [draggable]="false"
-  [modal]="true"
-  [resizable]="false"
-  appendTo="body"
-  closeAriaLabel="Close share dialog"
-  styleClass="max-h-[calc(100dvh-2rem)] w-96 max-w-[calc(100vw-2rem)]"
->
-  <ng-template #header let-titleId="ariaLabelledBy">
-    <h2 [id]="titleId" class="m-0 flex items-center gap-3 text-2xl font-semibold">
-      <i class="pi pi-share-alt text-xl text-primary" aria-hidden="true"></i>
-      Share Files
-    </h2>
-  </ng-template>
-
-  @if (visible()) {
-    <div class="flex flex-col items-center gap-4">
-      @if (secure()) {
-        <p class="text-center text-sm text-surface-300">
-          Send the transfer key separately from the link.
-        </p>
-      }
-      <qrcode
-        [qrdata]="downloadUrl()"
-        [width]="256"
-        aria-label="QR code for the share link"
-        class="block w-full max-w-64 [&_svg]:h-auto [&_svg]:w-full"
-        elementType="svg"
-        role="img"
+<ng-template #qr let-url>
+  <div class="flex w-full flex-col items-center gap-4">
+    <qrcode
+      [qrdata]="url"
+      [width]="256"
+      [attr.aria-label]="uploadLink() ? 'QR code for the sender' : 'QR code for the share link'"
+      class="block w-full max-w-64 [&_svg]:h-auto [&_svg]:w-full"
+      elementType="svg"
+      role="img"
+    />
+    <ng-content/>
+    @if (secure()) {
+      <p class="text-center text-sm text-surface-300">
+        Send the transfer key separately from the link.
+      </p>
+    }
+    @if (copyStatus() === 'failed') {
+      <app-transfer-message severity="warn">
+        Could not copy the link. Try again or scan the QR code.
+      </app-transfer-message>
+    }
+    @let stopping = !!uploadLink() && loading();
+    <div class="grid w-full grid-cols-2 gap-2">
+      <p-button
+        (onClick)="uploadLink() ? cancelReceiving.emit() : visible.set(false)"
+        [disabled]="stopping"
+        [loading]="stopping"
+        label="Cancel"
+        severity="secondary"
+        styleClass="h-12 w-full font-semibold"
+        type="button"
       />
-      <a
-        [href]="downloadUrl()"
-        aria-label="Open share link in a new tab"
-        class="w-full text-center text-primary underline underline-offset-4 wrap-anywhere"
-        rel="noopener noreferrer"
-        target="_blank"
-      >
-        {{ downloadUrl() }}
-      </a>
+      <p-button
+        (onClick)="copyLink(url)"
+        [disabled]="stopping"
+        [label]="copyStatus() === 'copied' ? 'Copied' : 'Copy link'"
+        [pt]="{ root: { 'aria-live': 'polite' } }"
+        styleClass="h-12 w-full font-semibold"
+        type="button"
+      />
     </div>
-  }
-</p-dialog>
+  </div>
+</ng-template>
+
+@if (uploadLink(); as link) {
+  <ng-container [ngTemplateOutlet]="qr" [ngTemplateOutletContext]="{ $implicit: link }"/>
+} @else {
+  @let shareLabel = secure() ? 'Secure share' : 'Standard share';
+  <p-button
+    #shareButton
+    (onClick)="open()"
+    [disabled]="disabled()"
+    [label]="shareLabel"
+    [loading]="loading()"
+    [pt]="{
+      root: { title: shareLabel, 'aria-haspopup': 'dialog' },
+      icon: { 'aria-hidden': 'true' },
+    }"
+    icon="pi pi-share-alt"
+    type="button"
+  />
+
+  <p-dialog
+    (onHide)="resetCopy(); shareButton.el.nativeElement.querySelector('button')?.focus()"
+    [(visible)]="visible"
+    [blockScroll]="true"
+    [draggable]="false"
+    [maskStyle]="{ paddingTop: 'calc(' + pageTop() + 'px + 2.5rem)' }"
+    [modal]="true"
+    [pt]="{
+      header: { class: 'px-6 pt-6 pb-4' },
+      headerActions: { class: '-my-1' },
+      content: { class: 'px-6 pb-6' },
+    }"
+    [resizable]="false"
+    appendTo="body"
+    closeAriaLabel="Close share dialog"
+    maskStyleClass="pb-4"
+    position="top"
+    styleClass="m-0 max-h-full w-96 max-w-[calc(100vw-2rem)]"
+  >
+    <ng-template #header let-titleId="ariaLabelledBy">
+      <h2 [id]="titleId" class="m-0 flex items-center gap-3 text-2xl font-semibold">
+        <i class="pi pi-share-alt text-xl text-primary" aria-hidden="true"></i>
+        Share Files
+      </h2>
+    </ng-template>
+
+    @if (visible()) {
+      <ng-container [ngTemplateOutlet]="qr" [ngTemplateOutletContext]="{ $implicit: downloadUrl() }"/>
+    }
+  </p-dialog>
+}

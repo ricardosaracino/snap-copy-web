@@ -1,3 +1,4 @@
+import { DatePipe } from '@angular/common';
 import { Component, DestroyRef, effect, inject, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute } from '@angular/router';
@@ -16,17 +17,19 @@ import { TransferStatus } from '../transfer/transfer-status/transfer-status';
 import { TransferSummary } from '../transfer/transfer-summary/transfer-summary';
 import { DownloadMode } from './download-provider';
 import { DownloadAction, downloadSignal } from './download-signal';
+import { receiveSignal } from './receive-signal';
 
 @Component({
   host: {
     class: 'group flex min-h-full flex-col',
     // Hide the outgoing gallery immediately while its child components finish animating.
     '[attr.data-locked]': 'downloads.locked() || null',
-    '(window:pagehide)': 'downloads.secure && downloads.lock()',
+    '(window:pagehide)': 'receive?.leave(); downloads.secure && downloads.lock()',
   },
   imports: [
     Button,
     Card,
+    DatePipe,
     FileDetails,
     ShareDialog,
     TransferConfirmationDialog,
@@ -44,9 +47,11 @@ export class Download {
 
   private readonly route = inject(ActivatedRoute);
 
-  protected readonly uuid = signal(this.route.snapshot.paramMap.get('uuid')!);
+  protected readonly downloads = downloadSignal(this.route.snapshot.paramMap.get('uuid') ?? '');
 
-  protected readonly downloads = downloadSignal(this.uuid());
+  protected readonly uuid = this.downloads.uuid;
+
+  protected readonly receive = receiveSignal(this.downloads);
 
   private readonly confirmation = viewChild(TransferConfirmationDialog);
 
@@ -64,16 +69,17 @@ export class Download {
 
     this.destroyRef.onDestroy(() => this.stopNoSleep());
 
-    this.route.paramMap.pipe(takeUntilDestroyed()).subscribe((params) => {
+    if (!this.receive) {
+      this.route.paramMap.pipe(takeUntilDestroyed()).subscribe((params) => {
 
-      const uuid = params.get('uuid')!;
+        const uuid = params.get('uuid')!;
 
-      if (this.uuid() !== uuid) {
-        this.resetBatch();
-        this.uuid.set(uuid);
-        this.downloads.changeUuid(uuid);
-      }
-    });
+        if (this.uuid() !== uuid) {
+          this.resetBatch();
+          this.downloads.changeUuid(uuid);
+        }
+      });
+    }
 
     effect(() => {
 
@@ -101,12 +107,9 @@ export class Download {
       return;
     }
 
-    const count = this.downloads.selectedCount();
-
     this.confirmation()?.open({
-      header: 'Download selected files again?',
-      message: `This will download ${count} selected ${count === 1 ? 'file' : 'files'} again, including files already downloaded.`,
-      acceptLabel: 'Download again',
+      action: 'download-again',
+      count: this.downloads.selectedCount(),
       opener: event.currentTarget,
       accept: () => this.startDownloadBatch(mode, 'repeat'),
     });

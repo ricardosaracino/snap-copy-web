@@ -2,6 +2,10 @@
 
 [Project handoffs](README.md) · [Shared feature brief](https://github.com/ricardosaracino/snap-copy-proposal/blob/main/handoffs/websockets.md) · [Event protocol](https://github.com/ricardosaracino/snap-copy-proposal/blob/main/WEBSOCKETS.md)
 
+> [Web 2.1.0](../README.md#architecture) loads the shared
+> [TransferEvents service](../src/app/transfer/transfer-events.ts) with the download route.
+> Reverse Copy uses it for receiving. The broader rollout below is a proposal.
+
 Keep active Angular views current without polling.
 
 Implement the shared transport before enabling any live views.
@@ -12,7 +16,7 @@ Provide one browser-only connection service in `src/app/app.config.ts`. Use `api
 
 ## Implementation
 
-1. Gate on capabilities, exchange an HTTPS ticket per scope and share the connection. Validate frames centrally. Never create a socket during prerender or log ticket contents.
+1. Request a short-lived ticket for each active scope over HTTPS and share the connection. Validate frames centrally. Never create a socket during prerender or log ticket contents.
 2. Subscribe before fetching a snapshot. Coalesce duplicate changes, fence late responses by subscription and cancel on navigation or relock. Restore once on foreground. Keep Refresh available after bounded retries.
 
 ## Acceptance

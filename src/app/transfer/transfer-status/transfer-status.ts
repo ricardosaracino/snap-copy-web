@@ -18,26 +18,26 @@ export class TransferStatus {
 
   readonly completed = input.required<boolean>();
 
-  readonly pendingLabel = input('Pending');
+  readonly pendingLabel = input<string>();
 
   protected readonly status = computed(() => {
 
     if (this.expired()) {
-      return { label: 'Expired', color: 'text-surface-300' };
+      return 'expired';
     }
 
     if (this.ignored()) {
-      return { label: 'Ignored', color: 'text-surface-300' };
+      return 'ignored';
     }
 
     if (this.failed()) {
-      return { label: 'Failed', color: 'text-red-400' };
+      return 'failed';
     }
 
     if (this.completed()) {
-      return { label: 'Completed', color: 'text-green-400' };
+      return 'completed';
     }
 
-    return { label: this.pendingLabel(), color: 'text-orange-400' };
+    return 'pending';
   });
 }

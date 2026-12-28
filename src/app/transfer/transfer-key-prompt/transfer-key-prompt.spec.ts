@@ -100,6 +100,7 @@ describe('TransferKeyPrompt', () => {
     expect(confirm.getAttribute('aria-describedby')).toBe('transfer-key-error');
     expect(element.querySelector('[role="alert"]')?.getAttribute('aria-live')).toBe('assertive');
     expect(element.querySelector('#transfer-key-error')?.textContent).toContain('don’t match');
+    expect(input.form?.firstElementChild?.id).toBe('transfer-key-error');
     expect(submit.disabled).toBe(true);
     await enter(confirm, 'first key');
     expect(confirm.hasAttribute('aria-invalid')).toBe(false);
@@ -107,12 +108,42 @@ describe('TransferKeyPrompt', () => {
     expect(submit.disabled).toBe(false);
   });
 
+  it('keeps button clicks from triggering a layout shift while confirming a key', async () => {
+    await enter(input, 'first key');
+    await enter(confirm, 'second key');
+    confirm.focus();
+    const cancel = submit.previousElementSibling!;
+    const eye = element.querySelector('[aria-controls="transfer-key-confirm"] i')!;
+    for (const target of [cancel, eye, input]) {
+      const press = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+      target.dispatchEvent(press);
+      expect(press.defaultPrevented).toBe(target !== input);
+    }
+    confirm.blur();
+    await fixture.whenStable();
+    expect(element.querySelector('#transfer-key-error')?.textContent).toContain('don’t match');
+  });
+
+  it.each([true, false])(
+    'shows transfer errors above the key fields (creating=%s)',
+    async (creating) => {
+      const message = 'Could not open the transfer.';
+      fixture.componentRef.setInput('creating', creating);
+      fixture.componentRef.setInput('error', message);
+      await fixture.whenStable();
+      expect(input.form?.firstElementChild?.id).toBe('transfer-key-error');
+      expect(element.querySelector('[role="alert"]')?.textContent.trim()).toBe(message);
+    },
+  );
+
   it('keeps Continue disabled and explains invalid lengths for matching keys', async () => {
     for (const key of ['123', '    ', 'é'.repeat(513)]) {
       await enter(input, key);
       await enter(confirm, key);
       expect(submit.disabled).toBe(true);
-      expect(element.querySelector('[role="alert"]')?.textContent).toContain('at least 4 characters');
+      expect(element.querySelector('[role="alert"]')?.textContent.trim()).toBe(
+        'Use at least 4 characters and at most 1,024 bytes.',
+      );
       expect(input.getAttribute('aria-invalid')).toBe('true');
       expect(input.getAttribute('aria-describedby')).toBe('transfer-key-hint transfer-key-error');
       expect(confirm.hasAttribute('aria-invalid')).toBe(false);

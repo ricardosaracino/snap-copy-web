@@ -2,9 +2,32 @@
 
 ## Unreleased
 
+## [2.1.0] - Draft
+
 ### Added
 
+- Receive files from a phone with Reverse Copy in Standard Copy or Secure Copy. The **Receive Files** card shows a private QR code and a reminder to keep the page open. Select **Cancel** there or in the Secure Copy key prompt to return home.
+- Show how long the sender can add files on a separate line on the QR card, in the Secure Copy key prompt and above the received files. Hide the deadline when uploads close. Omit sharing and start or stop controls from received file lists in both modes.
+- Place **Cancel** on the left and **Copy link** on the right in **Receive Files** and **Share Files**. Copy the QR code’s URL without displaying it, show **Copied** on success and allow another attempt if clipboard access fails.
 - Document proposed Web features and their acceptance tests in the [implementation handoffs](handoffs/README.md).
+
+### Improved
+
+- Give each transfer option a description and a distinct icon. Show the selected mode with a dropdown chevron in the header. On small screens, show a larger icon beside the main menu.
+- Align the top edges, headings and padding of **Secure Copy**, **Share Files** and **Receive Files**. Show both QR codes in the same position and let each card fit its content. Use the same card layout in **Send Files** when checking an upload link or reporting an incomplete or unavailable link.
+- Show Secure Copy and Support errors above the affected fields and clipboard errors above the QR card buttons. Document error placement in the UI guidelines.
+- Keep the receiving page title visible while waiting for encrypted files. Switch to **Secure Copy** when the key prompt opens.
+- Keep selections, download results and previews for unchanged files when a sender adds more files. Secure Copy decodes only new and replaced filenames. Cancel removed previews and release their object URLs.
+
+### Technical Changes
+
+- Start receiving directly in either mode without a startup feature check. Use the transfer's write token for the upload QR code, status checks, event tickets and stopping writes. Confirm the Secure manifest before uploading from a scanned link.
+- Keep navigation, footer links, About content, status styling and dialog copy in their HTML templates. Document the convention in the project instructions.
+- Load the shared WebSocket service with the download route. Renew subscriptions with fresh tickets after reconnecting. Enable proxy upgrades for `/api/v2/events` and document production connection requirements.
+- Combine incoming changes during an active listing or download batch. Skip rebuilding identical listings and keep manual refresh available when live updates fail.
+- Share validation for transfer IDs, credentials and private upload links. Cover malformed responses, blocked links, reconnects and preview cleanup in both transfer flows.
+- Refresh the screenshot gallery, architecture diagram, help text and discovery metadata for sending and receiving files.
+- Synchronize the application and lockfile versions at 2.1.0.
 
 ## [2.0.3] - Draft
 
