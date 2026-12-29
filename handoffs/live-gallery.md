@@ -6,7 +6,7 @@ Refresh the visible download list without rebuilding the current batch.
 
 Requires versioned snapshots and transfer events.
 
-Related handoffs — [Shared WebSockets](websockets.md)
+Related handoffs — [File UUIDs](file-uuids.md) · [Shared WebSockets](websockets.md)
 
 ## Integration points
 
@@ -14,7 +14,7 @@ In `src/app/download/download-signal.ts` separate the guarded initial load from 
 
 ## Implementation
 
-1. Merge by slug and immutable revision. Preserve selected, queued, progress and saved states only for an unchanged revision. Dispose stale object URLs and decrypted preview references.
+1. Within each transfer, merge by file UUID and verify the revision before reusing state. Preserve selected, queued, progress and saved states only for an unchanged revision. Dispose stale object URLs and decrypted preview references.
 2. Keep new arrivals outside a running batch. Show an empty waiting state after the final deletion. Save completion callbacks must address the original revision. Delay Secure previews until the session is unlocked.
 
 ## Acceptance

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Technical Changes
+
+- Document the [file UUID migration](handoffs/file-uuids.md) for uploads, gallery refresh, deletion and Secure Copy.
+
 ## [2.1.1] - Draft
 
 ### Improved

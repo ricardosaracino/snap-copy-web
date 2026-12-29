@@ -654,6 +654,8 @@ The browser continues to use server deadlines for expiration.
 
 ### API client
 
+The [file UUID handoff](handoffs/file-uuids.md) describes the planned API migration. The following section covers the current v2 client.
+
 [StandardApi](src/app/api/standard-api.ts) and [SecureApi](src/app/api/secure-api.ts) extend
 [TransferApi](src/app/api/transfer-api.ts). The shared methods follow the
 [API specification](https://github.com/ricardosaracino/snap-copy-api/blob/main/openapi.yaml).

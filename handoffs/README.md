@@ -2,12 +2,13 @@
 
 [Shared proposal](https://github.com/ricardosaracino/snap-copy-proposal) · [Roadmap](https://github.com/ricardosaracino/snap-copy-proposal/blob/main/ROADMAP.md) · [All projects](https://github.com/ricardosaracino/snap-copy-proposal/blob/main/handoffs/README.md) · [Acceptance tests](https://github.com/ricardosaracino/snap-copy-proposal/blob/main/TESTING.md)
 
-Planning branch based on [main at f291a33](https://github.com/ricardosaracino/snap-copy-web/tree/f291a33ce4fb40a781660c8ddfd93aff07f36fc8). These briefs describe proposed work.
+The original proposals were based on [main at f291a33](https://github.com/ricardosaracino/snap-copy-web/tree/f291a33ce4fb40a781660c8ddfd93aff07f36fc8). These briefs describe proposed work.
 
 Keep the current Angular components, signals and shared providers wherever possible. The browser serves as the first receiver and fallback sender for phones without an app.
 
 | Handoff                                       | Outcome                                                                             | Test |
 | --------------------------------------------- | ----------------------------------------------------------------------------------- | ---- |
+| [File UUIDs](file-uuids.md)                   | Use file UUIDs for requests, gallery rows and deletion.                             | DB   |
 | [Shared WebSockets](websockets.md)            | Keep active Angular views current without polling.                                  | WS   |
 | [Reverse Copy](reverse-copy.md)               | Let a PC receive files from a phone using the existing upload and download screens. | RC   |
 | [Live gallery](live-gallery.md)               | Refresh the visible download list without rebuilding the current batch.             | LG   |
