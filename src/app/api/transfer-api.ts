@@ -10,7 +10,13 @@ import {
   TransferGrant,
   UploadPayload,
 } from './api.models';
-import { serverTime, transferDeadline } from './transfer-expiry';
+import { activeTransferWindow, TransferWindow } from './transfer-expiry';
+
+/** Only attach credentials to requests that require the transfer's write token. */
+export function writeHeaders(writeToken: string): HttpHeaders {
+
+  return new HttpHeaders({ Authorization: 'Bearer ' + writeToken });
+}
 
 /** Shared HTTP contract. Only write endpoints receive the sender's token. */
 export abstract class TransferApi {
@@ -29,7 +35,7 @@ export abstract class TransferApi {
           if (
             !isGrant(body?.writeToken) ||
             !Number.isFinite(Date.parse(body.expiresAt)) ||
-            !(transferDeadline(headers, body.expiresAt) > serverTime(headers))
+            !activeTransferWindow(headers, body.expiresAt)
           ) {
             throw new Error('Invalid transfer credentials.');
           }
@@ -39,20 +45,18 @@ export abstract class TransferApi {
       );
   }
 
-  checkTransfer(uuid: string): Observable<{ deadline: number; time: number }> {
+  checkTransfer(uuid: string): Observable<TransferWindow> {
 
     return this.http.head(this.url('transfer', uuid), { observe: 'response' }).pipe(
       map(({ status, headers }) => {
 
-        const deadline = transferDeadline(headers);
+        const active = activeTransferWindow(headers);
 
-        const time = serverTime(headers);
-
-        if (status !== 204 || !(deadline > time)) {
+        if (status !== 204 || !active) {
           throw new Error('Invalid transfer deadline.');
         }
 
-        return { deadline, time };
+        return active;
       }),
     );
   }
@@ -74,7 +78,7 @@ export abstract class TransferApi {
     return this.http.post<FileResponse>(this.url('upload', uuid), body, {
       observe: 'events',
       reportUploadProgress: true,
-      headers: this.authorization(writeToken),
+      headers: writeHeaders(writeToken),
     });
   }
 
@@ -101,14 +105,9 @@ export abstract class TransferApi {
 
     return this.http
       .delete<void>(this.url('upload', uuid, slug), {
-        headers: this.authorization(writeToken),
+        headers: writeHeaders(writeToken),
       })
       .pipe(map(() => undefined));
-  }
-
-  protected authorization(writeToken: string): HttpHeaders {
-
-    return new HttpHeaders({ Authorization: 'Bearer ' + writeToken });
   }
 
   protected url(...segments: string[]): string {

@@ -55,6 +55,7 @@ describe.each(['standard', 'secure'])('Reverse Copy in %s mode', (mode) => {
       fixture.destroy();
       vi.restoreAllMocks();
       vi.unstubAllGlobals();
+      vi.useRealTimers();
     }
   });
 
@@ -102,10 +103,21 @@ describe.each(['standard', 'secure'])('Reverse Copy in %s mode', (mode) => {
     return request();
   }
 
+  function expectCardIcon(card: Element) {
+    if (secure) {
+      const icon = card.querySelector('h1 svg')!;
+      expect(icon.getAttribute('aria-hidden')).toBe('true');
+      const activeIcon = element.querySelector('nav button[aria-controls="header-modes_list"] svg');
+      expect(icon.isEqualNode(activeIcon)).toBe(true);
+    } else {
+      expect(card.querySelector('h1 i.pi-share-alt')?.getAttribute('aria-hidden')).toBe('true');
+    }
+  }
+
   function expectSendCard(message: string) {
     const card = element.querySelector('app-upload section[aria-labelledby="send-files-title"]')!;
     expect(card.querySelector('h1')?.textContent.trim()).toBe('Send Files');
-    expect(card.querySelector('h1 i.pi-share-alt')?.getAttribute('aria-hidden')).toBe('true');
+    expectCardIcon(card);
     expect(card.querySelector('[role="status"]')?.textContent.trim()).toContain(message);
   }
 
@@ -144,7 +156,7 @@ describe.each(['standard', 'secure'])('Reverse Copy in %s mode', (mode) => {
     http.expectNone(() => true);
   });
 
-  it('sends selected files immediately using the scanned UUID and write token', async () => {
+  async function startScannedUpload() {
     (await scan()).flush({ readable: false, ...timing });
     await fixture.whenStable();
     if (secure) {
@@ -168,14 +180,37 @@ describe.each(['standard', 'secure'])('Reverse Copy in %s mode', (mode) => {
       expect(manifest.request.headers.get('Authorization')).toBe('Bearer ' + writeToken);
       manifest.flush(null);
     }
-    const upload = http.expectOne(base + '/upload/' + uuid);
+    return http.expectOne(base + '/upload/' + uuid);
+  }
+
+  it('sends selected files immediately using the scanned UUID and write token', async () => {
+    const upload = await startScannedUpload();
     expect(upload.request.headers.get('Authorization')).toBe('Bearer ' + writeToken);
-    upload.flush(saved);
+    upload.flush(uploadResponse(file));
     await fixture.whenStable();
     expect(element.textContent).toContain(file.name);
     expect(TestBed.inject(TransferEvents).watch).not.toHaveBeenCalled();
     await router.navigateByUrl('/');
     http.expectNone(() => true);
+  });
+
+  it('shows Retry upload only while a scanned upload has failed', async () => {
+    const retry = () => element.querySelector<HTMLButtonElement>('button[aria-label="Retry upload"]');
+    const upload = await startScannedUpload();
+    expect(retry()).toBeNull();
+    upload.error(new ProgressEvent('error'));
+    await fixture.whenStable();
+    expect(retry()).toBeNull();
+    http.expectOne(base + '/upload/' + uuid).error(new ProgressEvent('error'));
+    await fixture.whenStable();
+    expect(retry()?.disabled).toBe(false);
+    retry()!.click();
+    await fixture.whenStable();
+    expect(retry()).toBeNull();
+    http.expectOne(base + '/upload/' + uuid).flush(uploadResponse(file));
+    await fixture.whenStable();
+    expect(retry()).toBeNull();
+    expect(element.querySelector('app-transfer-status')?.textContent.trim()).toBe('Uploaded');
   });
 
   it('cancels pending checks and closes writes on navigation', async () => {
@@ -212,14 +247,16 @@ describe.each(['standard', 'secure'])('Reverse Copy in %s mode', (mode) => {
     await receive();
     const panel = element.querySelector('section[aria-label="Receive Files"]')!;
     expect(panel.querySelector('h1')?.textContent.trim()).toBe('Receive Files');
-    expect(panel.querySelector('h1 i.pi-share-alt')?.getAttribute('aria-hidden')).toBe('true');
-    expect(panel.querySelector('qrcode[aria-label="QR code for the sender"]')).not.toBeNull();
+    expectCardIcon(panel);
+    const qr = panel.querySelector('qrcode[aria-label="QR code for the sender"]')!;
     const until = formatDate(now + 10 * 60_000, 'mediumTime', 'en-US');
-    const instructions = panel.querySelector('qrcode + p')!;
-    expect(instructions.textContent).toContain('Keep this page open until all files arrive.');
-    expect(instructions.querySelector('span')?.textContent.trim()).toBe(
+    const instructions = qr.previousElementSibling!;
+    const lines = instructions.querySelectorAll('span.block');
+    expect(Array.from(lines, (line) => line.textContent.trim())).toEqual([
+      'Scan on sending device.',
+      'Keep this page open until all files arrive.',
       'The sender can add files until ' + until + '.',
-    );
+    ]);
     const buttons = panel.querySelectorAll('button');
     expect(buttons).toHaveLength(2);
     const [cancel, copy] = buttons;
@@ -329,6 +366,7 @@ describe.each(['standard', 'secure'])('Reverse Copy in %s mode', (mode) => {
         await fixture.whenStable();
 
         const card = element.querySelector('app-transfer-key-prompt section')!;
+        expectCardIcon(card);
         expect(element.querySelector('section[aria-label="Receive Files"]')).toBeNull();
         expect(card.querySelector('#transfer-key-hint p + p')?.textContent.trim()).toBe(
           'The sender can add more files until ' + until + '.',
@@ -399,17 +437,18 @@ describe.each(['standard', 'secure'])('Reverse Copy in %s mode', (mode) => {
 
     const gallery = element.querySelector('section[aria-label="Downloads"]')!;
     expect(element.querySelector('section[aria-label="Receive Files"]')).toBeNull();
+    expect(gallery.querySelector('app-transfer-summary')?.textContent).toContain('0 of 2 files saved');
     expect(gallery.querySelector('header h1 + p + p')?.textContent.trim()).toBe(
       'The sender can add more files until ' + until + '.',
     );
     const toolbar = () =>
       Array.from(gallery.querySelectorAll('.p-card-header button'), (item) => item.textContent.trim());
     const left = secure ? ['Relock'] : [];
-    const right = ['Download', 'Sequential'];
+    const right = ['Sequential', 'Download'];
     expect(toolbar()).toEqual([...left, ...right]);
     events.next({ type: 'offline', revision: 0 });
     await fixture.whenStable();
-    expect(gallery.textContent).toContain('Live updates are unavailable.');
+    expect(gallery.textContent).not.toContain('Live updates are unavailable.');
     expect(toolbar()).toEqual([...left, 'Refresh', ...right]);
     await click('Refresh');
     request().flush({ readable: true, ...timing });
@@ -491,7 +530,8 @@ describe.each(['standard', 'secure'])('Reverse Copy in %s mode', (mode) => {
     }
   });
 
-  it('keeps the QR code and supports manual refresh without WebSocket support', async () => {
+  it('detects the first upload without extra controls when WebSockets are unavailable', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     vi.stubGlobal('WebSocket', undefined);
     vi.mocked(TestBed.inject(TransferEvents).watch).mockRestore();
     await router.navigateByUrl(prefix + '/receive');
@@ -499,21 +539,48 @@ describe.each(['standard', 'secure'])('Reverse Copy in %s mode', (mode) => {
     http.expectOne({ method: 'POST', url }).flush({ uuid, writeToken, ...timing });
     await fixture.whenStable();
     expect(element.querySelector('qrcode')).not.toBeNull();
-    expect(element.textContent).toContain('Live updates are unavailable.');
+    const card = element.querySelector('section[aria-label="Receive Files"]')!;
+    expect(card.textContent).not.toContain('Live updates are unavailable.');
+    expect(Array.from(card.querySelectorAll('button'), (button) => button.textContent.trim()))
+      .toEqual(['Cancel', 'Copy link']);
+    vi.advanceTimersByTime(5000);
+    const check = request();
+    vi.advanceTimersByTime(5000);
     http.expectNone(() => true);
-    await click('Refresh');
-    request().flush({ readable: false, ...timing });
-    await click('Cancel');
-    request('DELETE').flush({ readable: false });
+    check.flush({ readable: true, ...timing });
     await fixture.whenStable();
-    expect(router.url).toBe('/');
+    expect(element.querySelector('qrcode')).toBeNull();
+    if (secure) {
+      expect(element.querySelector('app-transfer-key-prompt')).not.toBeNull();
+    } else {
+      http.expectOne(base + '/download/' + uuid).flush({ files: [uploadResponse(file)] });
+    }
+    vi.advanceTimersByTime(10000);
+    http.expectNone(() => true);
   });
 
-  it('allows manual refresh and a fresh QR code when live updates are offline', async () => {
+  it('keeps the QR card unchanged while reconnecting and stops fallback checks on recovery', async () => {
+    await receive();
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    events.next({ type: 'reconnecting', revision: 0 });
+    await fixture.whenStable();
+    expect(element.querySelectorAll('main button')).toHaveLength(2);
+    expect(element.textContent).not.toContain('Live updates are unavailable.');
+    events.next({ type: 'snapshot', epoch: 'test', revision: 0 });
+    request().flush(null, { status: 503, statusText: 'Unavailable' });
+    await fixture.whenStable();
+    expect(element.textContent).not.toContain('Select Refresh');
+    vi.advanceTimersByTime(5000);
+    request().flush({ readable: false, ...timing });
+    await fixture.whenStable();
+    vi.advanceTimersByTime(10000);
+    http.expectNone(() => true);
+    expect(element.querySelector('qrcode')).not.toBeNull();
+  });
+
+  it('allows a fresh QR code after receiving ends while offline', async () => {
     await receive();
     events.next({ type: 'offline', revision: 0 });
-    await click('Refresh');
-    request().flush({ readable: false, ...timing });
     events.next({ type: 'ended', revision: 1 });
     await fixture.whenStable();
     expect(element.querySelector('qrcode')).toBeNull();

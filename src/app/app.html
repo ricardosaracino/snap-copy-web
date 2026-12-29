@@ -1,13 +1,13 @@
 @let standardModes = {
   send: {
     label: 'Send with Standard Copy',
-    description: 'Quick transfer',
+    description: 'Choose files on your PC. Scan the QR code with your phone to download them.',
     icon: 'upload',
     routerLink: '/',
   },
   receive: {
     label: 'Receive with Standard Copy',
-    description: 'Receive files',
+    description: 'Scan the QR code and choose files on your phone. Download them on your PC.',
     icon: 'download',
     routerLink: '/receive',
   },
@@ -15,13 +15,13 @@
 @let secureModes = {
   send: {
     label: 'Send with Secure Copy',
-    description: 'Encrypted send',
+    description: 'Set a key and choose files on your PC. Scan the QR code and enter the key on your phone.',
     icon: 'shield-up',
     routerLink: '/secure',
   },
   receive: {
     label: 'Receive with Secure Copy',
-    description: 'Encrypted receive',
+    description: 'Scan the QR code, set a key and choose files on your phone. Enter the key on your PC.',
     icon: 'shield-down',
     routerLink: '/secure/receive',
   },
@@ -29,33 +29,19 @@
 @let modes = secure() ? secureModes : standardModes;
 @let activeMode = receiving() ? modes.receive : modes.send;
 
-<ng-template #transferIcon let-icon>
-  <svg
-    aria-hidden="true"
-    class="size-full"
-    fill="none"
-    stroke="currentColor"
-    stroke-linecap="round"
-    stroke-linejoin="round"
-    stroke-width="1.6"
-    viewBox="0 0 24 24"
-  >
-    @if (icon === 'upload' || icon === 'download') {
-      <path d="M4.5 20h15"/>
-      <path [attr.d]="icon === 'upload' ? 'M12 16V3.5M7 8.5l5-5 5 5' : 'M12 3.5V16M7 11l5 5 5-5'"/>
-    } @else {
-      <path d="M12 1.5c3 1.6 6 2.7 9 3.3v7.4c0 4.6-4.1 8.2-9 10.3-4.9-2.1-9-5.7-9-10.3V4.8c3-.6 6-1.7 9-3.3Z"/>
-      <path [attr.d]="icon === 'shield-up' ? 'M12 16V7M8 11l4-4 4 4' : 'M12 7v9M8 12l4 4 4-4'"/>
-    }
-  </svg>
-</ng-template>
-
 <nav
   aria-label="Main navigation"
-  class="z-1 flex shrink-0 items-center gap-1 bg-surface-900 p-3 shadow-[0_16px_16px] shadow-black ring-1 ring-white/8 min-[420px]:gap-2 sm:gap-3"
+  class="z-1 flex shrink-0 items-center gap-1 bg-surface-900 py-2.25 ps-1 pe-2 shadow-[0_16px_16px] shadow-black ring-1 ring-white/8"
 >
-  <a aria-label="Home" class="shrink-0" [routerLink]="activeMode.routerLink">
-    <img alt="" height="32" src="icon.svg" width="32"/>
+  <a
+    [rounded]="true"
+    [routerLink]="activeMode.routerLink"
+    [text]="true"
+    aria-label="Home"
+    class="size-12 shrink-0 p-0"
+    pButton
+  >
+    <img alt="" height="32" pButtonIcon src="icon.svg" width="32"/>
   </a>
 
   <div class="hidden min-w-0 flex-1 text-2xl text-balance sm:block">Welcome to Snap Copy</div>
@@ -69,13 +55,11 @@
     [title]="activeMode.label"
     aria-controls="header-modes_list"
     aria-haspopup="menu"
-    class="ms-auto h-10.5 shrink-0 max-md:w-10.5 max-md:p-0"
+    class="ms-auto h-12 shrink-0 max-md:w-12 max-md:p-0 md:px-4"
     pButton
     type="button"
   >
-    <span class="size-8 md:hidden" pButtonIcon>
-      <ng-container [ngTemplateOutlet]="transferIcon" [ngTemplateOutletContext]="{ $implicit: activeMode.icon }"/>
-    </span>
+    <app-transfer-icon [icon]="activeMode.icon" class="size-8 md:hidden" pButtonIcon/>
     <span class="hidden text-lg/none md:inline" pButtonLabel>{{ activeMode.label }}</span>
     <i aria-hidden="true" class="pi pi-chevron-down hidden md:inline"></i>
   </button>
@@ -88,7 +72,7 @@
     aria-controls="header-options_list"
     aria-haspopup="menu"
     aria-label="More options"
-    class="shrink-0 max-md:size-10.5 max-md:p-0 md:ms-12"
+    class="size-12 shrink-0 p-0 min-[420px]:ms-1 sm:ms-2 md:ms-12"
     pButton
     type="button"
   >
@@ -103,7 +87,7 @@
   [popup]="true"
   appendTo="body"
   ariaLabel="Transfer options"
-  styleClass="mt-4 max-h-[calc(100dvh-5rem)] w-max max-w-[calc(100vw-1.5rem)] overflow-y-auto max-[384px]:ms-3"
+  styleClass="mt-4 max-h-[calc(100dvh-5rem)] w-96 max-w-[calc(100vw-1.5rem)] overflow-y-auto max-sm:ms-3"
 >
   <ng-template #item let-item>
     <a
@@ -112,12 +96,10 @@
       class="p-menu-item-link gap-3"
       tabindex="-1"
     >
-      <span class="size-8 shrink-0 text-primary">
-        <ng-container [ngTemplateOutlet]="transferIcon" [ngTemplateOutletContext]="{ $implicit: item.icon }"/>
-      </span>
+      <app-transfer-icon [icon]="item.icon" class="size-8 text-primary"/>
       <span class="min-w-0">
         <span class="block text-base font-medium">{{ item.label }}</span>
-        <span class="block text-sm text-muted-color">{{ item.description }}</span>
+        <span class="block text-[13px]/4.5 text-pretty text-muted-color">{{ item.description }}</span>
       </span>
     </a>
   </ng-template>
@@ -150,12 +132,13 @@
   <router-outlet/>
 </main>
 
-<ng-template #privacyAction>
+<ng-template #privacyAction let-footer>
   <button
     #privacyButton
     (click)="dialogOpener = privacyButton; privacyVisible.set(true)"
+    [class]="footer ? '-mx-2 h-9 rounded-full px-2 @xs:h-12' : 'rounded-sm'"
     aria-haspopup="dialog"
-    class="inline-flex min-h-7 cursor-pointer items-center gap-1.5 rounded-sm text-sm whitespace-nowrap text-muted-color transition-colors hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+    class="inline-flex min-h-7 cursor-pointer items-center gap-1.5 text-sm whitespace-nowrap text-muted-color transition-colors hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
     title="Open Privacy Policy"
     type="button"
   >
@@ -217,20 +200,20 @@
 ];
 
 <footer
-  class="z-1 flex shrink-0 flex-wrap items-center justify-between gap-x-4 bg-surface-900 p-3 shadow-[0_-16px_16px] shadow-black ring-1 ring-white/8 max-[360px]:px-2 max-[38rem]:py-1.5 min-[448px]:gap-x-7"
+  class="z-1 flex shrink-0 flex-wrap items-center justify-between gap-x-4 bg-surface-900 p-2 shadow-[0_-16px_16px] shadow-black ring-1 ring-white/8 max-[360px]:px-1 max-[384px]:gap-x-2 max-[38rem]:py-1 min-[448px]:gap-x-5"
 >
-  <div class="@container hidden flex-1 sm:block">
+  <div class="@container hidden flex-1 ps-1 sm:block">
     <div class="flex flex-col items-start text-muted-color @xs:flex-row @xs:items-center @xs:gap-2">
       <small class="text-sm">© {{ year }} Ricardo Saracino</small>
       <span aria-hidden="true" class="hidden @xs:inline">·</span>
-      <ng-container [ngTemplateOutlet]="privacyAction"/>
+      <ng-container [ngTemplateOutlet]="privacyAction" [ngTemplateOutletContext]="{ $implicit: true }"/>
     </div>
   </div>
 
   @for (group of footerGroups; track group.label) {
     <div
       [attr.aria-label]="group.label"
-      class="flex items-center max-[360px]:*:size-9 min-[384px]:gap-1 min-[448px]:gap-3"
+      class="flex items-center *:size-12 *:p-0 max-[360px]:*:size-9.5 max-[384px]:*:size-10.5 max-[416px]:*:size-11 min-[448px]:gap-1"
       role="group"
     >
       @for (link of group.links; track link.href) {
@@ -238,7 +221,7 @@
         @let shortLabel = 'shortLabel' in link ? link.shortLabel : null;
         <a
           [attr.aria-label]="label"
-          [class]="shortLabel ? 'size-10 p-0 min-[60rem]:w-auto min-[60rem]:px-2' : ''"
+          [class]="shortLabel ? 'min-[60rem]:w-auto min-[60rem]:px-3' : ''"
           [href]="link.href"
           [rounded]="true"
           [text]="true"

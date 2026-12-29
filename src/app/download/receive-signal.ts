@@ -12,7 +12,7 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
-import { finalize, Subscription, timer } from 'rxjs';
+import { finalize, interval, Subscription, timer } from 'rxjs';
 import { ReceiveApi } from '../api/receive-api';
 import { TransferApi } from '../api/transfer-api';
 import { canUseUploadLink, receiveAccessEnded } from '../transfer/receive-access';
@@ -38,7 +38,7 @@ function receiveFiles(api: ReceiveApi, downloads: DownloadSignal) {
 
   const destroyRef = inject(DestroyRef);
 
-  const code = signal<{ uuid: string; link: string } | null>(null);
+  const uploadLink = signal<string | null>(null);
 
   const deadline = signal(0);
 
@@ -53,6 +53,10 @@ function receiveFiles(api: ReceiveApi, downloads: DownloadSignal) {
   const offline = signal(false);
 
   const error = signal<'unavailable' | 'create' | 'refresh' | 'stop' | null>(null);
+
+  const canRefresh = computed(() => !closed() && !checking() && !stopping() && !!deadline());
+
+  const needsRefresh = computed(() => offline() || error() === 'refresh');
 
   const lifetime = new Subscription();
 
@@ -70,7 +74,7 @@ function receiveFiles(api: ReceiveApi, downloads: DownloadSignal) {
 
     writeToken = '';
 
-    code.set(null);
+    uploadLink.set(null);
 
     closed.set(true);
 
@@ -109,7 +113,7 @@ function receiveFiles(api: ReceiveApi, downloads: DownloadSignal) {
     pendingListing.set(available);
 
     if (readable) {
-      code.set(null);
+      uploadLink.set(null);
     }
   }
 
@@ -240,6 +244,23 @@ function receiveFiles(api: ReceiveApi, downloads: DownloadSignal) {
 
   destroyRef.onDestroy(leave);
 
+  // While waiting for the first file, recover silently if live updates are unavailable.
+  effect((onCleanup) => {
+
+    if (closed() || downloads.uuid() || !needsRefresh()) {
+      return;
+    }
+
+    const fallback = interval(5000).subscribe(() => {
+
+      if (!document.hidden && canRefresh()) {
+        refresh();
+      }
+    });
+
+    onCleanup(() => fallback.unsubscribe());
+  });
+
   function watch(): void {
 
     const changes = events.watch({ id: uuid, mode: api.mode, writeToken });
@@ -271,7 +292,7 @@ function receiveFiles(api: ReceiveApi, downloads: DownloadSignal) {
 
           const path = (api.mode === 'secure' ? 'secure/' : '') + 'send/' + uuid + '#' + writeToken;
 
-          code.set({ uuid, link: new URL(path, document.baseURI).href });
+          uploadLink.set(new URL(path, document.baseURI).href);
 
           lifetime.add(timer(new Date(created.deadline)).subscribe(close));
 
@@ -291,11 +312,11 @@ function receiveFiles(api: ReceiveApi, downloads: DownloadSignal) {
   }
 
   return {
-    code: code.asReadonly(),
+    uploadLink: uploadLink.asReadonly(),
     deadline: deadline.asReadonly(),
     closed: closed.asReadonly(),
-    offline: offline.asReadonly(),
-    canRefresh: computed(() => !closed() && !checking() && !stopping() && !!deadline()),
+    needsRefresh,
+    canRefresh,
     stopping: stopping.asReadonly(),
     error: error.asReadonly(),
     canRestart: computed(() => closed() && error() !== 'unavailable'),

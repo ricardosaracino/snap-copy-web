@@ -8,6 +8,7 @@ import {
   MAX_USER_SECRET_BYTES,
   MIN_USER_SECRET_LENGTH,
 } from '../../secure/secure-types';
+import { TransferIcon } from '../transfer-icon/transfer-icon';
 import { TransferMessage } from '../transfer-message/transfer-message';
 import { KeyField } from './key-field/key-field';
 
@@ -19,7 +20,7 @@ type KeyValidation = 'length' | 'mismatch' | 'submittedMismatch';
     class: 'mx-auto block max-w-lg px-5 py-10',
     '(window:pagehide)': 'clear()',
   },
-  imports: [ButtonDirective, DecimalPipe, KeyField, RouterLink, TransferMessage],
+  imports: [ButtonDirective, DecimalPipe, KeyField, RouterLink, TransferIcon, TransferMessage],
   templateUrl: './transfer-key-prompt.html',
   styleUrl: './transfer-key-prompt.scss',
 })

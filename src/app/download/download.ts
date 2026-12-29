@@ -6,13 +6,13 @@ import { Button } from '@openng/optimus-ui/button';
 import { Card } from '@openng/optimus-ui/card';
 import NoSleepApp from 'no-sleep-app';
 import { FileDetails } from '../files/file-details/file-details';
-import { syncSecureTransferTitle } from '../page-seo';
 import { ShareDialog } from '../transfer/share-dialog/share-dialog';
 import { TransferConfirmationDialog } from '../transfer/transfer-confirmation-dialog/transfer-confirmation-dialog';
+import { TransferIcon } from '../transfer/transfer-icon/transfer-icon';
 import { TransferKeyPrompt } from '../transfer/transfer-key-prompt/transfer-key-prompt';
 import { TransferMessage } from '../transfer/transfer-message/transfer-message';
+import { syncTransferPage } from '../transfer/transfer-page';
 import { TransferProgressBar } from '../transfer/transfer-progress-bar/transfer-progress-bar';
-import { resetTransferScroll } from '../transfer/transfer-scroll';
 import { TransferStatus } from '../transfer/transfer-status/transfer-status';
 import { TransferSummary } from '../transfer/transfer-summary/transfer-summary';
 import { DownloadMode } from './download-provider';
@@ -33,6 +33,7 @@ import { receiveSignal } from './receive-signal';
     FileDetails,
     ShareDialog,
     TransferConfirmationDialog,
+    TransferIcon,
     TransferKeyPrompt,
     TransferMessage,
     TransferProgressBar,
@@ -61,11 +62,7 @@ export class Download {
 
   constructor() {
 
-    resetTransferScroll(this.uuid, this.downloads.locked);
-
-    if (this.downloads.secure) {
-      syncSecureTransferTitle(this.downloads.locked);
-    }
+    syncTransferPage(this.downloads);
 
     this.destroyRef.onDestroy(() => this.stopNoSleep());
 

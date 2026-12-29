@@ -105,8 +105,9 @@ In the final response, briefly report which checks passed, failed, or could not 
   helpers in `transfer/`, and browser settings in `environment/`. Keep HTTP clients in `api/`.
 - Put dialogs opened by the app shell in `dialogs/`. About, Release Notes and Privacy Policy use
   `dialogs/information-dialog/` for their shared layout and controls. Keep feature-specific dialogs
-  with their feature. Both transfer pages use `transfer/share-dialog/` for the Share button and QR
-  code and `transfer/transfer-confirmation-dialog/` for confirmations.
+  with their feature. Use `transfer/share-dialog/` for the upload Share button and the QR code
+  and link controls in Share Files and Receive Files. Both transfer pages use
+  `transfer/transfer-confirmation-dialog/` for confirmations.
 - Use the `-dialog` suffix for every dialog's folder, file base name and selector. End the
   class name with `Dialog`. For example, `dialogs/privacy-policy-dialog/` contains
   `PrivacyPolicyDialog` (`app-privacy-policy-dialog`). The routed `PrivacyPolicy` page and the
@@ -255,9 +256,10 @@ inherits indentation from `.editorconfig` and uses Angular CLI defaults.
 - Use the folder icon (`pi pi-folder`) for **Choose files**, the refresh arrow for **Retry upload**
   and **Retry download**, and the three-node share icon for **Standard share** and **Secure share**.
   Keep retry labels singular and use the tooltip to identify the action being retried.
-- Keep retry buttons on the inner edge of the left toolbar group. Place **Retry upload** after
-  **Choose files**. On download put **Standard share** or **Secure share** first, then **Relock**
-  in Secure mode, then **Retry download** when available. Keep the download actions on the right.
+- Keep retry buttons on the inner edge of the left toolbar group. Show **Retry upload** after
+  **Choose files** only while failed files remain. Keep Share on the upload toolbar only.
+  On download put **Relock** first in Secure mode, then **Refresh** and **Retry download** when
+  available. Keep the download actions on the right.
 - Check affected states on desktop and mobile, including empty, active, failed and disabled
   states. Verify keyboard access, focus after closing dialogs, toolbar order and spacing.
 

@@ -29,6 +29,24 @@ export function dialogButton(dialog: HTMLElement, label: string): HTMLButtonElem
   )!;
 }
 
+export const dismissalActions = ['Close', 'header close', 'Escape', 'backdrop'] as const;
+
+export function dismissDialog(
+  dialog: HTMLElement,
+  title: string,
+  action: (typeof dismissalActions)[number],
+): void {
+  if (action === 'Close') {
+    dialogButton(dialog, 'Close').click();
+  } else if (action === 'header close') {
+    dialog.querySelector<HTMLButtonElement>(`[aria-label="Close ${title}"]`)!.click();
+  } else if (action === 'Escape') {
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  } else {
+    dialog.parentElement!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+  }
+}
+
 export function mockClipboard() {
   const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined);
   vi.stubGlobal('navigator', { clipboard: { writeText } });

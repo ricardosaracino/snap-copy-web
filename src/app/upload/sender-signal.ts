@@ -18,7 +18,7 @@ import { TransferApi } from '../api/transfer-api';
 import { secureSessionSignal } from '../secure/secure-session-signal';
 import { SecureManifest } from '../secure/secure-types';
 
-export type ManifestStatus = 'pending' | 'ready' | 'failed';
+type ManifestStatus = 'pending' | 'ready' | 'failed';
 
 /** Sender credentials and prepared files live only for the current upload page. */
 export function senderSignal(api: TransferApi, uuid: () => string, linked = false) {

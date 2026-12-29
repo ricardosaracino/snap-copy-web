@@ -1,6 +1,8 @@
 import { Component, computed, input } from '@angular/core';
 import { Badge } from '@openng/optimus-ui/badge';
 
+export type CompletedLabel = 'Saved' | 'Uploaded';
+
 @Component({
   host: { class: 'inline-flex' },
   imports: [Badge],
@@ -17,6 +19,8 @@ export class TransferStatus {
   readonly failed = input.required<boolean>();
 
   readonly completed = input.required<boolean>();
+
+  readonly completedLabel = input.required<CompletedLabel>();
 
   readonly pendingLabel = input<string>();
 

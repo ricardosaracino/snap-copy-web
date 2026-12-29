@@ -8,6 +8,7 @@ import { PrivacyPolicyDialog } from './dialogs/privacy-policy-dialog/privacy-pol
 import { ReleaseNotesDialog } from './dialogs/release-notes-dialog/release-notes-dialog';
 import { SupportDialog } from './dialogs/support-dialog/support-dialog';
 import { EnvironmentSettings } from './environment/environment-settings';
+import { TransferIcon } from './transfer/transfer-icon/transfer-icon';
 
 @Component({
   host: {
@@ -26,6 +27,7 @@ import { EnvironmentSettings } from './environment/environment-settings';
     RouterLink,
     RouterOutlet,
     SupportDialog,
+    TransferIcon,
   ],
   selector: 'app-root',
   styleUrl: './app.scss',

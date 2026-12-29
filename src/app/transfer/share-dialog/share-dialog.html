@@ -1,15 +1,18 @@
-<ng-template #qr let-url>
+@let link = target();
+@let receiving = link.kind === 'upload';
+@let secure = link.kind === 'download' && link.secure;
+<ng-template #qr>
   <div class="flex w-full flex-col items-center gap-4">
+    <ng-content/>
     <qrcode
-      [qrdata]="url"
+      [qrdata]="url()"
       [width]="256"
-      [attr.aria-label]="uploadLink() ? 'QR code for the sender' : 'QR code for the share link'"
+      [attr.aria-label]="receiving ? 'QR code for the sender' : 'QR code for the share link'"
       class="block w-full max-w-64 [&_svg]:h-auto [&_svg]:w-full"
       elementType="svg"
       role="img"
     />
-    <ng-content/>
-    @if (secure()) {
+    @if (secure) {
       <p class="text-center text-sm text-surface-300">
         Send the transfer key separately from the link.
       </p>
@@ -19,10 +22,10 @@
         Could not copy the link. Try again or scan the QR code.
       </app-transfer-message>
     }
-    @let stopping = !!uploadLink() && loading();
+    @let stopping = receiving && loading();
     <div class="grid w-full grid-cols-2 gap-2">
       <p-button
-        (onClick)="uploadLink() ? cancelReceiving.emit() : visible.set(false)"
+        (onClick)="receiving ? cancelReceiving.emit() : visible.set(false)"
         [disabled]="stopping"
         [loading]="stopping"
         label="Cancel"
@@ -31,7 +34,7 @@
         type="button"
       />
       <p-button
-        (onClick)="copyLink(url)"
+        (onClick)="copyLink()"
         [disabled]="stopping"
         [label]="copyStatus() === 'copied' ? 'Copied' : 'Copy link'"
         [pt]="{ root: { 'aria-live': 'polite' } }"
@@ -42,10 +45,10 @@
   </div>
 </ng-template>
 
-@if (uploadLink(); as link) {
-  <ng-container [ngTemplateOutlet]="qr" [ngTemplateOutletContext]="{ $implicit: link }"/>
+@if (receiving) {
+  <ng-container [ngTemplateOutlet]="qr"/>
 } @else {
-  @let shareLabel = secure() ? 'Secure share' : 'Standard share';
+  @let shareLabel = secure ? 'Secure share' : 'Standard share';
   <p-button
     #shareButton
     (onClick)="open()"
@@ -80,14 +83,14 @@
     styleClass="m-0 max-h-full w-96 max-w-[calc(100vw-2rem)]"
   >
     <ng-template #header let-titleId="ariaLabelledBy">
-      <h2 [id]="titleId" class="m-0 flex items-center gap-3 text-2xl font-semibold">
-        <i class="pi pi-share-alt text-xl text-primary" aria-hidden="true"></i>
+      <h2 [id]="titleId" class="m-0 flex items-center gap-2 text-2xl font-semibold">
+        <app-transfer-icon [icon]="secure ? 'shield-up' : 'share'" class="size-7 text-primary"/>
         Share Files
       </h2>
     </ng-template>
 
     @if (visible()) {
-      <ng-container [ngTemplateOutlet]="qr" [ngTemplateOutletContext]="{ $implicit: downloadUrl() }"/>
+      <ng-container [ngTemplateOutlet]="qr"/>
     }
   </p-dialog>
 }

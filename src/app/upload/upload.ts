@@ -12,13 +12,13 @@ import { Button } from '@openng/optimus-ui/button';
 import { FileSelectEvent, FileUpload, FileUploadHandlerEvent } from '@openng/optimus-ui/fileupload';
 import { Observable } from 'rxjs';
 import { FileDetails } from '../files/file-details/file-details';
-import { syncSecureTransferTitle } from '../page-seo';
 import { ShareDialog } from '../transfer/share-dialog/share-dialog';
 import { TransferConfirmationDialog } from '../transfer/transfer-confirmation-dialog/transfer-confirmation-dialog';
+import { TransferIcon } from '../transfer/transfer-icon/transfer-icon';
 import { TransferKeyPrompt } from '../transfer/transfer-key-prompt/transfer-key-prompt';
 import { TransferMessage } from '../transfer/transfer-message/transfer-message';
+import { syncTransferPage } from '../transfer/transfer-page';
 import { TransferProgressBar } from '../transfer/transfer-progress-bar/transfer-progress-bar';
-import { resetTransferScroll } from '../transfer/transfer-scroll';
 import { TransferStatus } from '../transfer/transfer-status/transfer-status';
 import { TransferSummary } from '../transfer/transfer-summary/transfer-summary';
 import { UploadOutcome, uploadSignal } from './upload-signal';
@@ -69,6 +69,7 @@ function droppedFolders({ originalEvent, files }: FileSelectEvent): Set<File> {
     FileUpload,
     ShareDialog,
     TransferConfirmationDialog,
+    TransferIcon,
     TransferKeyPrompt,
     TransferMessage,
     TransferProgressBar,
@@ -99,13 +100,9 @@ export class Upload {
 
   constructor() {
 
-    resetTransferScroll(this.upload.uuid, this.upload.locked);
+    syncTransferPage(this.upload);
 
     inject(DestroyRef).onDestroy(() => this.clearPreviews());
-
-    if (this.upload.secure) {
-      syncSecureTransferTitle(this.upload.locked);
-    }
 
     effect(() => {
 
@@ -217,7 +214,7 @@ export class Upload {
     if (this.upload.paused()) {
       this.trackUploads(this.upload.resumeUploads());
     } else {
-      this.upload.cancelUploads();
+      this.upload.pauseUploads();
     }
   }
 

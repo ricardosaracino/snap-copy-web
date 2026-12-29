@@ -1,3 +1,19 @@
+## Release 2.1.1
+
+- Each transfer menu option has a short description explaining what to do on your PC and phone. On phones, tap the selected mode’s icon in the header.
+- The Snap Copy logo now highlights on hover. Buttons and links in the header and footer are easier to click.
+- Scan the Receive Files QR code with the sending device. Keep the receiving page open until all files arrive.
+- Find the sender’s upload deadline directly below the instructions on the QR card, in the Secure Copy key prompt and above the received files.
+- Transfer cards have larger icons. The Secure Copy shield points up for sending and down for receiving.
+- Receive Files checks for the first upload automatically if live updates stop.
+- File rows show Uploaded when sending and Saved when downloading. The download summary counts files saved.
+- Select Pause to stop uploading. Resume restarts the interrupted file from the beginning.
+- Pause, Resume and Delete all have larger circled icons on the upload toolbar.
+- Retry upload appears in the toolbar only when a file has failed.
+- Find Standard share and Secure share on the upload page only.
+- Find Sequential to the left of Download when saving multiple files.
+- Retry download is disabled when the transfer has expired.
+
 ## Release 2.1.0
 
 - Choose how to send or receive files as soon as you open the transfer menu. On phones, tap the selected mode’s icon in the header.

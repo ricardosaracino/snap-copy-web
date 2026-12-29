@@ -21,6 +21,10 @@ class QrCodeStub {
 describe('ShareDialog', () => {
   let fixture: ComponentFixture<ShareDialog>;
 
+  function setDownload(secure = false, uuid = 'shared group/encoded') {
+    fixture.componentRef.setInput('target', { kind: 'download', uuid, secure });
+  }
+
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [ShareDialog],
@@ -32,7 +36,7 @@ describe('ShareDialog', () => {
       })
       .compileComponents();
     fixture = TestBed.createComponent(ShareDialog);
-    fixture.componentRef.setInput('uuid', 'shared group/encoded');
+    setDownload();
   });
 
   afterEach(() => {
@@ -61,7 +65,7 @@ describe('ShareDialog', () => {
   });
 
   it.each([false, true])('labels the share button and QR dialog (secure=%s)', async (secure) => {
-    fixture.componentRef.setInput('secure', secure);
+    setDownload(secure);
     const button = await openShare();
     expect(button.title).toBe(secure ? 'Secure share' : 'Standard share');
     expect(button.textContent.trim()).toBe(button.title);
@@ -71,7 +75,8 @@ describe('ShareDialog', () => {
     const dialog = document.querySelector<HTMLElement>('[role="dialog"][aria-modal="true"]')!;
     const heading = dialog.querySelector('h2')!;
     expect(heading.textContent.trim()).toBe('Share Files');
-    expect(heading.querySelector('.pi-share-alt')?.getAttribute('aria-hidden')).toBe('true');
+    const icon = heading.querySelector(secure ? 'svg' : '.pi-share-alt');
+    expect(icon?.getAttribute('aria-hidden')).toBe('true');
     expect(heading.id).toBeTruthy();
     expect(dialog.getAttribute('aria-labelledby')).toBe(heading.id);
     const qr = dialog.querySelector('[role="img"]')!;
@@ -86,7 +91,7 @@ describe('ShareDialog', () => {
 
   it('closes the QR dialog when the link changes or sharing becomes unavailable', async () => {
     await openShare();
-    fixture.componentRef.setInput('uuid', 'next-group');
+    setDownload(false, 'next-group');
     await fixture.whenStable();
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     const button = await openShare();
@@ -100,8 +105,7 @@ describe('ShareDialog', () => {
 
   it('shares a secure path without the transfer key in the link or QR code', async () => {
     vi.spyOn(document, 'baseURI', 'get').mockReturnValue('https://snapcopy.example/');
-    fixture.componentRef.setInput('secure', true);
-    fixture.componentRef.setInput('uuid', 'shared-group');
+    setDownload(true, 'shared-group');
     await openShare();
     const writeText = mockClipboard();
     const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;

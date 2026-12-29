@@ -20,6 +20,8 @@ const uploadTitle = 'Send Files to Your Phone with a QR Code | Snap Copy';
 
 const downloadTitle = 'Download Files | Snap Copy';
 
+const secureProvider = { provide: TransferApi, useClass: SecureApi };
+
 // Home starts a fresh transfer even on the current upload URL. Downloads handle UUID changes in place.
 export class TransferRouteReuseStrategy extends BaseRouteReuseStrategy {
 
@@ -55,6 +57,8 @@ const reverseCopyData = {
   } satisfies PageSeo,
 };
 
+const receiveData = { ...reverseCopyData, receiving: true };
+
 const secureData = {
   seo: {
     description:
@@ -84,7 +88,7 @@ export const routes: Routes = [
     pathMatch: 'full',
     title: uploadTitle,
     data: secureData,
-    providers: [{ provide: TransferApi, useClass: SecureApi }],
+    providers: [secureProvider],
     loadComponent: loadUpload,
   },
 
@@ -92,7 +96,7 @@ export const routes: Routes = [
     path: 'receive',
     pathMatch: 'full',
     title: 'Receive Files | Snap Copy',
-    data: { ...reverseCopyData, receiving: true },
+    data: receiveData,
     providers: [ReceiveApi],
     loadComponent: loadDownload,
   },
@@ -101,8 +105,8 @@ export const routes: Routes = [
     path: 'secure/receive',
     pathMatch: 'full',
     title: 'Receive Encrypted Files | Snap Copy',
-    data: { ...reverseCopyData, receiving: true },
-    providers: [{ provide: TransferApi, useClass: SecureApi }, ReceiveApi],
+    data: receiveData,
+    providers: [secureProvider, ReceiveApi],
     loadComponent: loadDownload,
   },
 
@@ -124,7 +128,7 @@ export const routes: Routes = [
     data: reverseCopyData,
     canActivate: [scrubWriteToken],
     runGuardsAndResolvers: 'always',
-    providers: [{ provide: TransferApi, useClass: SecureApi }, ReceiveApi],
+    providers: [secureProvider, ReceiveApi],
     loadComponent: loadUpload,
   },
 
@@ -133,7 +137,7 @@ export const routes: Routes = [
     pathMatch: 'full',
     title: downloadTitle,
     data: secureData,
-    providers: [{ provide: TransferApi, useClass: SecureApi }],
+    providers: [secureProvider],
     loadComponent: loadDownload,
   },
 

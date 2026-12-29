@@ -1,0 +1,23 @@
+@let name = icon();
+@if (name === 'share') {
+  <i aria-hidden="true" class="pi pi-share-alt text-2xl/none"></i>
+} @else {
+  <svg
+    aria-hidden="true"
+    class="size-full"
+    fill="none"
+    stroke="currentColor"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    stroke-width="1.6"
+    viewBox="0 0 24 24"
+  >
+    @if (name === 'upload' || name === 'download') {
+      <path d="M4.5 20h15"/>
+      <path [attr.d]="name === 'upload' ? 'M12 16V3.5M7 8.5l5-5 5 5' : 'M12 3.5V16M7 11l5 5 5-5'"/>
+    } @else if (name === 'shield-up' || name === 'shield-down') {
+      <path d="M12 1.5c3 1.6 6 2.7 9 3.3v7.4c0 4.6-4.1 8.2-9 10.3-4.9-2.1-9-5.7-9-10.3V4.8c3-.6 6-1.7 9-3.3Z"/>
+      <path [attr.d]="name === 'shield-up' ? 'M12 16V7M8 11l4-4 4 4' : 'M12 7v9M8 12l4 4 4-4'"/>
+    }
+  </svg>
+}

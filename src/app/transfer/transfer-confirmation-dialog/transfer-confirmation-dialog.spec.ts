@@ -50,7 +50,7 @@ describe('TransferConfirmationDialog', () => {
       expect(dialog.getAttribute('aria-modal')).toBe('true');
       const description = document.getElementById(dialog.getAttribute('aria-describedby')!);
       expect(description?.textContent?.trim()).toBe(
-        'This will download 2 selected files again, including files already downloaded.',
+        'This will download 2 selected files again, including files already saved.',
       );
       const buttons = Array.from(dialog.querySelectorAll('button'));
       const cancel = buttons.find((button) => button.textContent?.trim() === 'Cancel')!;

@@ -4,7 +4,7 @@ import { map, Observable } from 'rxjs';
 import { injectApiBaseUrl } from './api-base-url';
 import { isGrant, isTransferId } from './api.models';
 import { SecureApi } from './secure-api';
-import { TransferApi } from './transfer-api';
+import { TransferApi, writeHeaders } from './transfer-api';
 
 const timeout = 15_000;
 
@@ -86,7 +86,7 @@ export class ReceiveApi {
 
     return {
       params: { mode: this.mode },
-      headers: { Authorization: 'Bearer ' + writeToken },
+      headers: writeHeaders(writeToken),
       timeout,
     };
   }

@@ -37,17 +37,20 @@ The footer links to the [Android APK](https://github.com/ricardosaracino/snapcop
 Select an image to see it at full size. These browser captures use sample files and simulated
 API responses. The QR codes point to a local test server.
 
-| Choose a transfer mode                                                                                                        | Upload files                                                                                                                  |
-| ----------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| [![Transfer menu with four send and receive options](docs/screenshots/transfer-menu.png)](docs/screenshots/transfer-menu.png) | [![Three completed uploads](docs/screenshots/upload.png)](docs/screenshots/upload.png)                                        |
-| **Share a download link**                                                                                                     | **Download selected files**                                                                                                   |
-| [![Share Files with a QR code and Copy link](docs/screenshots/share.png)](docs/screenshots/share.png)                         | [![Download and Sequential with one file unchecked](docs/screenshots/download.png)](docs/screenshots/download.png)            |
-| **Receive from a phone**                                                                                                      | **Review incoming files**                                                                                                     |
-| [![Receive Files with a private upload QR code](docs/screenshots/receive.png)](docs/screenshots/receive.png)                  | [![The upload deadline above three received files](docs/screenshots/received-files.png)](docs/screenshots/received-files.png) |
-| **Set a key on the sending device**                                                                                           | **Unlock files on the receiving device**                                                                                      |
-| [![Secure Copy key and confirmation fields](docs/screenshots/secure-copy.png)](docs/screenshots/secure-copy.png)              | [![Secure Copy unlock prompt and upload deadline](docs/screenshots/secure-receive.png)](docs/screenshots/secure-receive.png)  |
+| Choose a transfer mode                                                                                                          | Upload files                                                                                                                    |
+| ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| [![Transfer menu with four send and receive options](docs/screenshots/transfer-menu.png)](docs/screenshots/transfer-menu.png)   | [![Three files marked Uploaded and ready to share](docs/screenshots/upload.png)](docs/screenshots/upload.png)                   |
+| **Share a download link**                                                                                                       | **Download selected files**                                                                                                     |
+| [![Share Files with a QR code and Copy link](docs/screenshots/share.png)](docs/screenshots/share.png)                           | [![Two files marked Saved and one unchecked file marked Ignored](docs/screenshots/download.png)](docs/screenshots/download.png) |
+| **Resume a paused upload**                                                                                                      | **Retry a failed download**                                                                                                     |
+| [![Paused upload queue with Resume and Standard share](docs/screenshots/upload-paused.png)](docs/screenshots/upload-paused.png) | [![Retry download with the failed file at the top](docs/screenshots/download-retry.png)](docs/screenshots/download-retry.png)   |
+| **Receive from a phone**                                                                                                        | **Review incoming files**                                                                                                       |
+| [![Receive Files with a private upload QR code](docs/screenshots/receive.png)](docs/screenshots/receive.png)                    | [![The upload deadline above three received files](docs/screenshots/received-files.png)](docs/screenshots/received-files.png)   |
+| **Set a key on the sending device**                                                                                             | **Unlock files on the receiving device**                                                                                        |
+| [![Secure Copy key and confirmation fields](docs/screenshots/secure-copy.png)](docs/screenshots/secure-copy.png)                | [![Secure Copy unlock prompt and upload deadline](docs/screenshots/secure-receive.png)](docs/screenshots/secure-receive.png)    |
 
 See also [sending from a phone](docs/screenshots/send-mobile.png),
+[saving on a phone](docs/screenshots/download-mobile.png),
 [an empty download list](docs/screenshots/download-empty.png), the
 [Privacy Policy dialog](docs/screenshots/privacy-dialog.png) and the
 [standalone policy](docs/screenshots/privacy-policy.png).
@@ -150,14 +153,16 @@ To generate a component with the local CLI, run
 ## Architecture
 
 The upload and download components handle file selection, dialogs and other browser interactions.
-Both use [ShareDialog](src/app/transfer/share-dialog/share-dialog.ts) for the Share button,
-download link and QR code. It builds download links locally from the transfer ID and sharing mode.
-The receiving page supplies its private upload link to the same QR code and clipboard controls.
+[ShareDialog](src/app/transfer/share-dialog/share-dialog.ts) builds a download link from the
+upload page's transfer ID and sharing mode. On **Receive Files** it uses the private upload
+link supplied by the receiving page. In both cases, the QR code and **Copy link** use the
+same URL.
 The [upload](src/app/upload/upload-signal.ts) and [download](src/app/download/download-signal.ts)
 signals manage queues, retries, cancellation and which actions are available. Both use the
 [`TransferApi`](src/app/api/transfer-api.ts) HTTP contract. The download signal selects a
-[download provider](src/app/download/download-provider.ts) for each batch. The provider sets the
-concurrency limit and saves each file after any local decryption. Both sharing modes use the
+[download provider](src/app/download/download-provider.ts) for each batch. Parallel and single-file
+downloads share the browser's save queue. Sequential batches can also use a folder selected
+by the user. Files are saved after any local decryption. Both sharing modes use the
 same providers, save timing and retry rules. The dashed arrows show the paths
 specific to Secure Share. The API paths assume the default [base URL](#api-configuration).
 
@@ -176,11 +181,12 @@ flowchart TD
   backend -->|WebSocket /api/v2/events| events
   Download --> receive[downloadSignal]
   incoming -->|Open or refresh received files| receive
-  Upload --> share[ShareDialog]
-  Download --> share
+  Upload -->|Download link from ID and mode| share[ShareDialog]
+  Download -->|Private upload link| share
+  send --> progress[Transfer]
+  receive --> progress
   receive --> destinations[downloadProviders]
-  destinations -->|Download| parallel[AsyncDownloadProvider]
-  parallel -->|Save through browser| browser[BrowserDownloadProvider]
+  destinations -->|Download up to three in parallel| browser[BrowserDownloadProvider]
   destinations -->|Sequential batch with picker| folder[FolderDownloadProvider]
   destinations -->|Single file or Sequential without picker| browser
   SupportDialog --> mail[emailSignal]
@@ -216,9 +222,8 @@ The API is the source of truth for upload limits, retention and transfer availab
 
 The Reverse Copy routes also provide [ReceiveApi](src/app/api/receive-api.ts).
 The [receive signal](src/app/download/receive-signal.ts) creates a transfer and builds
-a private upload link from its UUID and write token. **Receive Files** uses the same URL
-for the QR code and **Copy link**. The phone checks the token before enabling the existing
-upload queue. Both devices keep the token in memory.
+a private upload link from its UUID and write token. The phone checks the token before
+enabling the upload queue. Both devices keep the token in memory.
 The receiver waits for a readable transfer, including a published Secure manifest,
 before opening the download gallery.
 
@@ -227,8 +232,9 @@ the transfer directly with `POST /receive`. Once the transfer is created,
 [TransferEvents](src/app/transfer/transfer-events.ts) requests a short-lived ticket through
 [EventTicketApi](src/app/api/event-ticket-api.ts). Active subscriptions share one WebSocket.
 Reconnecting renews their tickets. The receiver checks readiness over HTTP after subscribing
-and on changes, with at most one check in flight. If live updates are unavailable, select
-**Refresh** to check for files. Uploads, manifests and downloads continue over HTTP.
+and on changes, with at most one check in flight. If live updates are unavailable, the visible
+QR screen checks for the first upload every five seconds. The Secure Copy key prompt and file
+list offer **Refresh**. Uploads, manifests and downloads continue over HTTP.
 Leaving the page releases the subscription and asks the API to stop receiving.
 
 The receive signal waits for the current listing or download batch to finish before applying
@@ -265,7 +271,7 @@ for the distinction between file and transfer deadlines.
    In Secure Copy, the receiving device replaces the QR code with a
    [key prompt](docs/screenshots/secure-receive.png) once the encrypted transfer is ready.
    Enter the key and select **Continue** to see the files, or **Cancel** to clear the key
-   and return home. If live updates stop, select **Refresh**.
+   and return home. If live updates stop, the QR screen keeps checking for files automatically.
 4. While the QR code is visible, select **Cancel** to close the code and return to Standard Copy.
    If a file arrives during cancellation, it stays available for download.
 5. Above the [received files](docs/screenshots/received-files.png), a separate line shows when
@@ -375,10 +381,10 @@ In Standard Share and Secure Share, each file is available for up to one hour af
 finishes. For example, if you upload a file at 2:00 PM and another at 2:45 PM, the first expires
 at 3:00 PM and the second at 3:45 PM. The sender can remove either file earlier.
 
-The sender shows **Completed** and the file's local expiration time as soon as the upload
+The sender shows **Uploaded** and the file's local expiration time as soon as the upload
 succeeds. It reads `expiresAt` directly from the response, with no follow-up download request.
-Recipients get the same deadline from the file listing. Only files with a future deadline can
-enable the Share button and QR code. Secure Share also requires a saved manifest.
+Recipients get the same deadline from the file listing. Sharing from the upload page requires
+at least one file with a future deadline. Secure Share also requires a saved manifest.
 
 When the deadline passes, the badge changes to **Expired**. A missing or invalid deadline
 also makes the file unavailable. The row stays visible, its preview disappears and downloads
@@ -413,10 +419,13 @@ you can still download each file until the expiration time in its row.
   overhead before starting encryption. Other files continue uploading in order.
 - The API checks file size, filename length, file count, transfer size and available storage.
   Both modes show the filename and reason for a rejection or failure above the file list.
+- **Retry upload** appears beside **Choose files** only while failed files remain in the queue.
+  It disappears when you retry or remove the last failed file.
 - During uploads, **Standard share** or **Secure share** shows a spinner and is disabled.
-  Select **Cancel** to stop the current upload and pause the queue. You can add or remove
-  files while paused. **Continue** restarts the interrupted file from the beginning and
-  uploads the remaining files in order. Completed files stay uploaded.
+  Select **Pause** to stop the current upload and pause the queue. You can add or remove
+  files while paused. [**Resume**](docs/screenshots/upload-paused.png) restarts the interrupted
+  file from the beginning and uploads the remaining files in order. Files marked **Uploaded**
+  stay available to share.
 - When uploads finish or you pause them, you can share files the API has confirmed are still
   available. Both sharing modes use the same three-node share icon. In **Share Files**,
   scan the [QR code](docs/screenshots/share.png) or select **Copy link** to copy the group's
@@ -426,7 +435,7 @@ you can still download each file until the expiration time in its row.
   Its row and preview remain visible with a spinner until the API
   confirms removal. An already missing file counts as removed. Other errors leave the file in
   place so you can try again. You can't remove files while an upload or deletion is in progress.
-- Select **Delete all** (the trash icon) when uploads finish or are paused. Confirm once for
+- Select **Delete all** (the circled ×) when uploads finish or are paused. Confirm once for
   the whole list, or select **Cancel** to keep every file. The app works from
   the bottom of the list up, clearing pending and failed files locally and deleting each completed
   file from the server. If a deletion fails, the app keeps that file and continues with the rest.
@@ -455,31 +464,30 @@ temporary image URLs when previews change, files expire or are removed, or you l
 Opening a download link loads the group's file list once. It shows filenames, sizes and
 available thumbnails in the order the API returns them. Reload the page to see later uploads.
 With Reverse Copy, keep the receiving page open. New files appear automatically when live
-updates are available. If updates stop, select **Refresh** on the page. Your selections and
+updates are available. If updates stop, select **Refresh** in the file list. Your selections and
 download results stay in place for unchanged files.
 
-When you open a download link, select **Standard share** or **Secure share** at the start
-of the toolbar to reopen the [QR code](docs/screenshots/share.png). Scan the code on another
-device or select **Copy link** to share the entire transfer. Reverse Copy omits these sharing
-controls from received file lists. Checkboxes only control which files you download.
-For Secure Share, send the key separately.
+The download toolbar has no Share button. To get the [QR code](docs/screenshots/share.png),
+select **Standard share** or **Secure share** on the original upload page.
 
 If [no files appear](docs/screenshots/download-empty.png), check that the download URL is
 correct. The files may have expired or been removed. If the list fails to load, select
-**Retry download** above the error. After Secure Share accepts the key, you can retry the listing
+**Retry download** above the error. Once the server confirms the transfer has expired,
+**Retry download** is disabled. After Secure Share accepts the key, you can retry the listing
 without entering the key again until you relock the files or the transfer ends.
 
 - Each available file starts checked. Use the checkbox beside its download button to exclude it.
   Unchecked files show **Ignored** and are skipped by individual downloads, batches, and retries.
   Check the file again to include it. Selection is disabled while transfers are in progress.
 - Use the button beside a checked file to download it individually, even if you already saved it.
-  Both batch buttons skip completed files while any checked files remain unfinished.
+  Both batch buttons skip files marked **Saved** while any checked files remain unfinished.
   Each batch starts files in the order shown when you clicked the button.
   Secure Share finishes any active preview first and resumes previews after the batch.
 - Select **Download** to download up to three files at once. Files can finish out of order.
   If only one file appears, check the browser's permission for multiple downloads.
-- Select **Sequential** to save one file at a time in list order. On phones, use the down arrow
-  above three stacked lines to the right of **Download**. This button appears for multi-file lists.
+- Select **Sequential** to save one file at a time in list order. On
+  [phones](docs/screenshots/download-mobile.png), use the down arrow above three stacked lines
+  to the left of **Download**. This button appears for multi-file lists.
 - For sequential downloads of two or more files in a supported browser, choose a folder
   and allow write access. Snap Copy requests the next file as soon as the previous file closes.
   If a name is already taken, it adds a number before the extension, such as `photo (1).jpg`.
@@ -492,22 +500,23 @@ without entering the key again until you relock the files or the transfer ends.
   actual write time, so the order on disk can vary. Single files always use browser downloads.
 - Each file gets one automatic retry. If only the local save fails, Snap Copy reuses the bytes
   already in memory. It does not fetch or decrypt them again. If both attempts fail, the row
-  moves to the top and the batch continues in its original order. Select **Retry download** to request
-  just the failed files using the last batch's mode.
-- The status above the list counts completed downloads among the checked files, including
-  earlier downloads on this page. Ignored files are excluded from progress and download counts.
+  moves to the top and the batch continues in its original order. Select
+  [**Retry download**](docs/screenshots/download-retry.png) to request only the failed files
+  using the last batch's mode.
+- The summary counts checked files marked **Saved**, including files saved earlier on this page.
+  Ignored files are excluded from progress and save counts.
   Download controls are disabled while transfers are in progress, or when no files are checked.
-- If all checked files have been downloaded or all have failed, either batch button asks
+- If all checked files are marked **Saved** or all are marked **Failed**, either batch button asks
   before repeating the selection.
 - During bulk downloads, the app tries to keep the device awake using Wake Lock when available,
   or a video fallback otherwise. This isn't guaranteed to work, but downloads continue if the
   request is refused. The app releases sleep prevention when the batch ends or the page is destroyed.
 
-[AsyncDownloadProvider](src/app/download/async-download.ts) limits concurrent transfers to three
-to keep memory use down and leave connections available for other requests.
+The [download provider selector](src/app/download/download-provider.ts) limits **Download** to
+three concurrent transfers to keep memory use down and leave connections available for other requests.
 [BrowserDownloadProvider](src/app/download/browser-download.ts) sends at most six save requests
 in any 1.1-second window. This keeps fast batches below Chromium's limit on rapid downloads.
-Normal browser downloads count as completed when Snap Copy sends the save request. The browser
+Normal browser downloads show **Saved** when Snap Copy sends the save request. The browser
 controls when each file finishes saving to disk.
 [FolderDownloadProvider](src/app/download/folder-download.ts) writes files to the chosen folder.
 Standard Share uses the attachment name from `Content-Disposition` when available and falls
@@ -539,6 +548,9 @@ stays at or below 99% until every transfer succeeds. Retrying a file resets only
 Adding files during a run can lower the percentage because the totals grow. Ignored downloads
 are excluded from both totals.
 
+Each queued file has a [Transfer](src/app/transfer/transfer-progress.ts) that tracks its
+status and byte progress. Download rows read that status directly. Starting or saving a file
+keeps its row in place. A failed file moves to the top without changing the batch order.
 The app recalculates queue totals when files enter or leave the queue or change status.
 The [shared progress bar](src/app/transfer/transfer-progress-bar/transfer-progress-bar.ts) reads
 progress directly so byte updates can refresh the bar independently of the file list.
@@ -734,8 +746,9 @@ feature routes in [app.routes.ts](src/app/app.routes.ts). The application shell 
 [About, Release Notes, Privacy Policy, and Support dialogs](src/app/dialogs/) on first use.
 About, Release Notes and Privacy Policy share the
 [information dialog](src/app/dialogs/information-dialog/) for layout, keyboard focus and the Close
-button. Opening these dialogs keeps the current route and transfers intact. Both transfer pages
-use the same [Share dialog](src/app/transfer/share-dialog/). Upload removals and repeat downloads share a
+button. Opening these dialogs keeps the current route and transfers intact. **Share Files** and
+**Receive Files** reuse the [QR code and link controls](src/app/transfer/share-dialog/).
+Upload removals and repeat downloads share a
 [confirmation dialog](src/app/transfer/transfer-confirmation-dialog/). The key prompt and
 passphrase word list load only when Secure Copy asks for a key.
 
@@ -764,8 +777,7 @@ See [AGENTS.md](AGENTS.md) for component, accessibility, state, testing, and for
 
 The build produces static files with client hydration.
 [Server routes](src/app/app.routes.server.ts) prerender `/` into `index.html` and `/privacy-policy`
-into `privacy-policy/index.html`. Requests for `/secure`, `/secure/download/:uuid`,
-`/download/:uuid`, `/receive`, `/secure/receive`, `/send/:uuid`, `/secure/send/:uuid` and other fallback routes use the
+into `privacy-policy/index.html`. All other routes, including private transfer links, use the
 `index.csr.html` client shell. The frontend needs a static file server, and the API runs separately.
 
 Search engines can index the homepage and privacy policy, which use `https://snapcopy.cc/` and

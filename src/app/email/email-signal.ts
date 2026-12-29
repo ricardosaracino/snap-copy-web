@@ -1,20 +1,9 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { computed, DestroyRef, inject, Signal, signal } from '@angular/core';
+import { computed, DestroyRef, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { firstValueFrom } from 'rxjs';
 import { SendSupportEmailRequest } from '../api/api.models';
 import { EmailApi } from '../api/email-api';
-
-export interface EmailSignal {
-  readonly sending: Signal<boolean>;
-  readonly error: Signal<string | null>;
-
-  /** Resolves false for a failed, cancelled, or overlapping attempt. */
-  send(request: SendSupportEmailRequest): Promise<boolean>;
-
-  /** Clears feedback when idle. */
-  reset(): void;
-}
 
 interface EmailState {
   readonly sending: boolean;
@@ -22,7 +11,7 @@ interface EmailState {
 }
 
 /** Create in a component injection context. Sends once per attempt, without automatic retries. */
-export function emailSignal(): EmailSignal {
+export function emailSignal() {
 
   const api = inject(EmailApi);
 
@@ -34,6 +23,7 @@ export function emailSignal(): EmailSignal {
 
   destroyRef.onDestroy(() => state.set(initialState));
 
+  /** Resolves false for a failed, cancelled, or overlapping attempt. */
   async function send(request: SendSupportEmailRequest): Promise<boolean> {
 
     if (destroyRef.destroyed || state().sending) {
@@ -72,6 +62,7 @@ export function emailSignal(): EmailSignal {
     }
   }
 
+  /** Clears feedback when idle. */
   function reset(): void {
 
     if (!destroyRef.destroyed && !state().sending) {
@@ -84,5 +75,7 @@ export function emailSignal(): EmailSignal {
     error: computed(() => state().error),
     send,
     reset,
-  };
+  } as const;
 }
+
+export type EmailSignal = ReturnType<typeof emailSignal>;

@@ -27,6 +27,11 @@ describe.each([
   const slug = 'cmVwb3J0LnBkZg';
 
   const writeToken = 'a'.repeat(43);
+  const fileErrors = [
+    { statusCode: 400, message: 'Invalid Base64URL slug', error: 'Bad Request' },
+    { statusCode: 404, message: 'File not found', error: 'Not Found' },
+    { statusCode: 500, message: 'Internal server error' },
+  ];
 
   beforeEach(() => {
     TestBed.configureTestingModule({
@@ -53,6 +58,35 @@ describe.each([
     const grant = { writeToken, expiresAt: new Date(Date.now() + 60_000).toISOString() };
     request.flush(grant);
     await expect(result).resolves.toEqual(grant);
+  });
+
+  it.each(['invalid', '2026-01-01T00:00:00Z'])(
+    'rejects an invalid or expired header (%s) even when the grant has a later deadline',
+    async (deadline) => {
+      const result = firstValueFrom(TestBed.inject(TransferApi).createTransfer(uuid));
+      const request = TestBed.inject(HttpTestingController).expectOne(base + '/transfer/' + uuid);
+      request.flush(
+        { writeToken, expiresAt: '2026-01-01T00:05:00Z' },
+        { headers: { Date: 'Thu, 01 Jan 2026 00:00:00 GMT', 'Transfer-Expires-At': deadline } },
+      );
+      await expect(result).rejects.toThrow('Invalid transfer credentials.');
+    },
+  );
+
+  it('compares a transfer deadline against server time when the clocks differ', async () => {
+    const result = firstValueFrom(TestBed.inject(TransferApi).checkTransfer(uuid));
+    const request = TestBed.inject(HttpTestingController).expectOne(base + '/transfer/' + uuid);
+    const time = Date.UTC(2026, 0, 1);
+    const deadline = time + 60_000;
+    request.flush(null, {
+      status: 204,
+      statusText: 'No Content',
+      headers: {
+        Date: new Date(time).toUTCString(),
+        'Transfer-Expires-At': new Date(deadline).toISOString(),
+      },
+    });
+    await expect(result).resolves.toEqual({ deadline, time });
   });
 
   it('keeps reads anonymous even after an authenticated write', async () => {
@@ -291,11 +325,7 @@ describe.each([
     expect(complete).toHaveBeenCalledOnce();
   });
 
-  it.each([
-    { statusCode: 400, message: 'Invalid Base64URL slug', error: 'Bad Request' },
-    { statusCode: 404, message: 'File not found', error: 'Not Found' },
-    { statusCode: 500, message: 'Internal server error' },
-  ])('preserves download event error Blobs with status $statusCode', async (error) => {
+  it.each(fileErrors)('preserves download event error Blobs with status $statusCode', async (error) => {
     const result = lastValueFrom(TestBed.inject(TransferApi).downloadFileEvents(uuid, slug));
     const blob = new Blob([JSON.stringify(error)], { type: 'application/json' });
     const rejected = expect(result).rejects.toMatchObject({
@@ -344,11 +374,7 @@ describe.each([
     expect(complete).toHaveBeenCalledOnce();
   });
 
-  it.each([
-    { statusCode: 400, message: 'Invalid Base64URL slug', error: 'Bad Request' },
-    { statusCode: 404, message: 'File not found', error: 'Not Found' },
-    { statusCode: 500, message: 'Internal server error' },
-  ])('propagates delete errors with status $statusCode', async (error) => {
+  it.each(fileErrors)('propagates delete errors with status $statusCode', async (error) => {
     const result = firstValueFrom(TestBed.inject(TransferApi).deleteFile(uuid, slug, writeToken));
     const url = `${base}/upload/${uuid}/${slug}`;
     const rejected = expect(result).rejects.toMatchObject({ status: error.statusCode, error, url });

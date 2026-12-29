@@ -2,8 +2,8 @@
 @if (link && link !== 'active') {
   <section aria-labelledby="send-files-title" class="mx-auto w-96 max-w-[calc(100vw-2rem)] py-10">
     <div class="flex flex-col gap-4 rounded-2xl border border-surface-700 bg-surface-900 p-6">
-      <h1 id="send-files-title" class="m-0 flex items-center gap-3 text-2xl font-semibold">
-        <i aria-hidden="true" class="pi pi-share-alt text-xl text-primary"></i>
+      <h1 id="send-files-title" class="m-0 flex items-center gap-2 text-2xl font-semibold">
+        <app-transfer-icon [icon]="upload.secure ? 'shield-up' : 'share'" class="size-7 text-primary"/>
         Send Files
       </h1>
       <p class="text-sm leading-relaxed text-pretty text-surface-300" role="status">
@@ -98,6 +98,7 @@
         },
       }"
       [showCancelButton]="false"
+      [showUploadButton]="upload.failures().length > 0"
       [uploadButtonProps]="{ disabled: !upload.canRetry() }"
       [uploadLabel]="retryLabel"
       chooseIcon="pi pi-folder"
@@ -106,6 +107,10 @@
     >
       <ng-template #toolbar>
         @let paused = upload.paused();
+        @let queueIcon = {
+          class: 'inline-flex size-4 items-center justify-center text-lg/none',
+          'aria-hidden': 'true',
+        };
         <div class="ms-auto flex max-w-full items-center gap-2">
           @if (!upload.uploading() && displayFiles().length > 0) {
             <p-button
@@ -114,23 +119,24 @@
               [loading]="upload.deletingAll()"
               [pt]="{
                 root: { title: 'Delete all files', 'aria-haspopup': 'dialog' },
-                icon: { 'aria-hidden': 'true' },
+                icon: queueIcon,
               }"
               ariaLabel="Delete all files"
-              icon="pi pi-trash"
+              icon="pi pi-times-circle"
               label="Delete all"
               styleClass="toolbar:min-w-30.5"
               type="button"
             />
           }
           @if (upload.uploading() || paused) {
-            @let queueLabel = paused ? 'Continue' : 'Cancel';
+            @let queueLabel = paused ? 'Resume' : 'Pause';
             <p-button
               (onClick)="toggleUploads()"
+              [ariaLabel]="queueLabel"
               [disabled]="upload.deleting()"
-              [icon]="paused ? 'pi pi-angle-double-right' : 'pi pi-times'"
+              [icon]="paused ? 'pi pi-play-circle' : 'pi pi-pause-circle'"
               [label]="queueLabel"
-              [pt]="{ root: { title: queueLabel }, icon: { 'aria-hidden': 'true' } }"
+              [pt]="{ root: { title: queueLabel }, icon: queueIcon }"
               styleClass="toolbar:min-w-30.5"
               type="button"
             />
@@ -139,8 +145,7 @@
             <app-share-dialog
               [disabled]="!upload.canShare()"
               [loading]="upload.uploading()"
-              [secure]="upload.secure"
-              [uuid]="upload.uuid()"
+              [target]="{ kind: 'download', uuid: upload.uuid(), secure: upload.secure }"
             />
           }
         </div>
@@ -153,16 +158,17 @@
       </ng-template>
 
       <ng-template #content let-files let-messages="messages">
+        @let completedLabel = 'Uploaded';
         @let completed = upload.results().length;
         @let total = files.length + completed;
         @let expiredFiles = upload.expiredFiles();
         @if (total > 0) {
           <app-transfer-summary
             [completed]="completed"
+            [completedLabel]="completedLabel"
             [expired]="expiredFiles.size"
             [failed]="upload.failures().length"
             [total]="total"
-            action="uploaded"
           />
         }
 
@@ -240,6 +246,7 @@
                 <div class="flex shrink-0 items-center gap-4 self-end sm:self-auto">
                   <app-transfer-status
                     [completed]="completedFiles.has(file)"
+                    [completedLabel]="completedLabel"
                     [expired]="expired"
                     [failed]="failedFiles.has(file)"
                     [pendingLabel]="uploader.pendingLabel"

@@ -3,6 +3,7 @@ import { inject, Service } from '@angular/core';
 import { map, Observable } from 'rxjs';
 import { injectApiBaseUrl } from './api-base-url';
 import { isGrant } from './api.models';
+import { writeHeaders } from './transfer-api';
 import { serverTime } from './transfer-expiry';
 
 export interface ReceiveScope {
@@ -24,7 +25,7 @@ export class EventTicketApi {
       .post<{ ticket: string; expiresAt: string }>(
         this.url,
         { kind: 'receive', id, mode },
-        { headers: { Authorization: 'Bearer ' + writeToken }, observe: 'response', timeout: 15000 },
+        { headers: writeHeaders(writeToken), observe: 'response', timeout: 15_000 },
       )
       .pipe(
         map(({ body, headers }) => {

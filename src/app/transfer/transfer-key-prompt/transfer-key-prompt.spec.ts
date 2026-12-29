@@ -33,7 +33,7 @@ describe('TransferKeyPrompt', () => {
     const section = element.querySelector('section')!;
     const heading = section.querySelector('h1')!;
     expect(heading.textContent.trim()).toBe('Secure Copy');
-    expect(heading.querySelector('.pi-lock')?.getAttribute('aria-hidden')).toBe('true');
+    expect(heading.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
     expect(section.getAttribute('aria-labelledby')).toBe(heading.id);
     expect(section.querySelector('a')).toBeNull();
     expect(input.labels?.[0]?.textContent.trim()).toBe('Key');

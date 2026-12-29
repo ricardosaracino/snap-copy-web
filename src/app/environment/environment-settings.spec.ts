@@ -38,7 +38,7 @@ describe('EnvironmentSettings', () => {
     expect(request.withCredentials).toBe(false);
     expect(request.body).toBeNull();
     expect(settings.current()).toBeNull();
-    pending.flush({ ...environmentFixture });
+    pending.flush({ ...environmentFixture, extra: 'ignored' });
     expect(settings.current()).toEqual(environmentFixture);
     settings.load();
     http.expectNone(url);

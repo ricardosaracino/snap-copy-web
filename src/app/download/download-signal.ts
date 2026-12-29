@@ -27,7 +27,13 @@ import { TransferApi } from '../api/transfer-api';
 import { SecureSessionSignal, secureSessionSignal } from '../secure/secure-session-signal';
 import { encryptedSize, SecureFile } from '../secure/secure-types';
 import { TransferExpirySignal } from '../transfer/transfer-expiry-signal';
-import { appendTransferBatch, Transfer, transferProgress } from '../transfer/transfer-progress';
+import {
+  appendTransferBatch,
+  isInProgress,
+  Transfer,
+  transferProgress,
+  TransferState,
+} from '../transfer/transfer-progress';
 import {
   attachmentFilename,
   DownloadMode,
@@ -45,14 +51,12 @@ interface DownloadItem extends Omit<
   readonly thumbnailSrc: Signal<string | null>;
   readonly thumbnailLargeSrc: string | null;
   readonly selected: boolean;
-  readonly downloaded: boolean;
   readonly expired: boolean;
-
-  /** Selected for download and waiting or running. */
-  readonly queued: boolean;
-  readonly downloading: boolean;
-  readonly failed: boolean;
+  readonly status: Signal<TransferState>;
 }
+
+// Unrequested rows can share one immutable signal until a batch assigns their own.
+const idle = signal<TransferState>('idle').asReadonly();
 
 interface SecurePreview {
   readonly entry: SecureFile;
@@ -61,79 +65,22 @@ interface SecurePreview {
   readonly removed: Subject<void>;
 }
 
-export interface DownloadSignal {
-  readonly secure: boolean;
-  readonly uuid: Signal<string>;
-  readonly locked: Signal<boolean>;
-  readonly unlocking: Signal<boolean>;
-  readonly files: Signal<readonly DownloadItem[]>;
-  readonly selectedCount: Signal<number>;
-  readonly downloadedCount: Signal<number>;
-  readonly failedCount: Signal<number>;
-  readonly expiredCount: Signal<number>;
-  readonly loading: Signal<boolean>;
-  readonly queuing: Signal<boolean>;
-  readonly activeAction: Signal<DownloadAction | null>;
-  readonly canShare: Signal<boolean>;
-  readonly canDownloadAll: Signal<boolean>;
-  readonly confirmDownloadAll: Signal<boolean>;
-  readonly canRetry: Signal<boolean>;
-  readonly progress: Signal<number>;
-  readonly error: Signal<string | null>;
-  readonly folderError: Signal<string | null>;
-
-  load(userSecret?: string): void;
-
-  refresh(): void;
-
-  lock(): void;
-
-  changeUuid(uuid: string): void;
-
-  setSelected(file: DownloadItem, selected: boolean): void;
-
-  download(file: DownloadItem): void;
-
-  downloadAll(mode?: DownloadMode, selection?: 'remaining' | 'repeat'): void;
-
-  retryFailed(): void;
-}
+const downloadErrors = {
+  expired: 'This transfer has expired.',
+  unverified: 'Could not verify access to this transfer. Try again.',
+  unlock: 'Could not unlock these files. Check your transfer key and whether the link has expired.',
+  listing: 'Could not load the file list.',
+};
 
 interface DownloadState {
   readonly files: readonly DownloadItem[];
   readonly transfers: readonly Transfer<DownloadItem>[];
   readonly loading: boolean;
-  readonly error: string | null;
-}
-
-/** Replace a single row without changing the snapshot used by the running batch. */
-function updateRow(
-  files: readonly DownloadItem[],
-  slug: Slug,
-  changes: Partial<
-    Pick<DownloadItem, 'downloaded' | 'downloading' | 'failed' | 'queued' | 'selected'>
-  >,
-): readonly DownloadItem[] {
-
-  const index = files.findIndex((file) => file.slug === slug);
-
-  if (index < 0) {
-    return files;
-  }
-
-  const updated = files.slice();
-
-  updated[index] = { ...files[index], ...changes };
-
-  if (changes.failed && index > 0) {
-    updated.unshift(...updated.splice(index, 1));
-  }
-
-  return updated;
+  readonly error: keyof typeof downloadErrors | null;
 }
 
 /** Create in a component injection context. Reset when the router reuses this page for a new link. */
-export function downloadSignal(initialUuid: string): DownloadSignal {
+export function downloadSignal(initialUuid: string) {
 
   const api = inject(TransferApi);
 
@@ -166,20 +113,16 @@ export function downloadSignal(initialUuid: string): DownloadSignal {
 
   queue.pipe(concatAll(), takeUntil(cancel), repeat(), takeUntilDestroyed(destroyRef)).subscribe();
 
-  const state = signal<DownloadState>({
+  const initialState: DownloadState = {
     files: [],
     transfers: [],
     loading: false,
     error: null,
-  });
+  };
 
-  const expiry = new TransferExpirySignal(uuid, (reason) =>
-    reset(
-      reason === 'expired'
-        ? 'This transfer has expired.'
-        : 'Could not verify access to this transfer. Try again.',
-    ),
-  );
+  const state = signal(initialState);
+
+  const expiry = new TransferExpirySignal(uuid, reset);
 
   const transfers = computed(() => state().transfers);
 
@@ -199,7 +142,9 @@ export function downloadSignal(initialUuid: string): DownloadSignal {
     for (let index = 0; index < rows.length; index++) {
       const file = rows[index];
 
-      queued ||= file.queued;
+      const status = file.status();
+
+      queued ||= isInProgress(status);
 
       if (expiry.isExpired(file.expiresAt)) {
         // Keep the original list when all files are available.
@@ -208,8 +153,8 @@ export function downloadSignal(initialUuid: string): DownloadSignal {
         expired++;
       } else if (file.selected) {
         selected++;
-        downloaded += Number(file.downloaded);
-        failed += Number(file.failed);
+        downloaded += Number(status === 'complete');
+        failed += Number(status === 'failed');
       }
     }
 
@@ -219,6 +164,10 @@ export function downloadSignal(initialUuid: string): DownloadSignal {
   const files = computed(() => listing().files);
 
   const queuing = computed(() => choosing() || listing().queued);
+
+  const canLoad = computed(() => !!uuid() && !state().loading && !queuing());
+
+  const canRefresh = computed(() => canLoad() && !locked() && state().error !== 'expired');
 
   const canDownloadAll = computed(() => !state().loading && !queuing() && listing().selected > 0);
 
@@ -231,7 +180,7 @@ export function downloadSignal(initialUuid: string): DownloadSignal {
 
   const canRetry = computed(() => canDownloadAll() && listing().failed > 0);
 
-  function reset(message: string | null = null): void {
+  function reset(error: DownloadState['error'] = null): void {
 
     expiry.reset();
 
@@ -247,7 +196,7 @@ export function downloadSignal(initialUuid: string): DownloadSignal {
 
     folderError.set(null);
 
-    state.set({ files: [], transfers: [], loading: false, error: message });
+    state.set({ ...initialState, error });
   }
 
   destroyRef.onDestroy(() => {
@@ -262,7 +211,9 @@ export function downloadSignal(initialUuid: string): DownloadSignal {
 
     state.update((current) => ({
       ...current,
-      files: current.files.map((file) => ({ ...file, queued: false, downloading: false })),
+      files: current.files.map((file) =>
+        isInProgress(file.status()) ? { ...file, status: idle } : file,
+      ),
       transfers: [],
     }));
   });
@@ -368,11 +319,8 @@ export function downloadSignal(initialUuid: string): DownloadSignal {
       thumbnailSrc,
       thumbnailLargeSrc: thumbnail(thumbnailLargeUrl),
       selected: true,
-      downloaded: false,
       expired: false,
-      queued: false,
-      downloading: false,
-      failed: false,
+      status: idle,
     };
   }
 
@@ -484,16 +432,11 @@ export function downloadSignal(initialUuid: string): DownloadSignal {
     }
   }
 
-  function load(userSecret = '', refresh = false): void {
+  function loadListing(userSecret = '', refresh = false): void {
 
-    if (
-      destroyRef.destroyed ||
-      state().loading ||
-      !uuid() ||
-      queuing() ||
-      (!refresh && files().length > 0) ||
-      (locked() && !userSecret)
-    ) {
+    const allowed = locked() && userSecret ? canLoad() : canRefresh();
+
+    if (destroyRef.destroyed || !allowed || (!refresh && files().length > 0)) {
       return;
     }
 
@@ -519,7 +462,8 @@ export function downloadSignal(initialUuid: string): DownloadSignal {
 
         expiry.watchFiles(rows);
 
-        state.update((current) => ({ ...current, files: rows, loading: false }));
+        // Rows retain their result signals. Release the previous batch and its removed files.
+        state.set({ ...initialState, files: rows });
 
         if (secure) {
           updatePreviews(secure, removed, pending);
@@ -528,9 +472,7 @@ export function downloadSignal(initialUuid: string): DownloadSignal {
       error: () => {
 
         if (locked()) {
-          reset(
-            'Could not unlock these files. Check your transfer key and whether the link has expired.',
-          );
+          reset('unlock');
 
           return;
         }
@@ -539,7 +481,7 @@ export function downloadSignal(initialUuid: string): DownloadSignal {
         state.update((current) => ({
           ...current,
           loading: false,
-          error: 'Could not load the file list.',
+          error: 'listing',
         }));
       },
     });
@@ -556,12 +498,12 @@ export function downloadSignal(initialUuid: string): DownloadSignal {
     uuid.set(next);
 
     if (!secure) {
-      load();
+      loadListing();
     }
   }
 
   if (!secure && initialUuid) {
-    load();
+    loadListing();
   }
 
   function settleTransfer(
@@ -569,21 +511,34 @@ export function downloadSignal(initialUuid: string): DownloadSignal {
     status: 'complete' | 'failed' | 'expired',
   ): void {
 
-    transfer.status.set(status === 'expired' ? 'failed' : status);
+    transfer.status.set(status === 'expired' ? 'idle' : status);
 
-    state.update((current) => ({
-      ...current,
-      files: updateRow(current.files, transfer.file.slug, {
-        downloaded: status === 'complete',
-        queued: false,
-        downloading: false,
-        failed: status === 'failed',
-      }),
-      transfers:
-        status === 'expired'
-          ? current.transfers.filter((item) => item !== transfer)
-          : current.transfers,
-    }));
+    if (status === 'complete') {
+      return;
+    }
+
+    state.update((current) => {
+
+      if (status === 'expired') {
+        return {
+          ...current,
+          transfers: current.transfers.filter((item) => item !== transfer),
+        };
+      }
+
+      // Promote the failed row without changing the order of the running batch.
+      const index = current.files.findIndex((file) => file.slug === transfer.file.slug);
+
+      if (index <= 0) {
+        return current;
+      }
+
+      const files = current.files.slice();
+
+      files.unshift(...files.splice(index, 1));
+
+      return { ...current, files };
+    });
   }
 
   function startDownloads(
@@ -602,13 +557,20 @@ export function downloadSignal(initialUuid: string): DownloadSignal {
 
     const files = current.files.map((file) => {
 
-      if (!file.selected || file.queued || !matches(file) || !expiry.canDownload(file.expiresAt)) {
+      if (
+        !file.selected ||
+        isInProgress(file.status()) ||
+        !matches(file) ||
+        !expiry.canDownload(file.expiresAt)
+      ) {
         return file;
       }
 
-      batch.push(new Transfer(file));
+      const transfer = new Transfer(file);
 
-      return { ...file, downloaded: false, queued: true, downloading: false, failed: false };
+      batch.push(transfer);
+
+      return { ...file, status: transfer.status.asReadonly() };
     });
 
     if (!batch.length) {
@@ -650,7 +612,7 @@ export function downloadSignal(initialUuid: string): DownloadSignal {
           state.set({
             ...current,
             files,
-            transfers: appending ? appendTransferBatch(current.transfers, batch, matches) : batch,
+            transfers: appendTransferBatch(current.transfers, batch, matches),
           });
 
           queue.next(downloadBatch(batch, provider));
@@ -722,11 +684,6 @@ export function downloadSignal(initialUuid: string): DownloadSignal {
     provider: DownloadProvider,
   ): Observable<void> {
 
-    state.update((current) => ({
-      ...current,
-      files: updateRow(current.files, transfer.file.slug, { downloading: true }),
-    }));
-
     let attempts = 0;
 
     return transfer
@@ -795,7 +752,7 @@ export function downloadSignal(initialUuid: string): DownloadSignal {
 
     state.update((current) => ({
       ...current,
-      files: updateRow(current.files, file.slug, { selected }),
+      files: current.files.map((row) => (row.slug === file.slug ? { ...row, selected } : row)),
     }));
   }
 
@@ -810,14 +767,14 @@ export function downloadSignal(initialUuid: string): DownloadSignal {
   ): void {
 
     if (canDownloadAll()) {
-      startDownloads((file) => !file.downloaded || selection === 'repeat', mode);
+      startDownloads((file) => file.status() !== 'complete' || selection === 'repeat', mode);
     }
   }
 
   function retryFailed(): void {
 
     if (canRetry()) {
-      startDownloads((file) => file.failed, 'retry');
+      startDownloads((file) => file.status() === 'failed', 'retry');
     }
   }
 
@@ -826,12 +783,12 @@ export function downloadSignal(initialUuid: string): DownloadSignal {
     uuid: uuid.asReadonly(),
     locked,
     unlocking: computed(() => secure?.unlocking() ?? false),
-    canShare: computed(() => files().length > listing().expired),
+    canRefresh,
     canDownloadAll,
     confirmDownloadAll,
     canRetry,
-    load,
-    refresh: () => load('', true),
+    load: (userSecret?: string) => loadListing(userSecret),
+    refresh: () => loadListing('', true),
     changeUuid,
     lock: () => reset(),
     files,
@@ -843,11 +800,18 @@ export function downloadSignal(initialUuid: string): DownloadSignal {
     queuing,
     activeAction: computed(() => (queuing() ? batchAction() : null)),
     progress: transferProgress(transfers),
-    error: computed(() => state().error),
+    error: computed(() => {
+
+      const { error } = state();
+
+      return error ? downloadErrors[error] : null;
+    }),
     folderError: folderError.asReadonly(),
     setSelected,
     download,
     downloadAll,
     retryFailed,
-  };
+  } as const;
 }
+
+export type DownloadSignal = ReturnType<typeof downloadSignal>;

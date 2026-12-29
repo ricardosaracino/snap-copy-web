@@ -1,6 +1,5 @@
 import { DOCUMENT, inject } from '@angular/core';
 import { defer, from, map, Observable, of } from 'rxjs';
-import { AsyncDownloadProvider } from './async-download';
 import { BrowserDownloadProvider } from './browser-download';
 import { FolderDownloadProvider } from './folder-download';
 
@@ -27,7 +26,11 @@ export function downloadProviders() {
 
   const browser = new BrowserDownloadProvider(document);
 
-  const parallel = new AsyncDownloadProvider(browser);
+  // Use the same browser save queue, without the sequential write delay.
+  const parallel: DownloadProvider = {
+    concurrency: 3,
+    save: (blob, filename) => browser.save(blob, filename),
+  };
 
   const view = document.defaultView as PickerWindow | null;
 
@@ -81,11 +84,7 @@ export function attachmentFilename(disposition: string | null, fallback: string)
   if (encoded) {
     try {
 
-      const filename = decodeURIComponent(encoded);
-
-      if (filename) {
-        return filename;
-      }
+      return decodeURIComponent(encoded);
 
     } catch {
       // A malformed extended filename can still have a usable plain filename.

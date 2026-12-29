@@ -8,6 +8,7 @@ import { manifestFixture } from '../api/test/manifest';
 import { TransferApi } from '../api/transfer-api';
 import { transferExpiryInterceptor } from '../api/transfer-expiry';
 import { downloadSignal } from '../download/download-signal';
+import { mockBrowserDownloads } from '../download/test/browser-download';
 import { mockDownloadFolder } from '../download/test/download-folder';
 import { EnvironmentSettings } from '../environment/environment-settings';
 import { mockObjectUrls } from '../files/test/object-urls';
@@ -123,6 +124,13 @@ describe('Secure Share signals', () => {
     expect(sender.error()).toContain('Could not start Secure Copy.');
   });
 
+  function startDownload() {
+    const receiver = TestBed.runInInjectionContext(() => downloadSignal(uuid));
+    receiver.load(userSecret);
+    getManifest();
+    return receiver;
+  }
+
   function storedFile({ slug, size, preview }: ListedFile) {
     return {
       slug, filename: slug, size: encryptedSize(size), expiresAt,
@@ -191,7 +199,7 @@ describe('Secure Share signals', () => {
     const pending = mutation(upload, 'POST');
     expect(sender.canShare()).toBe(false);
 
-    sender.cancelUploads();
+    sender.pauseUploads();
     expect(pending.cancelled).toBe(true);
     expect(sender.paused()).toBe(true);
     expect(sender.canShare()).toBe(true);
@@ -211,7 +219,7 @@ describe('Secure Share signals', () => {
   it('ignores encryption results arriving after Cancel', () => {
     const { sender, worker } = initializeSender();
     sender.upload([file]).subscribe();
-    sender.cancelUploads();
+    sender.pauseUploads();
     worker.finish('encrypt', { entry, original, preview });
     http.expectNone(() => true);
     expect(sender.paused()).toBe(true);
@@ -425,7 +433,7 @@ describe('Secure Share signals', () => {
     });
     mutation(upload, 'POST').flush(null, { status: 500, statusText: 'Server Error' });
     mutation(upload, 'POST').flush(null, { status: 500, statusText: 'Server Error' });
-    sender.cancelUploads();
+    sender.pauseUploads();
     expect(sender.failures()[0].file).toBe(failed);
 
     const outcomes = vi.fn();
@@ -484,9 +492,7 @@ describe('Secure Share signals', () => {
   });
 
   it('marks missing or invalid deadlines expired without using the session deadline', () => {
-    const receiver = TestBed.runInInjectionContext(() => downloadSignal(uuid));
-    receiver.load(userSecret);
-    getManifest();
+    const receiver = startDownload();
     TestWorker.current.finish('unlock', null);
     http.expectOne(base + '/download/' + uuid).flush({
       files: [undefined, 'invalid', expiresAt].map((deadline, i) => ({
@@ -502,9 +508,7 @@ describe('Secure Share signals', () => {
   });
 
   it('unlocks before requesting the encrypted list and rejects duplicate slugs', () => {
-    const receiver = TestBed.runInInjectionContext(() => downloadSignal(uuid));
-    receiver.load(userSecret);
-    getManifest();
+    const receiver = startDownload();
     http.expectNone(base + '/download/' + uuid);
     TestWorker.current.finish('unlock', null);
     const item = { slug: entry.slug, filename: entry.slug, size: 141, expiresAt };
@@ -516,17 +520,16 @@ describe('Secure Share signals', () => {
   });
 
   it('retries only the listing after unlock and leaves file and transfer limits to the API', () => {
-    const receiver = TestBed.runInInjectionContext(() => downloadSignal(uuid));
-    receiver.load(userSecret);
-    getManifest();
+    const receiver = startDownload();
     const worker = TestWorker.current;
     worker.finish('unlock', null);
     http.expectOne(base + '/download/' + uuid).error(new ProgressEvent('error'));
     expect(receiver.locked()).toBe(false);
     expect(receiver.error()).toBe('Could not load the file list.');
+    expect(receiver.canRefresh()).toBe(true);
     expect(worker.terminate).not.toHaveBeenCalled();
 
-    receiver.load();
+    receiver.refresh();
     http.expectOne(base + '/download/' + uuid).flush({
       files: [{
         slug: entry.slug, filename: entry.slug, size: 141,
@@ -769,9 +772,7 @@ describe('Secure Share signals', () => {
 
   it('only decodes added names and releases removed previews on a live refresh', () => {
     const { revoke } = mockObjectUrls(() => 'blob:kept');
-    const receiver = TestBed.runInInjectionContext(() => downloadSignal(uuid));
-    receiver.load(userSecret);
-    getManifest();
+    const receiver = startDownload();
     const second = { ...entry, slug: 'B'.repeat(72), name: 'second.png' };
     const third = { ...entry, slug: 'C'.repeat(72), name: 'third.png' };
     const added = { ...entry, slug: 'D'.repeat(72), name: 'new.txt', preview: false };
@@ -804,9 +805,7 @@ describe('Secure Share signals', () => {
 
   it('generates local previews and revokes them when the unlocked transfer expires', () => {
     const { revoke } = mockObjectUrls(() => 'blob:preview');
-    const receiver = TestBed.runInInjectionContext(() => downloadSignal(uuid));
-    receiver.load(userSecret);
-    getManifest();
+    const receiver = startDownload();
     list([entry]);
     const image = http.expectOne(thumb + entry.slug);
     expect(image.request.headers.has('Authorization')).toBe(false);
@@ -833,14 +832,16 @@ describe('Secure Share signals', () => {
     expect(pending.cancelled).toBe(true);
     expect(receiver.files()).toEqual([]);
     expect(receiver.locked()).toBe(true);
+    expect(receiver.error()).toBe('This transfer has expired.');
+    expect(receiver.canRefresh()).toBe(false);
+    receiver.refresh();
+    http.expectNone(base + '/download/' + uuid);
     expect(revoke).toHaveBeenCalledWith('blob:preview');
   });
 
   it('loads one preview at a time, skips other files and cancels the queue on lock', () => {
     mockObjectUrls(() => 'blob:preview');
-    const receiver = TestBed.runInInjectionContext(() => downloadSignal(uuid));
-    receiver.load(userSecret);
-    getManifest();
+    const receiver = startDownload();
     const images = Array.from({ length: 4 }, (_, i) => ({
       ...entry,
       slug: String(i).repeat(72),
@@ -867,9 +868,7 @@ describe('Secure Share signals', () => {
 
   it('releases, cancels and skips expired previews while later files remain available', () => {
     const { create, revoke } = mockObjectUrls(() => 'blob:preview');
-    const receiver = TestBed.runInInjectionContext(() => downloadSignal(uuid));
-    receiver.load(userSecret);
-    getManifest();
+    const receiver = startDownload();
     const worker = TestWorker.current;
     worker.finish('unlock', null);
     const first = new Date(Date.now() + 500).toISOString();
@@ -908,16 +907,8 @@ describe('Secure Share signals', () => {
 
   it('downloads in parallel by default and pairs each decrypted file with its own name', () => {
     const { picker } = mockDownloadFolder();
-    const { create } = mockObjectUrls(() => 'blob:local');
-    const saved: string[] = [];
-    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
-      this: HTMLAnchorElement,
-    ) {
-      saved.push(this.download);
-    });
-    const receiver = TestBed.runInInjectionContext(() => downloadSignal(uuid));
-    receiver.load(userSecret);
-    getManifest();
+    const browser = mockBrowserDownloads(() => 'blob:local');
+    const receiver = startDownload();
     const first = { ...entry, preview: false };
     const second = { ...first, slug: 'B'.repeat(72), name: 'second.png' };
     const third = { ...first, slug: 'C'.repeat(72), name: 'third.png' };
@@ -927,12 +918,12 @@ describe('Secure Share signals', () => {
     const pending = http.expectOne(download + first.slug);
     http.expectOne(download + second.slug).flush(original);
     http.expectOne(download + third.slug).flush(original);
-    expect(saved).toEqual([]);
+    expect(browser.names).toEqual([]);
     const decoded = new Blob(['second']);
     TestWorker.current.finish('decrypt', decoded);
-    expect(create).toHaveBeenCalledExactlyOnceWith(decoded);
-    expect(saved).toEqual([second.name]);
-    expect(receiver.files().map((row) => row.downloaded)).toEqual([false, true, false]);
+    expect(browser.create).toHaveBeenCalledExactlyOnceWith(decoded);
+    expect(browser.names).toEqual([second.name]);
+    expect(receiver.files().map((row) => row.status())).toEqual(['active', 'complete', 'active']);
     receiver.lock();
     expect(pending.cancelled).toBe(true);
     expect(TestWorker.current.terminate).toHaveBeenCalledOnce();
@@ -941,16 +932,8 @@ describe('Secure Share signals', () => {
 
   it('finishes the active preview, saves the batch in order, then resumes previews', () => {
     vi.setSystemTime(new Date().setMilliseconds(250));
-    mockObjectUrls(() => 'blob:local');
-    const saved: string[] = [];
-    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
-      this: HTMLAnchorElement,
-    ) {
-      saved.push(this.download);
-    });
-    const receiver = TestBed.runInInjectionContext(() => downloadSignal(uuid));
-    receiver.load(userSecret);
-    getManifest();
+    const browser = mockBrowserDownloads(() => 'blob:local');
+    const receiver = startDownload();
     const second = { ...entry, slug: 'B'.repeat(72), name: 'second.png' };
     list([entry, second]);
     const worker = TestWorker.current;
@@ -964,17 +947,17 @@ describe('Secure Share signals', () => {
     http.expectOne(download + entry.slug).flush(original);
     vi.advanceTimersByTime(5_000);
     http.expectNone(() => true);
-    expect(saved).toEqual([]);
+    expect(browser.names).toEqual([]);
     worker.finish('decrypt', new Blob(['first']));
-    expect(saved).toEqual([entry.name]);
+    expect(browser.names).toEqual([entry.name]);
     http.expectOne(download + second.slug).flush(original);
     http.expectNone(() => true);
     vi.advanceTimersByTime(500);
     worker.finish('decrypt', new Blob(['second']));
     vi.advanceTimersByTime(249);
-    expect(saved).toEqual([entry.name]);
+    expect(browser.names).toEqual([entry.name]);
     vi.advanceTimersByTime(1);
-    expect(saved).toEqual([entry.name, second.name]);
+    expect(browser.names).toEqual([entry.name, second.name]);
     expect(receiver.queuing()).toBe(false);
     const last = http.expectOne(thumb + second.slug);
     receiver.lock();
@@ -983,9 +966,7 @@ describe('Secure Share signals', () => {
 
   it('opens the picker during a preview, writes decrypted files and aborts on relock', async () => {
     const { picker, files, write, close, abort } = mockDownloadFolder();
-    const receiver = TestBed.runInInjectionContext(() => downloadSignal(uuid));
-    receiver.load(userSecret);
-    getManifest();
+    const receiver = startDownload();
     const next = { ...entry, name: 'second.png', slug: 'B'.repeat(72), preview: false };
     const last = { ...next, name: 'last.png', slug: 'C'.repeat(72) };
     list([entry, next, last]);
@@ -1024,41 +1005,31 @@ describe('Secure Share signals', () => {
   });
 
   it('saves only decrypted bytes under the decoded filename', () => {
-    const { create, revoke } = mockObjectUrls(() => 'blob:download');
-    const saved: string[] = [];
-    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
-      this: HTMLAnchorElement,
-    ) {
-      saved.push(this.download);
-    });
+    const browser = mockBrowserDownloads(() => 'blob:download');
 
-    const receiver = TestBed.runInInjectionContext(() => downloadSignal(uuid));
-    receiver.load(userSecret);
-    getManifest();
+    const receiver = startDownload();
     list([{ ...entry, preview: false }]);
     receiver.downloadAll();
     http.expectOne(download + entry.slug).flush(original, {
       headers: { 'Content-Disposition': 'attachment; filename=encrypted.bin' },
     });
-    expect(create).not.toHaveBeenCalled();
+    expect(browser.create).not.toHaveBeenCalled();
     expect(receiver.downloadedCount()).toBe(0);
     expect(TestWorker.current.jobs[0].data).toHaveProperty('entry', {
       slug: entry.slug, size: entry.size,
     });
     const decoded = new Blob(['decoded']);
     TestWorker.current.finish('decrypt', decoded);
-    expect(saved).toEqual([entry.name]);
-    expect(create).toHaveBeenCalledExactlyOnceWith(decoded);
+    expect(browser.names).toEqual([entry.name]);
+    expect(browser.create).toHaveBeenCalledExactlyOnceWith(decoded);
     expect(receiver.downloadedCount()).toBe(1);
     receiver.lock();
-    expect(revoke).toHaveBeenCalledExactlyOnceWith('blob:download');
+    expect(browser.revoke).toHaveBeenCalledExactlyOnceWith('blob:download');
   });
 
   it('retries a folder write without downloading or decrypting a secure file again', async () => {
     const { files, close, write } = mockDownloadFolder();
-    const receiver = TestBed.runInInjectionContext(() => downloadSignal(uuid));
-    receiver.load(userSecret);
-    getManifest();
+    const receiver = startDownload();
     const first = { ...entry, preview: false };
     const second = { ...first, slug: 'B'.repeat(72), name: 'second.png' };
     list([first, second]);
@@ -1083,9 +1054,7 @@ describe('Secure Share signals', () => {
     mockObjectUrls(() => 'blob:download');
     const save = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {
     });
-    const receiver = TestBed.runInInjectionContext(() => downloadSignal(uuid));
-    receiver.load(userSecret);
-    getManifest();
+    const receiver = startDownload();
     const first = { ...entry, preview: false };
     const second = { ...first, slug: 'B'.repeat(72), name: 'report.pdf' };
     list([first, second]);
@@ -1097,16 +1066,14 @@ describe('Secure Share signals', () => {
     http.expectNone(download + first.slug);
     const pending = http.expectOne(download + second.slug);
     expect(receiver.downloadedCount()).toBe(1);
-    expect(receiver.files()[0].queued).toBe(false);
+    expect(receiver.files()[0].status()).toBe('complete');
     receiver.lock();
     expect(pending.cancelled).toBe(true);
     expect(save).toHaveBeenCalledOnce();
   });
 
   it('keeps an empty HTTP response out of the worker and allows a retry', () => {
-    const receiver = TestBed.runInInjectionContext(() => downloadSignal(uuid));
-    receiver.load(userSecret);
-    getManifest();
+    const receiver = startDownload();
     const worker = TestWorker.current;
     list([{ ...entry, preview: false }]);
     receiver.downloadAll();
@@ -1123,9 +1090,7 @@ describe('Secure Share signals', () => {
   it('keeps files downloadable if the preview is missing and never saves corrupt bytes', () => {
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {
     });
-    const receiver = TestBed.runInInjectionContext(() => downloadSignal(uuid));
-    receiver.load(userSecret);
-    getManifest();
+    const receiver = startDownload();
     const worker = TestWorker.current;
     list([entry]);
     http.expectOne(thumb + entry.slug).flush(null, { status: 404, statusText: 'Missing' });

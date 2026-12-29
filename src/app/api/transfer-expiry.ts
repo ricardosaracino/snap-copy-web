@@ -14,15 +14,34 @@ export function serverTime(headers: HttpHeaders): number {
   return Number.isFinite(date) && Math.abs(date - now) >= 1000 ? date : now;
 }
 
-export function transferDeadline(headers: HttpHeaders, fallback?: string): number {
+export interface TransferWindow {
+  readonly deadline: number;
+  readonly time: number;
+}
 
-  return Date.parse(headers.get(TRANSFER_HEADER) ?? fallback ?? '');
+/** Only transfer creation can supply a deadline when the response header is absent. */
+export function activeTransferWindow(
+  headers: HttpHeaders,
+  fallback?: string,
+): TransferWindow | undefined {
+
+  const expiresAt = headers.get(TRANSFER_HEADER) ?? fallback;
+
+  if (!expiresAt) {
+    return;
+  }
+
+  const deadline = Date.parse(expiresAt);
+
+  const time = serverTime(headers);
+
+  return deadline > time ? { deadline, time } : undefined;
 }
 
 @Service()
 export class TransferUpdates {
 
-  readonly responses = new Subject<{ url: string; deadline: number; time: number }>();
+  readonly responses = new Subject<TransferWindow & { url: string }>();
 
   forTransfer(baseUrl: string, uuid: () => string) {
 
@@ -83,13 +102,11 @@ export const transferExpiryInterceptor: HttpInterceptorFn = (request, next) => {
         fallback = (event.body as { expiresAt?: string } | null)?.expiresAt;
       }
 
-      const deadline = transferDeadline(event.headers, fallback);
+      const active = activeTransferWindow(event.headers, fallback);
 
-      const time = serverTime(event.headers);
-
-      if (deadline > time) {
+      if (active) {
         received = true;
-        updates.responses.next({ url, deadline, time });
+        updates.responses.next({ url, ...active });
       }
     }),
   );

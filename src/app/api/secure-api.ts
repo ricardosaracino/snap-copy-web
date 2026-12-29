@@ -2,8 +2,8 @@ import { Injectable } from '@angular/core';
 import { map, Observable } from 'rxjs';
 import { isSecureManifest, SecureManifest } from '../secure/secure-types';
 import { injectApiBaseUrl } from './api-base-url';
-import { TransferApi } from './transfer-api';
-import { serverTime, transferDeadline } from './transfer-expiry';
+import { TransferApi, writeHeaders } from './transfer-api';
+import { activeTransferWindow } from './transfer-expiry';
 
 @Injectable()
 export class SecureApi extends TransferApi {
@@ -19,7 +19,7 @@ export class SecureApi extends TransferApi {
           throw new Error('Invalid encryption details.');
         }
 
-        if (!(transferDeadline(headers) > serverTime(headers))) {
+        if (!activeTransferWindow(headers)) {
           throw new Error('Invalid or expired transfer.');
         }
 
@@ -32,7 +32,7 @@ export class SecureApi extends TransferApi {
 
     return this.http
       .put<void>(this.url('manifest', uuid), manifest, {
-        headers: this.authorization(writeToken).set('Content-Type', 'application/json'),
+        headers: writeHeaders(writeToken).set('Content-Type', 'application/json'),
       })
       .pipe(map(() => undefined));
   }

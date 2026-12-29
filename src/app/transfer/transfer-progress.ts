@@ -6,10 +6,17 @@ interface SizedFile {
   readonly size: number;
 }
 
+export type TransferState = 'idle' | 'queued' | 'active' | 'complete' | 'failed';
+
+export function isInProgress(status: TransferState): boolean {
+
+  return status === 'queued' || status === 'active';
+}
+
 /** A single queue entry. Retries restart its progress without adding another file. */
 export class Transfer<T extends SizedFile> {
 
-  readonly status = signal<'queued' | 'active' | 'complete' | 'failed'>('queued');
+  readonly status = signal<TransferState>('queued');
 
   readonly fraction = signal(0);
 
@@ -22,9 +29,7 @@ export class Transfer<T extends SizedFile> {
 
   pending(): boolean {
 
-    const status = this.status();
-
-    return status === 'queued' || status === 'active';
+    return isInProgress(this.status());
   }
 
   request<R>(send: (file: T) => Observable<HttpEvent<R>>): Observable<HttpResponse<R>> {

@@ -17,17 +17,20 @@ on the sending device. Keep the code and link private. Anyone with either can ad
 files while the link is active. For Secure Copy, set the key on the sending device and enter it
 on the receiving device when prompted.
 
-Keep the receiving page open until all files arrive. Select Refresh if live updates stop.
+Keep the receiving page open until all files arrive. If live updates stop, the QR screen checks
+for the first upload automatically. In the file list, select Refresh to check for more files.
 The time above the received files tells you when the sender must finish adding files.
 You can still download each file until its own expiration time.
 
 The API sets and enforces upload limits in both modes. The browser can skip oversized files
 using the limits the API publishes. Rejected files leave the queue. Failed uploads can be retried.
-Select Cancel to pause uploads and Continue to restart the interrupted file. You can share
+Select Pause to stop uploading and Resume to restart the interrupted file. You can share
 confirmed files once uploads finish or pause.
 
 Recipients can preview supported images and download checked files individually or in a batch.
-Download skips completed files while any checked files remain unfinished.
+Select Download to save files in parallel or Sequential to save them in list order.
+Both skip files marked Saved while other checked files remain unfinished. Retry download
+retries failed files using the previous mode.
 
 Download links allow viewing and downloading files. On the upload page, confirm removal of one
 file or use Delete all to clear the list and delete completed uploads. Leaving or refreshing

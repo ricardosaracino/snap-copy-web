@@ -11,8 +11,9 @@ import { appConfig } from './app.config';
 import {
   dialogButton,
   dialogWithTitle,
+  dismissalActions,
+  dismissDialog,
   fillSupport,
-  mockClipboard,
   supportDialog,
   supportInput,
   waitForSupport,
@@ -200,10 +201,26 @@ describe('App', () => {
       expect(link.closest('[role="menuitem"]')?.getAttribute('aria-label')).toBe(label.textContent);
       return [label.textContent, description.textContent, link.getAttribute('href')];
     })).toEqual([
-      ['Send with Standard Copy', 'Quick transfer', '/'],
-      ['Receive with Standard Copy', 'Receive files', '/receive'],
-      ['Send with Secure Copy', 'Encrypted send', '/secure'],
-      ['Receive with Secure Copy', 'Encrypted receive', '/secure/receive'],
+      [
+        'Send with Standard Copy',
+        'Choose files on your PC. Scan the QR code with your phone to download them.',
+        '/',
+      ],
+      [
+        'Receive with Standard Copy',
+        'Scan the QR code and choose files on your phone. Download them on your PC.',
+        '/receive',
+      ],
+      [
+        'Send with Secure Copy',
+        'Set a key and choose files on your PC. Scan the QR code and enter the key on your phone.',
+        '/secure',
+      ],
+      [
+        'Receive with Secure Copy',
+        'Scan the QR code, set a key and choose files on your phone. Enter the key on your PC.',
+        '/secure/receive',
+      ],
     ]);
     expect(new Set(links.map(modeIcon)).size).toBe(4);
     expect(modeIcon(modeButton())).toBe(modeIcon(links[0]));
@@ -223,6 +240,7 @@ describe('App', () => {
     expect(TestBed.inject(Router).url).toBe('/secure');
     expectTransferNavigation(true);
     expect(modeIcon(modeButton())).toBe(icon);
+    expect(modeIcon(element.querySelector('app-transfer-key-prompt h1')!)).toBe(icon);
   });
 
   it.each([false, true])(
@@ -238,6 +256,9 @@ describe('App', () => {
         expect(TestBed.inject(Router).url).toBe(path);
         expectTransferNavigation(secure, true);
         expect(modeIcon(modeButton())).toBe(icon);
+        if (secure) {
+          expect(modeIcon(element.querySelector('app-download h1')!)).toBe(icon);
+        }
         http.expectOne({ method: 'POST', url: '/api/v2/receive' })
           .flush(null, { status: 503, statusText: 'Unavailable' });
         await fixture.whenStable();
@@ -549,18 +570,8 @@ describe('App', () => {
     expect(gallery()?.textContent).toContain('report.pdf');
     expect(relock()).not.toBeNull();
 
-    const [share, lock] = gallery()!.querySelectorAll('button');
-    expect(share.textContent.trim()).toBe('Secure share');
-    expect(lock).toBe(relock());
-    share.click();
-    await fixture.whenStable();
-    const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
-    const writeText = mockClipboard();
-    dialogButton(dialog, 'Copy link').click();
-    expect(writeText).toHaveBeenCalledExactlyOnceWith(
-      new URL('secure/download/' + uuid, document.baseURI).href,
-    );
-    expect(dialog.textContent).toContain('Send the transfer key separately from the link.');
+    expect(gallery()!.querySelector('app-share-dialog')).toBeNull();
+    expect(gallery()!.querySelector('.p-card-header button')).toBe(relock());
     window.dispatchEvent(new Event('pagehide'));
     await fixture.whenStable();
     expect(document.querySelector('[role="dialog"]')).toBeNull();
@@ -765,20 +776,12 @@ describe('App', () => {
     },
   );
 
-  it.each(['Close', 'header close', 'Escape', 'backdrop'] as const)(
+  it.each(dismissalActions)(
     'dismisses Privacy Policy with %s, restores focus, and supports reopening',
     async (action) => {
       const dialog = await openPrivacy();
 
-      if (action === 'Close') {
-        dialogButton(dialog, 'Close').click();
-      } else if (action === 'header close') {
-        dialog.querySelector<HTMLButtonElement>('[aria-label="Close Privacy Policy"]')!.click();
-      } else if (action === 'Escape') {
-        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-      } else {
-        dialog.parentElement!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
-      }
+      dismissDialog(dialog, 'Privacy Policy', action);
       await fixture.whenStable();
 
       expect(privacyDialog()).toBeNull();
@@ -911,20 +914,12 @@ describe('App', () => {
     await vi.waitFor(() => expect(document.activeElement).toBe(closeButton()));
   });
 
-  it.each(['Close', 'header close', 'Escape', 'backdrop'] as const)(
+  it.each(dismissalActions)(
     'dismisses About with %s, restores focus, and supports reopening',
     async (action) => {
       const dialog = await openAbout();
 
-      if (action === 'Close') {
-        closeButton().click();
-      } else if (action === 'header close') {
-        dialog.querySelector<HTMLButtonElement>('[aria-label="Close About"]')!.click();
-      } else if (action === 'Escape') {
-        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-      } else {
-        dialog.parentElement!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
-      }
+      dismissDialog(dialog, 'About', action);
       await fixture.whenStable();
 
       expect(aboutDialog()).toBeNull();

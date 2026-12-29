@@ -13,22 +13,22 @@ import {
 import { Button } from '@openng/optimus-ui/button';
 import { Dialog } from '@openng/optimus-ui/dialog';
 import { QRCodeComponent } from 'angularx-qrcode';
+import { TransferIcon } from '../transfer-icon/transfer-icon';
 import { TransferMessage } from '../transfer-message/transfer-message';
+
+type ShareTarget =
+  { kind: 'upload'; url: string } | { kind: 'download'; uuid: string; secure: boolean };
 
 @Component({
   host: { class: 'inline-flex shrink-0' },
-  imports: [Button, Dialog, NgTemplateOutlet, QRCodeComponent, TransferMessage],
+  imports: [Button, Dialog, NgTemplateOutlet, QRCodeComponent, TransferIcon, TransferMessage],
   selector: 'app-share-dialog',
   styleUrl: './share-dialog.scss',
   templateUrl: './share-dialog.html',
 })
 export class ShareDialog {
 
-  readonly uuid = input.required<string>();
-
-  readonly uploadLink = input('');
-
-  readonly secure = input(false);
+  readonly target = input.required<ShareTarget>();
 
   readonly disabled = input(false);
 
@@ -42,7 +42,7 @@ export class ShareDialog {
 
   // Close the dialog if the transfer changes or its last available file expires.
   protected readonly visible = linkedSignal({
-    source: () => (this.disabled() ? null : this.uuid()),
+    source: () => (this.disabled() ? null : this.target()),
     computation: () => false,
   });
 
@@ -52,21 +52,26 @@ export class ShareDialog {
 
   private copyTimer?: ReturnType<typeof setTimeout>;
 
-  // Only evaluated when the browser opens the QR dialog, never during prerendering.
-  protected readonly downloadUrl = computed(
-    () =>
-      new URL(
-        `${this.secure() ? 'secure/' : ''}download/${encodeURIComponent(this.uuid())}`,
-        this.document.baseURI,
-      ).href,
-  );
+  // Resolve the link only when the QR code is visible, never during prerendering.
+  protected readonly url = computed(() => {
+
+    const target = this.target();
+
+    if (target.kind === 'upload') {
+      return target.url;
+    }
+
+    const path = `${target.secure ? 'secure/' : ''}download/${encodeURIComponent(target.uuid)}`;
+
+    return new URL(path, this.document.baseURI).href;
+  });
 
   constructor() {
 
     inject(DestroyRef).onDestroy(() => this.resetCopy());
   }
 
-  protected async copyLink(url: string): Promise<void> {
+  protected async copyLink(): Promise<void> {
 
     this.resetCopy();
 
@@ -74,7 +79,7 @@ export class ShareDialog {
 
     try {
 
-      await navigator.clipboard.writeText(url);
+      await navigator.clipboard.writeText(this.url());
 
     } catch {
 

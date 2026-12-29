@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { computed, DestroyRef, DOCUMENT, inject, Signal, signal } from '@angular/core';
+import { computed, DestroyRef, DOCUMENT, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import {
@@ -28,7 +28,7 @@ import { encryptedSize } from '../secure/secure-types';
 import { canUseUploadLink, receiveAccessEnded } from '../transfer/receive-access';
 import { TransferExpirySignal } from '../transfer/transfer-expiry-signal';
 import { appendTransferBatch, Transfer, transferProgress } from '../transfer/transfer-progress';
-import { ManifestStatus, senderSignal } from './sender-signal';
+import { senderSignal } from './sender-signal';
 import { sizeLimitMessage, uploadError } from './upload-error';
 
 interface UploadSuccess {
@@ -59,52 +59,6 @@ interface DeleteOutcome {
   readonly deleted: boolean;
 }
 
-export interface UploadSignal {
-  readonly secure: boolean;
-  readonly uuid: Signal<string>;
-  readonly locked: Signal<boolean>;
-  readonly unlocking: Signal<boolean>;
-  readonly error: Signal<string | null>;
-  readonly manifestStatus: Signal<ManifestStatus>;
-  readonly canShare: Signal<boolean>;
-  readonly canRetry: Signal<boolean>;
-  readonly failedFiles: Signal<ReadonlySet<File>>;
-  readonly completedFiles: Signal<ReadonlyMap<File, string | undefined>>;
-  readonly expiredFiles: Signal<ReadonlySet<File>>;
-  readonly uploading: Signal<boolean>;
-  readonly paused: Signal<boolean>;
-  readonly uploadingFile: Signal<File | null>;
-  readonly deleting: Signal<boolean>;
-  readonly deletingAll: Signal<boolean>;
-  readonly deletingFile: Signal<File | null>;
-  readonly progress: Signal<number>;
-  readonly results: Signal<readonly UploadSuccess[]>;
-  readonly failures: Signal<readonly UploadFailure[]>;
-  readonly link: Signal<UploadLink>;
-
-  initialize(userSecret: string): void;
-
-  retryManifest(): void;
-
-  lock(): void;
-
-  filterSelection(files: readonly File[]): Set<File>;
-
-  retryFailed(files: readonly File[]): Observable<UploadOutcome>;
-
-  upload(files: FileList | readonly File[]): Observable<UploadOutcome>;
-
-  cancelUploads(): void;
-
-  resumeUploads(): Observable<UploadOutcome>;
-
-  deleteUploadedFile(file: File): Observable<void>;
-
-  deleteAll(files: readonly File[]): Observable<DeleteOutcome>;
-
-  removePendingFile(file: File): void;
-}
-
 interface UploadState {
   readonly deletingFile: File | null;
   readonly transfers: readonly Transfer<File>[];
@@ -113,7 +67,7 @@ interface UploadState {
 }
 
 /** Create in a component injection context. Selections share one sequential upload queue. */
-export function uploadSignal(uuid?: string): UploadSignal {
+export function uploadSignal(uuid?: string) {
 
   const api = inject(TransferApi);
 
@@ -158,7 +112,9 @@ export function uploadSignal(uuid?: string): UploadSignal {
 
   const results = computed(() => state().results);
 
-  const uploading = computed(() => !paused() && transfers().some((transfer) => transfer.pending()));
+  const hasPending = computed(() => transfers().some((transfer) => transfer.pending()));
+
+  const uploading = computed(() => !paused() && hasPending());
 
   const active = computed(() => transfers().find((transfer) => transfer.status() === 'active'));
 
@@ -170,7 +126,9 @@ export function uploadSignal(uuid?: string): UploadSignal {
 
   const failures = computed(() => state().failures);
 
-  const failedFiles = computed(() => new Set(failures().map(({ file }) => file)));
+  const failedFiles = computed<ReadonlySet<File>>(
+    () => new Set(failures().map(({ file }) => file)),
+  );
 
   const canRetry = computed(() => !paused() && !deleting() && failures().length > 0);
 
@@ -182,7 +140,7 @@ export function uploadSignal(uuid?: string): UploadSignal {
     ),
   );
 
-  const completedFiles = computed(() => {
+  const completedFiles = computed<ReadonlyMap<File, string | undefined>>(() => {
 
     const completed = new Map<File, string | undefined>();
 
@@ -193,7 +151,7 @@ export function uploadSignal(uuid?: string): UploadSignal {
     return completed;
   });
 
-  const expiredFiles = computed(() => {
+  const expiredFiles = computed<ReadonlySet<File>>(() => {
 
     const expired = new Set<File>();
 
@@ -513,7 +471,7 @@ export function uploadSignal(uuid?: string): UploadSignal {
     return canRetry() ? upload(files.filter((file) => failedFiles().has(file))) : EMPTY;
   }
 
-  function cancelUploads(): void {
+  function pauseUploads(): void {
 
     if (!uploading()) {
       return;
@@ -743,7 +701,7 @@ export function uploadSignal(uuid?: string): UploadSignal {
       ),
     }));
 
-    if (!transfers().some((transfer) => transfer.pending())) {
+    if (!hasPending()) {
       paused.set(false);
     }
   }
@@ -776,10 +734,12 @@ export function uploadSignal(uuid?: string): UploadSignal {
     filterSelection,
     retryFailed,
     upload,
-    cancelUploads,
+    pauseUploads,
     resumeUploads,
     deleteUploadedFile,
     deleteAll,
     removePendingFile,
-  };
+  } as const;
 }
+
+export type UploadSignal = ReturnType<typeof uploadSignal>;

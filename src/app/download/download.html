@@ -9,7 +9,6 @@
   refresh: 'Could not check for new files. Select Refresh to try again.',
   stop: 'Could not confirm that receiving stopped. Try again.',
 }[issue] : '';
-@let feedback = receiveError || (receiving?.offline() ? 'Live updates are unavailable. Select Refresh to check for files.' : '');
 @if (!uuid() && receive; as receiver) {
   @let receiveTitle = 'Receive Files';
   <section
@@ -20,11 +19,11 @@
     <div
       class="flex flex-col items-center gap-4 rounded-2xl border border-surface-700 bg-surface-900 p-6 text-center"
     >
-      <h1 class="m-0 flex items-center gap-3 self-start text-2xl font-semibold">
-        <i aria-hidden="true" class="pi pi-share-alt text-xl text-primary"></i>
+      <h1 class="m-0 flex items-center gap-2 self-start text-2xl font-semibold">
+        <app-transfer-icon [icon]="downloads.secure ? 'shield-down' : 'share'" class="size-7 text-primary"/>
         {{ receiveTitle }}
       </h1>
-      @if (receiveError) {
+      @if (receiveError && issue !== 'refresh') {
         <app-transfer-message severity="warn">{{ receiveError }}</app-transfer-message>
       }
       @if (receiver.closed()) {
@@ -38,52 +37,35 @@
           />
         }
       } @else if (deadline) {
-        @let code = receiver.code();
-        @if (code) {
+        @if (receiver.uploadLink(); as link) {
           <app-share-dialog
             (cancelReceiving)="receiver.stop()"
             [loading]="receiver.stopping()"
-            [uploadLink]="code.link"
-            [uuid]="code.uuid"
+            [target]="{ kind: 'upload', url: link }"
             class="w-full"
           >
             <p class="text-sm text-balance text-surface-300">
-              Keep this page open until all files arrive.
-              <span class="mt-1 block">{{ uploadDeadline }}</span>
+              <span class="block">Scan on sending device.</span>
+              <span class="block">Keep this page open until all files arrive.</span>
+              <span class="block">{{ uploadDeadline }}</span>
             </p>
           </app-share-dialog>
         } @else {
-          <p>Waiting for files…</p>
-          <p class="text-sm text-muted-color">{{ uploadDeadline }}</p>
+          <p>
+            Waiting for files…
+            <span class="block text-sm text-muted-color">{{ uploadDeadline }}</span>
+          </p>
+          <p-button
+            (onClick)="receiver.stop()"
+            [disabled]="receiver.stopping()"
+            [loading]="receiver.stopping()"
+            class="w-full"
+            label="Cancel"
+            severity="secondary"
+            styleClass="h-12 w-full font-semibold"
+            type="button"
+          />
         }
-        @if (feedback && !receiveError) {
-          <p class="text-sm text-muted-color">{{ feedback }}</p>
-        }
-        <div class="flex w-full flex-wrap justify-center gap-2 empty:hidden">
-          @if (!code) {
-            <p-button
-              (onClick)="receiver.stop()"
-              [disabled]="receiver.stopping()"
-              [loading]="receiver.stopping()"
-              class="grow"
-              label="Cancel"
-              severity="secondary"
-              styleClass="h-12 w-full font-semibold"
-              type="button"
-            />
-          }
-          @if (feedback) {
-            <p-button
-              (onClick)="receiver.refresh()"
-              [disabled]="!receiver.canRefresh()"
-              class="grow"
-              icon="pi pi-refresh"
-              label="Refresh"
-              styleClass="w-full border-0 py-3 font-semibold"
-              type="button"
-            />
-          }
-        </div>
       } @else {
         <p>Creating your QR code…</p>
       }
@@ -101,9 +83,11 @@
       @if (uploadDeadline) {
         <p>{{ uploadDeadline }}</p>
       }
-      @if (receiving && feedback) {
+      @if (receiving && receiving.needsRefresh()) {
         <div class="mt-4 flex flex-col gap-2">
-          <app-transfer-message severity="warn">{{ feedback }}</app-transfer-message>
+          @if (receiveError) {
+            <app-transfer-message severity="warn">{{ receiveError }}</app-transfer-message>
+          }
           <p-button
             (onClick)="receiving.refresh()"
             [disabled]="!receiving.canRefresh()"
@@ -123,6 +107,7 @@
     </app-transfer-message>
   }
 } @else if (uuid()) {
+  @let busy = downloads.loading() || downloads.queuing();
   @if (downloads.loading()) {
     <app-transfer-progress-bar label="Loading files"/>
   } @else if (downloads.queuing()) {
@@ -130,7 +115,7 @@
   }
 
   <section
-    [attr.aria-busy]="downloads.loading() || downloads.queuing()"
+    [attr.aria-busy]="busy"
     aria-label="Downloads"
     class="mx-auto flex w-full max-w-6xl grow flex-col p-5 group-data-locked:hidden"
   >
@@ -140,7 +125,8 @@
         Files stay available for up to one hour.
       </h1>
       @let empty = files.length === 0 && !downloads.loading();
-      @if (files.length > 1 || empty) {
+      @let showInstructions = files.length > 1 || empty;
+      @if (showInstructions) {
         <p class="mt-3 mb-0 text-muted-color">
           @if (files.length > 1) {
             Uncheck files to skip them. Select Download to save in parallel or Sequential to save
@@ -153,12 +139,12 @@
         </p>
       }
       @if (uploadDeadline) {
-        <p class="mt-3 mb-0 text-muted-color">{{ uploadDeadline }}</p>
+        <p [class.mt-3]="!showInstructions" class="mb-0 text-muted-color">{{ uploadDeadline }}</p>
       }
     </header>
 
-    @if (feedback) {
-      <app-transfer-message severity="warn">{{ feedback }}</app-transfer-message>
+    @if (receiveError) {
+      <app-transfer-message severity="warn">{{ receiveError }}</app-transfer-message>
     }
 
     <p-card
@@ -174,13 +160,6 @@
       @let failed = downloads.failedCount();
       @let retryLabel = 'Retry download';
       <ng-template #header>
-        @if (!receive && files.length > 0) {
-          <app-share-dialog
-            [disabled]="!downloads.canShare()"
-            [secure]="downloads.secure"
-            [uuid]="uuid()"
-          />
-        }
         @if (downloads.secure) {
           <p-button
             (onClick)="downloads.lock()"
@@ -191,7 +170,7 @@
             label="Relock"
           />
         }
-        @if (receiving && feedback) {
+        @if (receiving && receiving.needsRefresh()) {
           <p-button
             (onClick)="receiving.refresh()"
             [disabled]="!receiving.canRefresh()"
@@ -208,7 +187,7 @@
           <p-button
             (onClick)="listError ? downloads.refresh() : startDownloadBatch('retry')"
             [ariaLabel]="retryLabel"
-            [disabled]="!listError && !downloads.canRetry()"
+            [disabled]="listError ? !downloads.canRefresh() : !downloads.canRetry()"
             [label]="retryLabel"
             [loading]="downloads.activeAction() === 'retry'"
             [pt]="{ root: { title: retryTitle }, icon: { 'aria-hidden': 'true' } }"
@@ -219,30 +198,18 @@
         }
         @if (files.length > 0) {
           @let hasPopup = downloads.confirmDownloadAll() ? 'dialog' : null;
+          @let downloadTitle = 'Download selected files';
           <div class="ms-auto flex items-center gap-2">
-            <p-button
-              (onClick)="onDownloadAll($event, 'async')"
-              [disabled]="!downloads.canDownloadAll()"
-              [loading]="downloads.activeAction() === 'async'"
-              [pt]="{
-                root: { title: 'Download selected files', 'aria-haspopup': hasPopup },
-                icon: { 'aria-hidden': 'true' },
-              }"
-              ariaLabel="Download selected files"
-              class="shrink-0"
-              icon="pi pi-download"
-              label="Download"
-              type="button"
-            />
             @if (files.length > 1) {
+              @let sequentialTitle = downloadTitle + ' sequentially';
               <p-button
                 (onClick)="onDownloadAll($event, 'sequential')"
+                [ariaLabel]="sequentialTitle"
                 [disabled]="!downloads.canDownloadAll()"
                 [loading]="downloads.activeAction() === 'sequential'"
                 [pt]="{
-                  root: { title: 'Download selected files sequentially', 'aria-haspopup': hasPopup },
+                  root: { title: sequentialTitle, 'aria-haspopup': hasPopup },
                 }"
-                ariaLabel="Download selected files sequentially"
                 class="shrink-0"
                 label="Sequential"
                 type="button"
@@ -266,6 +233,20 @@
                 </ng-template>
               </p-button>
             }
+            <p-button
+              (onClick)="onDownloadAll($event, 'async')"
+              [ariaLabel]="downloadTitle"
+              [disabled]="!downloads.canDownloadAll()"
+              [loading]="downloads.activeAction() === 'async'"
+              [pt]="{
+                root: { title: downloadTitle, 'aria-haspopup': hasPopup },
+                icon: { 'aria-hidden': 'true' },
+              }"
+              class="shrink-0"
+              icon="pi pi-download"
+              label="Download"
+              type="button"
+            />
           </div>
         }
       </ng-template>
@@ -283,16 +264,17 @@
           }
         </div>
       } @else {
+        @let completedLabel = 'Saved';
         <div class="flex flex-col gap-4 pb-4">
           @let total = downloads.selectedCount();
           @let expired = downloads.expiredCount();
           <app-transfer-summary
             [completed]="downloads.downloadedCount()"
+            [completedLabel]="completedLabel"
             [expired]="expired"
             [failed]="failed"
             [ignored]="files.length - total - expired"
             [total]="total"
-            action="downloaded"
           />
           @if (listError) {
             <app-transfer-message severity="error">{{ listError }} Select {{ retryLabel }}.</app-transfer-message>
@@ -310,8 +292,10 @@
           class="@container m-0 list-none divide-y divide-surface-700 p-0"
         >
           @for (file of files; track file.slug) {
+            @let status = file.status();
+            @let disabled = file.expired || busy;
             <li
-              [attr.aria-busy]="file.downloading"
+              [attr.aria-busy]="status === 'active'"
               class="flex flex-col gap-4 p-4 sm:flex-row sm:items-center"
             >
               <app-file-details
@@ -325,9 +309,10 @@
 
               <div class="flex shrink-0 items-center gap-2 self-end @3xs:gap-4 sm:self-auto">
                 <app-transfer-status
-                  [completed]="file.downloaded"
+                  [completed]="status === 'complete'"
+                  [completedLabel]="completedLabel"
                   [expired]="file.expired"
-                  [failed]="file.failed"
+                  [failed]="status === 'failed'"
                   [ignored]="!file.selected"
                 />
                 <label
@@ -338,7 +323,7 @@
                     (change)="downloads.setSelected(file, selection.checked)"
                     [attr.aria-label]="'Include ' + file.filename + ' in downloads'"
                     [checked]="file.selected"
-                    [disabled]="file.expired || downloads.loading() || downloads.queuing()"
+                    [disabled]="disabled"
                     class="peer size-full cursor-pointer appearance-none rounded-full transition-colors enabled:hover:bg-(--p-button-text-primary-hover-background) enabled:active:bg-(--p-button-text-primary-active-background) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed"
                     type="checkbox"
                   />
@@ -351,8 +336,8 @@
                 <p-button
                   (onClick)="downloads.download(file)"
                   [ariaLabel]="'Download ' + file.filename"
-                  [disabled]="file.expired || downloads.loading() || downloads.queuing() || !file.selected"
-                  [loading]="file.downloading"
+                  [disabled]="disabled || !file.selected"
+                  [loading]="status === 'active'"
                   [rounded]="true"
                   [text]="true"
                   class="shrink-0"

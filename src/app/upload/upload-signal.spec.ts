@@ -926,7 +926,7 @@ describe('uploadSignal', () => {
     failUpload(first.name);
     http.expectOne(isUploadOf(second.name)).error(new ProgressEvent('error'));
     const retry = http.expectOne(isUploadOf(second.name));
-    uploads.cancelUploads();
+    uploads.pauseUploads();
     expect(retry.cancelled).toBe(true);
     expect(uploads.uploadingFile()).toBeNull();
     expect(uploads.uploading()).toBe(false);
@@ -950,7 +950,7 @@ describe('uploadSignal', () => {
     uploads.upload([first, second]).subscribe();
     succeed(first.name);
     const request = http.expectOne(isUploadOf(second.name));
-    uploads.cancelUploads();
+    uploads.pauseUploads();
     expect(request.cancelled).toBe(true);
     uploads.deleteUploadedFile(first).subscribe();
     const deletion = http.expectOne('/api/v2/upload/group%2Fone/YS50eHQ');

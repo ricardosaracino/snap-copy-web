@@ -40,23 +40,15 @@ export class EnvironmentSettings {
           return;
         }
 
-        const { maxFileBytes, maxFilesPerTransfer, maxTransferBytes, uploadRetentionMinutes } =
-          value;
+        const settings = {
+          maxFileBytes: value.maxFileBytes,
+          maxFilesPerTransfer: value.maxFilesPerTransfer,
+          maxTransferBytes: value.maxTransferBytes,
+          uploadRetentionMinutes: value.uploadRetentionMinutes,
+        } satisfies PublicEnvironment;
 
-        const fields = [
-          maxFileBytes,
-          maxFilesPerTransfer,
-          maxTransferBytes,
-          uploadRetentionMinutes,
-        ];
-
-        if (fields.every((field) => Number.isSafeInteger(field) && field > 0)) {
-          this.settings.set({
-            maxFileBytes,
-            maxFilesPerTransfer,
-            maxTransferBytes,
-            uploadRetentionMinutes,
-          });
+        if (Object.values(settings).every((field) => Number.isSafeInteger(field) && field > 0)) {
+          this.settings.set(settings);
         }
       });
   }

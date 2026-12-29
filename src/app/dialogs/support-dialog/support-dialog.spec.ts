@@ -3,6 +3,8 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { appConfig } from '../../app.config';
 import {
   dialogButton,
+  dismissalActions,
+  dismissDialog,
   fillSupport,
   supportDialog,
   supportInput,
@@ -205,7 +207,7 @@ describe('SupportDialog', () => {
     expect(supportDialog()).toBeNull();
   });
 
-  it.each(['Close', 'header close', 'Escape', 'backdrop'] as const)(
+  it.each(dismissalActions)(
     'clears the support form and validation when dismissed with %s',
     async (action) => {
       const dialog = await openSupport();
@@ -214,15 +216,7 @@ describe('SupportDialog', () => {
       await fixture.whenStable();
       expect(dialog.querySelector('#support-subject-error')).not.toBeNull();
 
-      if (action === 'Close') {
-        dialogButton(dialog, 'Close').click();
-      } else if (action === 'header close') {
-        dialog.querySelector<HTMLButtonElement>('[aria-label="Close Support"]')!.click();
-      } else if (action === 'Escape') {
-        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-      } else {
-        dialog.parentElement!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
-      }
+      dismissDialog(dialog, 'Support', action);
       await fixture.whenStable();
 
       expect(supportDialog()).toBeNull();

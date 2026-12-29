@@ -2,6 +2,38 @@
 
 ## Unreleased
 
+## [2.1.1] - Draft
+
+### Improved
+
+- Label successful uploads **Uploaded** and successful downloads **Saved** in both transfer modes. Count files saved in the download summary and use the same wording when confirming repeat downloads.
+- Rename the upload queue’s **Cancel** and **Continue** buttons to **Pause** and **Resume**. Use 18px circled pause, play and × icons for **Pause**, **Resume** and **Delete all**.
+- Show **Retry upload** in the toolbar only while failed files remain. Keep the separate retry for saving Secure Copy encryption details.
+- Place **Sequential** to the left of **Download** in the toolbar and keyboard tab order.
+- Give the Home logo the same hover highlight as the menu buttons. Enlarge the click areas for navigation and footer controls. Keep the background of **Private by Design** transparent on hover.
+- Explain where to choose files, scan a QR code and enter the Secure Copy key in each transfer menu option. Use 16px labels and 13px descriptions.
+- Use 28px icon boxes in transfer card headings and 32px icons in the menu. Point the Secure Copy shield up for sending and down for receiving.
+- Place scanning instructions and the sender’s upload deadline above the QR code. Show the deadline directly below the instructions in the key prompt and received file list.
+- Check for the first upload automatically if live updates fail. Keep **Refresh** available in the key prompt and file list without showing a connection notice.
+
+### Fixed
+
+- Disable **Retry download** when the API confirms the transfer has expired. Keep retries available for temporary access or file list errors.
+
+### Removed
+
+- Remove **Standard share** and **Secure share** from the download toolbar. Keep sharing on the upload page and the private upload QR code in **Receive Files**.
+
+### Technical Changes
+
+- Use each transfer's status for both download rows and progress. Keep rows in place during successful saves and release old batches when the file list changes.
+- Share completion labels between file rows and summaries. Use the same link for QR codes and clipboard actions, and centralize write-token headers across API clients.
+- Derive upload, download and support email types from their signals. Share route settings, page setup and transfer deadline checks across Standard Copy and Secure Copy.
+- Route all client-rendered pages through one fallback. Configure parallel downloads alongside the other save options and reuse the browser save queue.
+- Consolidate dialog, browser download and Secure Copy test helpers. Test server clock differences and reject expired or malformed transfer headers in both modes.
+- Update the screenshot gallery, architecture diagram, discovery metadata and help text for transfer controls and retries.
+- Synchronize the application and lockfile versions at 2.1.1.
+
 ## [2.1.0] - Draft
 
 ### Added
