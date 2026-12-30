@@ -3,9 +3,10 @@ import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { API_BASE_URL } from './api-base-url';
 import { StandardApi } from './standard-api';
+import { fileUuid } from './test/sender';
 
 describe('StandardApi', () => {
-  it.each(['thumbnail', 'thumbnail/large'])('preserves an encoded %s path', (path) => {
+  it.each(['thumbnail', 'thumbnail/large'])('builds the %s path from the transfer and file UUIDs', (path) => {
     TestBed.configureTestingModule({
       providers: [
         provideHttpClient(),
@@ -14,8 +15,8 @@ describe('StandardApi', () => {
       ],
     });
     const api = TestBed.inject(StandardApi);
-    expect(api.thumbnailUrl('//' + path + '/group%2Fone/image')).toBe(
-      '/custom/' + path + '/group%2Fone/image',
+    expect(api.thumbnailUrl('group/one', fileUuid(1), path === 'thumbnail/large')).toBe(
+      '/custom/' + path + '/group%2Fone/' + fileUuid(1),
     );
   });
 });

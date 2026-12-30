@@ -2,7 +2,10 @@
 
 [Shared proposal](https://github.com/ricardosaracino/snap-copy-proposal) · [Roadmap](https://github.com/ricardosaracino/snap-copy-proposal/blob/main/ROADMAP.md) · [All projects](https://github.com/ricardosaracino/snap-copy-proposal/blob/main/handoffs/README.md) · [Acceptance tests](https://github.com/ricardosaracino/snap-copy-proposal/blob/main/TESTING.md)
 
-The original proposals were based on [main at f291a33](https://github.com/ricardosaracino/snap-copy-web/tree/f291a33ce4fb40a781660c8ddfd93aff07f36fc8). These briefs describe proposed work.
+The original proposals were based on [main at f291a33](https://github.com/ricardosaracino/snap-copy-web/tree/f291a33ce4fb40a781660c8ddfd93aff07f36fc8).
+Web 2.1.0 introduced Reverse Copy and live updates for receivers. Web 2.1.2 uses file UUIDs.
+The handoffs distinguish the [current Web behavior](../README.md#application-behavior) from
+proposed extensions and cross-client acceptance tests.
 
 Keep the current Angular components, signals and shared providers wherever possible. The browser serves as the first receiver and fallback sender for phones without an app.
 

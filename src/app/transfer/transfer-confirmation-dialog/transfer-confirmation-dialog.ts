@@ -1,9 +1,10 @@
-import { Component, signal } from '@angular/core';
+import { Component, linkedSignal, signal } from '@angular/core';
 import { Button } from '@openng/optimus-ui/button';
 import { Dialog } from '@openng/optimus-ui/dialog';
 
 type TransferConfirmation = {
   readonly opener: EventTarget | null;
+  readonly isCurrent: () => boolean;
   readonly accept: () => void;
 } & (
   | { readonly action: 'remove' | 'delete'; readonly filename: string }
@@ -21,13 +22,12 @@ export class TransferConfirmationDialog {
 
   protected readonly prompt = signal<TransferConfirmation | null>(null);
 
-  protected readonly visible = signal(false);
+  // A changed list invalidates the prompt, including a click before the next render.
+  protected readonly visible = linkedSignal(() => this.prompt()?.isCurrent() ?? false);
 
   open(prompt: TransferConfirmation): void {
 
     this.prompt.set(prompt);
-
-    this.visible.set(true);
   }
 
   close(): void {

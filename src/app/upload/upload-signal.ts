@@ -20,7 +20,7 @@ import {
   timer,
 } from 'rxjs';
 import { v4 as uuidv4 } from 'uuid';
-import { isGrant, isSlug, isTransferId, readFileExpiry, Slug } from '../api/api.models';
+import { isGrant, isTransferId, readFileExpiry } from '../api/api.models';
 import { ReceiveApi } from '../api/receive-api';
 import { TransferApi } from '../api/transfer-api';
 import { EnvironmentSettings } from '../environment/environment-settings';
@@ -34,7 +34,8 @@ import { sizeLimitMessage, uploadError } from './upload-error';
 interface UploadSuccess {
   readonly status: 'uploaded';
   readonly file: File;
-  readonly slug: Slug;
+  readonly uuid: string;
+  readonly storedName: string;
   readonly expiresAt: string | undefined;
 }
 
@@ -50,7 +51,8 @@ interface UploadRejection {
   readonly message: string;
 }
 
-export type UploadOutcome = UploadSuccess | UploadFailure | UploadRejection;
+export type UploadOutcome =
+  (UploadSuccess & { readonly replaced?: File }) | UploadFailure | UploadRejection;
 
 type UploadLink = 'checking' | 'incomplete' | 'unavailable' | 'active' | null;
 
@@ -378,14 +380,15 @@ export function uploadSignal(uuid?: string) {
     return transfer.request(sender.upload).pipe(
       map((response): UploadOutcome => {
 
-        if (!isSlug(response.body?.slug)) {
-          throw new Error('Invalid upload slug.');
+        if (!response.body?.uuid) {
+          throw new Error('Missing file UUID.');
         }
 
         return {
           status: 'uploaded',
           file: transfer.file,
-          slug: response.body.slug,
+          uuid: response.body.uuid,
+          storedName: response.body.filename,
           expiresAt: readFileExpiry(response.body.expiresAt),
         };
       }),
@@ -420,6 +423,32 @@ export function uploadSignal(uuid?: string) {
     );
   }
 
+  function publish(transfer: Transfer<File>, saved: UploadSuccess): File | undefined {
+
+    // A replacement retires only the previous publication of the same stored name.
+    const previous = results().find((entry) => entry.storedName === saved.storedName);
+
+    state.update((current) => ({
+      ...current,
+      results: previous
+        ? [...current.results.filter((entry) => entry !== previous), saved]
+        : [...current.results, saved],
+      transfers: previous
+        ? current.transfers.filter((item) => item === transfer || item.file !== previous.file)
+        : current.transfers,
+    }));
+
+    if (previous) {
+      expiry.watchFiles(results());
+
+      return previous.file;
+    }
+
+    expiry.watchFile(saved.expiresAt);
+
+    return undefined;
+  }
+
   function uploadFile(transfer: Transfer<File>): Observable<UploadOutcome> {
 
     // Settings may have arrived while this file was waiting behind an earlier upload.
@@ -428,23 +457,26 @@ export function uploadSignal(uuid?: string) {
     const result = rejection ? of<UploadOutcome>(rejection) : requestUpload(transfer);
 
     return result.pipe(
-      tap((outcome) => {
+      map((outcome): UploadOutcome => {
 
         transfer.status.set(outcome.status === 'uploaded' ? 'complete' : 'failed');
 
-        state.update((current) => ({
-          ...current,
-          transfers:
-            outcome.status === 'rejected'
-              ? current.transfers.filter((item) => item !== transfer)
-              : current.transfers,
-          results: outcome.status === 'uploaded' ? [...current.results, outcome] : current.results,
-          failures: outcome.status === 'failed' ? [...current.failures, outcome] : current.failures,
-        }));
-
         if (outcome.status === 'uploaded') {
-          expiry.watchFile(outcome.expiresAt);
+          const replaced = publish(transfer, outcome);
+
+          return replaced ? { ...outcome, replaced } : outcome;
         }
+
+        if (outcome.status === 'rejected') {
+          state.update((current) => ({
+            ...current,
+            transfers: current.transfers.filter((item) => item !== transfer),
+          }));
+        } else {
+          state.update((current) => ({ ...current, failures: [...current.failures, outcome] }));
+        }
+
+        return outcome;
       }),
     );
   }
@@ -596,31 +628,16 @@ export function uploadSignal(uuid?: string) {
 
     state.update((current) => ({ ...current, deletingFile: result.file }));
 
-    return defer(() => sender.deleteFile(result.slug)).pipe(
+    return defer(() => sender.deleteFile(result.uuid)).pipe(
       tap(() => {
 
-        state.update((current) => {
-
-          const deletedFiles = new Set<File>();
-
-          const remaining: UploadSuccess[] = [];
-
-          for (const uploaded of current.results) {
-            if (uploaded.slug === result.slug) {
-              deletedFiles.add(uploaded.file);
-            } else {
-              remaining.push(uploaded);
-            }
-          }
-
-          return {
-            ...current,
-            results: remaining,
-            transfers: current.transfers.filter(
-              (transfer) => transfer.status() !== 'complete' || !deletedFiles.has(transfer.file),
-            ),
-          };
-        });
+        state.update((current) => ({
+          ...current,
+          results: current.results.filter((entry) => entry.uuid !== result.uuid),
+          transfers: current.transfers.filter(
+            (transfer) => transfer.status() !== 'complete' || transfer.file !== result.file,
+          ),
+        }));
 
         expiry.watchFiles(results());
       }),
@@ -636,15 +653,16 @@ export function uploadSignal(uuid?: string) {
 
   function deleteUploadedFile(file: File): Observable<void> {
 
+    // A later subscription must never retarget a new upload of the same File.
+    const result = results().find((uploaded) => uploaded.file === file);
+
     return queueOperation<void>((subscriber) => {
 
       if (uploading() || deleting()) {
         throw new Error('Wait for the current upload or deletion to finish.');
       }
 
-      const result = results().find((uploaded) => uploaded.file === file);
-
-      if (!result?.slug) {
+      if (!result || !results().includes(result)) {
         throw new Error('The uploaded file could not be found.');
       }
 
@@ -653,6 +671,8 @@ export function uploadSignal(uuid?: string) {
   }
 
   function deleteAll(files: readonly File[]): Observable<DeleteOutcome> {
+
+    const targets = new Map(results().map((entry) => [entry.file, entry]));
 
     return queueOperation<DeleteOutcome>((subscriber) => {
 
@@ -668,7 +688,11 @@ export function uploadSignal(uuid?: string) {
       const operation = from([...files].reverse()).pipe(
         concatMap((file) => {
 
-          const result = results().find((uploaded) => uploaded.file === file);
+          const result = targets.get(file);
+
+          if (result !== results().find((entry) => entry.file === file)) {
+            return of({ file, deleted: false });
+          }
 
           if (!result) {
             removePendingFile(file);
@@ -741,5 +765,3 @@ export function uploadSignal(uuid?: string) {
     removePendingFile,
   } as const;
 }
-
-export type UploadSignal = ReturnType<typeof uploadSignal>;

@@ -18,6 +18,8 @@ export class TransferExpirySignal {
 
   private deadline = Infinity;
 
+  private nextFileDeadline = Infinity;
+
   private fileDeadlines = new Map<string, number>();
 
   private timer?: ReturnType<typeof setTimeout>;
@@ -66,13 +68,19 @@ export class TransferExpirySignal {
     this.offset = 0;
 
     this.fileDeadlines.clear();
+
+    this.nextFileDeadline = Infinity;
   }
 
   // A successful upload adds one deadline without rebuilding the earlier entries.
   watchFile(expiresAt: string | undefined): void {
 
     if (expiresAt && !this.fileDeadlines.has(expiresAt)) {
-      this.fileDeadlines.set(expiresAt, Date.parse(expiresAt));
+      const deadline = Date.parse(expiresAt);
+
+      this.fileDeadlines.set(expiresAt, deadline);
+
+      this.considerDeadline(deadline, this.now());
     }
 
     this.schedule();
@@ -83,9 +91,17 @@ export class TransferExpirySignal {
 
     const deadlines = new Map<string, number>();
 
+    const now = this.now();
+
+    this.nextFileDeadline = Infinity;
+
     for (const { expiresAt } of files) {
       if (expiresAt && !deadlines.has(expiresAt)) {
-        deadlines.set(expiresAt, this.fileTime(expiresAt));
+        const deadline = this.fileTime(expiresAt);
+
+        deadlines.set(expiresAt, deadline);
+
+        this.considerDeadline(deadline, now);
       }
     }
 
@@ -138,23 +154,33 @@ export class TransferExpirySignal {
     this.schedule();
   }
 
+  private considerDeadline(deadline: number, now: number): void {
+
+    if (deadline > now && deadline < this.nextFileDeadline) {
+      this.nextFileDeadline = deadline;
+    }
+  }
+
   private schedule(): void {
 
     clearTimeout(this.timer);
 
     const now = Date.now() + this.offset;
 
+    // Only a crossed deadline or a backwards clock correction invalidates the cached minimum.
+    if (this.nextFileDeadline <= now || now < this.now()) {
+      this.nextFileDeadline = Infinity;
+
+      for (const deadline of this.fileDeadlines.values()) {
+        this.considerDeadline(deadline, now);
+      }
+    }
+
     this.now.set(now);
 
     this.ticks.next(now);
 
-    let next = this.deadline;
-
-    for (const file of this.fileDeadlines.values()) {
-      if (file > now && file < next) {
-        next = file;
-      }
-    }
+    const next = Math.min(this.deadline, this.nextFileDeadline);
 
     if (!Number.isFinite(next)) {
       return;

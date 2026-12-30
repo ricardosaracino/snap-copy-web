@@ -2,11 +2,11 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { SendSupportEmailRequest } from '../api/api.models';
-import { EmailSignal, emailSignal } from './email-signal';
+import { emailSignal } from './email-signal';
 
 describe('emailSignal', () => {
   let http: HttpTestingController;
-  let email: EmailSignal;
+  let email: ReturnType<typeof emailSignal>;
   const message: SendSupportEmailRequest = {
     from: 'user@example.com',
     subject: 'Upload issue',

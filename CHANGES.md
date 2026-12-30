@@ -2,9 +2,25 @@
 
 ## Unreleased
 
+## [2.1.2] - Draft
+
+### Fixed
+
+- Treat a replacement as a new file even when its name, size and expiry are unchanged. Release the previous preview and reset the file's selection and save status.
+- Keep delayed deletions tied to the original upload so they cannot remove a replacement. Retire the old upload row and its preview when the API replaces a stored file.
+- Dismiss a confirmation when its file list changes. A repeat download cannot include files that arrived after the prompt opened.
+
+### Breaking Changes
+
+- Require the [file UUID contract](handoffs/file-uuids.md) for Standard, Secure and Reverse Copy. Configure the matching API before rollout. Uploads and listings must return `uuid` and file requests must accept both the transfer UUID and the file UUID.
+
 ### Technical Changes
 
-- Document the [file UUID migration](handoffs/file-uuids.md) for uploads, gallery refresh, deletion and Secure Copy.
+- Keep the encrypted filename separate from the file UUID in Secure Copy. Preserve the v2 manifest, encryption context and multipart names across retries.
+- Track the next file deadline across uploads and update only the affected upload row after a deletion.
+- Share upload fixtures and support form assertions across tests. Cover replacements, stale confirmations and clock changes.
+- Refresh the desktop and mobile screenshots and distinguish implemented Web behavior from planned gallery changes in the handoffs.
+- Synchronize the application and lockfile versions at 2.1.2.
 
 ## [2.1.1] - Draft
 
@@ -157,7 +173,7 @@
 
 ### Breaking Changes
 
-- Read the file identifier from `slug` in Standard and Secure upload responses and listings. Deploy the web app with the matching API. Existing file URLs and stored names stay the same.
+- Read the file identifier supplied separately from the filename in Standard and Secure upload responses and listings. Deploy the web app with the matching API. Existing file URLs and stored names stay the same.
 
 ### Technical Changes
 

@@ -83,20 +83,23 @@ export function secureSessionSignal(api: SecureApi, uuid: () => string) {
     return worker;
   }
 
-  function decodeFiles(files: FileResponse[]): Observable<FileResponse[]> {
+  function decodeFiles(
+    files: FileResponse[],
+  ): Observable<(FileResponse & { encryptedName: string })[]> {
 
     if (!files.length) {
       return of([]);
     }
 
-    const slugs = files.map((file) => file.slug);
+    const encryptedNames = files.map((file) => file.filename);
 
     return active()
-      .run('names', { slugs })
+      .run('names', { encryptedNames })
       .pipe(
         map((names) =>
           files.map((file, index) => ({
             ...file,
+            encryptedName: file.filename,
             filename: names[index],
             size: originalSize(file.size),
           })),

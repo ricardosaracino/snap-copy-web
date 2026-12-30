@@ -6,6 +6,7 @@ import { of } from 'rxjs';
 import { SecureApi } from './api/secure-api';
 import { environmentFixture } from './api/test/environment';
 import { manifestFixture } from './api/test/manifest';
+import { fileUuid } from './api/test/sender';
 import { App } from './app';
 import { appConfig } from './app.config';
 import {
@@ -13,6 +14,7 @@ import {
   dialogWithTitle,
   dismissalActions,
   dismissDialog,
+  expectEmptySupportForm,
   fillSupport,
   supportDialog,
   supportInput,
@@ -493,7 +495,7 @@ describe('App', () => {
     const listing = {
       files: [
         {
-          slug: 'report',
+          uuid: fileUuid(1),
           filename: 'report.pdf',
           size: 123,
           expiresAt: '2035-01-01T00:00:00Z',
@@ -600,7 +602,7 @@ describe('App', () => {
     retry.click();
     http.expectOne(list).flush({
       files: [{
-        slug: 'photo', filename: 'photo', size: encryptedSize(20),
+        uuid: fileUuid(2), filename: 'photo', size: encryptedSize(20),
         thumbnailUrl: null, thumbnailLargeUrl: null,
       }],
     });
@@ -842,12 +844,7 @@ describe('App', () => {
       expect(window.open).not.toHaveBeenCalled();
 
       const reopened = await openSupport();
-      expect(supportInput('from').value).toBe('');
-      expect(supportInput('subject').value).toBe('');
-      expect(supportInput('body').value).toBe('');
-      expect(reopened.querySelectorAll('[role="alert"]')).toHaveLength(0);
-      expect(reopened.querySelector('form')!.classList.contains('ng-submitted')).toBe(false);
-      expect(reopened.querySelector('form')!.classList.contains('ng-pristine')).toBe(true);
+      expectEmptySupportForm(reopened);
       expect(dialogButton(reopened, 'Send email').disabled).toBe(false);
     },
   );

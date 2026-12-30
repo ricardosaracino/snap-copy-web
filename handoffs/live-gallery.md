@@ -2,15 +2,19 @@
 
 [Project handoffs](README.md) · [Shared feature brief](https://github.com/ricardosaracino/snap-copy-proposal/blob/main/handoffs/live-gallery.md) · [Event protocol](https://github.com/ricardosaracino/snap-copy-proposal/blob/main/WEBSOCKETS.md)
 
-Refresh the visible download list without rebuilding the current batch.
+> [Reverse Copy](../README.md#reverse-copy) already refreshes the receiving list after the
+> current batch finishes. Web 2.1.2 matches files by UUID and preserves unchanged rows.
+> Ordinary download links load the list once. The broader live gallery below is a proposal.
 
-Requires versioned snapshots and transfer events.
+Refresh an open download link using versioned snapshots and transfer events.
 
 Related handoffs — [File UUIDs](file-uuids.md) · [Shared WebSockets](websockets.md)
 
 ## Integration points
 
-In `src/app/download/download-signal.ts` separate the guarded initial load from a refresh method. Retain `download-provider.ts` and `transfer/transfer-expiry-signal.ts`.
+Reuse the listing and refresh logic in [download-signal.ts](../src/app/download/download-signal.ts).
+Keep save destinations in [download-provider.ts](../src/app/download/download-provider.ts) and
+server deadlines in [transfer-expiry-signal.ts](../src/app/transfer/transfer-expiry-signal.ts).
 
 ## Implementation
 

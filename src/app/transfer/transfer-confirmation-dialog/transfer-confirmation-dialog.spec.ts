@@ -22,6 +22,7 @@ describe('TransferConfirmationDialog', () => {
       count: 1,
       uploaded: 0,
       opener: null,
+      isCurrent: () => true,
       accept: vi.fn(),
     });
     await fixture.whenStable();
@@ -40,6 +41,7 @@ describe('TransferConfirmationDialog', () => {
         action: 'download-again',
         count: 2,
         opener,
+        isCurrent: () => true,
         accept,
       });
       await fixture.whenStable();

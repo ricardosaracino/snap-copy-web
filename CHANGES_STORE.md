@@ -1,3 +1,9 @@
+## Release 2.1.2
+
+- When a sender replaces a file, the new file gets a fresh preview and save status.
+- Deleting an earlier upload no longer risks removing a replacement with the same name.
+- If your file list changes while you are confirming a download, the prompt closes so you can review the new list.
+
 ## Release 2.1.1
 
 - Each transfer menu option has a short description explaining what to do on your PC and phone. On phones, tap the selected mode’s icon in the header.

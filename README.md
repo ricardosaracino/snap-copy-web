@@ -34,8 +34,8 @@ The footer links to the [Android APK](https://github.com/ricardosaracino/snapcop
 
 ## Screenshots
 
-Select an image to see it at full size. These browser captures use sample files and simulated
-API responses. The QR codes point to a local test server.
+Select an image to see it at full size. These captures show the Web 2.1.2 production build in
+Edge with sample files and a simulated API. The QR codes point to a local test server.
 
 | Choose a transfer mode                                                                                                          | Upload files                                                                                                                    |
 | ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
@@ -156,7 +156,9 @@ The upload and download components handle file selection, dialogs and other brow
 [ShareDialog](src/app/transfer/share-dialog/share-dialog.ts) builds a download link from the
 upload page's transfer ID and sharing mode. On **Receive Files** it uses the private upload
 link supplied by the receiving page. In both cases, the QR code and **Copy link** use the
-same URL.
+same URL. File requests use a separate server-issued UUID for each upload. Replacing a file
+changes its file UUID while the transfer link stays the same.
+
 The [upload](src/app/upload/upload-signal.ts) and [download](src/app/download/download-signal.ts)
 signals manage queues, retries, cancellation and which actions are available. Both use the
 [`TransferApi`](src/app/api/transfer-api.ts) HTTP contract. The download signal selects a
@@ -181,7 +183,7 @@ flowchart TD
   backend -->|WebSocket /api/v2/events| events
   Download --> receive[downloadSignal]
   incoming -->|Open or refresh received files| receive
-  Upload -->|Download link from ID and mode| share[ShareDialog]
+  Upload -->|Download link from transfer UUID and mode| share[ShareDialog]
   Download -->|Private upload link| share
   send --> progress[Transfer]
   receive --> progress
@@ -196,9 +198,9 @@ flowchart TD
   sender -.-> session[secureSessionSignal]
   receive -.-> session
   session --> worker["Secure Share worker"]
-  sender -->|Create, upload or delete| transfer[TransferApi]
+  sender -->|Create transfer, upload or delete by file UUID| transfer[TransferApi]
   incoming -->|Check for transfer deletion| transfer
-  receive -->|List and download| transfer
+  receive -->|List files, preview or download by file UUID| transfer
   send -->|Upload deadlines| expiry[TransferExpirySignal]
   receive -->|Listing deadlines| expiry
   expiry -->|HEAD at transfer deadline| transfer
@@ -238,9 +240,10 @@ list offer **Refresh**. Uploads, manifests and downloads continue over HTTP.
 Leaving the page releases the subscription and asks the API to stop receiving.
 
 The receive signal waits for the current listing or download batch to finish before applying
-the latest update. The download signal matches files by slug and metadata, keeps the API's
-order and reuses unchanged rows. Secure Copy decrypts only new or replaced filenames. Removing
-a file cancels its preview request and releases any local preview URL.
+the latest update. The download signal matches files by UUID and metadata, keeps the API's
+order and reuses unchanged rows. A replacement starts with a fresh selection and save status,
+even if the name, size and deadline are identical. Secure Copy decrypts only new or replaced
+filenames. Removing a file cancels its preview request and releases any local preview URL.
 
 The [sender signal](src/app/upload/sender-signal.ts) keeps the write token in memory and retries
 manifest publication independently of file uploads. Each
@@ -316,7 +319,8 @@ Reverse Copy uses the existing transfer and confirms manifest publication before
 encrypted files. This prevents a second scan from adding files with incompatible keys.
 Each multipart upload sends an encrypted file and optional encrypted preview with the same
 encrypted filename. Retrying a file reuses the encrypted bytes and filename.
-The sender deletes a file and its preview with one `DELETE /api/v2/secure/upload/:uuid/:slug`.
+The sender checks the returned `filename` against the submitted encrypted name and uses
+`DELETE /api/v2/secure/upload/:transferUuid/:fileUuid` to remove the file and its preview.
 
 Recipients fetch `GET /api/v2/secure/manifest/:uuid` first. The browser checks for a future
 `Transfer-Expires-At` deadline before sending the manifest to the worker. Once it unlocks the key,
@@ -363,17 +367,17 @@ The following values come from the [compatibility fixture](src/app/api/test/mani
   ID 2 protects streams. Encrypt each UTF-8 filename with XChaCha20-Poly1305-IETF and a new
   24-byte nonce. Authenticate `snap-copy/v2/<uuid>/name` followed by the same `SCP2` prefix,
   parameter bytes, decoded salt and decoded wrapping nonce, then the decoded wrapped key.
-  Encode the nonce, ciphertext and tag together as unpadded Base64URL. Pass the resulting
-  `slug` unchanged on every request for that file.
+  Encode the nonce, ciphertext and tag together as unpadded Base64URL. Use the result as the
+  encrypted multipart filename. Preserve this value from the listing's `filename` field
+  alongside the locally decrypted display name.
 - Each original and preview uses an independent XChaCha20-Poly1305 secretstream. Authenticate
-  `snap-copy/v2/<uuid>/file/<slug>` or `snap-copy/v2/<uuid>/preview/<slug>`
+  `snap-copy/v2/<uuid>/file/<encryptedName>` or `snap-copy/v2/<uuid>/preview/<encryptedName>`
   on every record. The 24-byte header precedes 1 MiB plaintext chunks with 17 bytes of
   overhead per chunk. Use `TAG_MESSAGE` until the last record, which uses `TAG_FINAL`.
   Empty files use one empty final record. Check framing and tags before releasing the bytes.
 - The browser creates optional WebP previews up to 640 pixels on the longest side and 1 MiB
-  before encryption. The API stores the preview with the same slug under `.thumbs`.
-  Each transfer has an `access.json` with the sender token digest and expiry. The API lists
-  encrypted files directly from the group directory, excluding the access record and manifest.
+  before encryption. The original and preview share the encrypted filename. The server assigns
+  the file UUID after encryption. It plays no part in the v2 cryptographic context.
 
 ### File and transfer expiration
 
@@ -458,6 +462,8 @@ retries for requests sent to the API.
 [uploadSignal](src/app/upload/upload-signal.ts) manages the queue. The
 [upload page](src/app/upload/upload.ts) keeps row order stable across retries and releases
 temporary image URLs when previews change, files expire or are removed, or you leave the page.
+If the API stores two uploads under the same name, only the latest upload stays in the list.
+A failed deletion leaves the file and its preview available.
 
 ### Download
 
@@ -507,7 +513,8 @@ without entering the key again until you relock the files or the transfer ends.
   Ignored files are excluded from progress and save counts.
   Download controls are disabled while transfers are in progress, or when no files are checked.
 - If all checked files are marked **Saved** or all are marked **Failed**, either batch button asks
-  before repeating the selection.
+  before repeating the selection. If the list changes while the prompt is open, the prompt
+  closes. Review the updated list before starting another download.
 - During bulk downloads, the app tries to keep the device awake using Wake Lock when available,
   or a video fallback otherwise. This isn't guaranteed to work, but downloads continue if the
   request is refused. The app releases sleep prevention when the batch ends or the page is destroyed.
@@ -597,10 +604,9 @@ or your shell before starting or building the app.
 API_BASE_URL=/api/v2
 ```
 
-Since 2.0.0, Standard Share uses `/api/v2`, Secure Share uses `/api/v2/secure` and support requests go to
-`/api/v2/mail`. When upgrading, replace any `/api` override in the build environment and rebuild
-the web app with the matching Nginx configuration. The links people share still use
-`/download/:uuid` and `/secure/download/:uuid`.
+With this setting, Standard Share uses `/api/v2`, Secure Share uses `/api/v2/secure` and
+support requests go to `/api/v2/mail`. The links people share use `/download/:uuid` and
+`/secure/download/:uuid` regardless of the API base URL.
 
 Configure limits and retention in the [API environment](https://github.com/ricardosaracino/snap-copy-ops#api-environment).
 The UI reads each file's `expiresAt` and the transfer's `Transfer-Expires-At` header. The public
@@ -654,29 +660,31 @@ The browser continues to use server deadlines for expiration.
 
 ### API client
 
-The [file UUID handoff](handoffs/file-uuids.md) describes the planned API migration. The following section covers the current v2 client.
+Web 2.1.2 requires the [file UUID contract](handoffs/file-uuids.md) for Standard, Secure and
+Reverse Copy. Configure `API_BASE_URL` for a compatible API before deploying.
 
 [StandardApi](src/app/api/standard-api.ts) and [SecureApi](src/app/api/secure-api.ts) extend
 [TransferApi](src/app/api/transfer-api.ts). The shared methods follow the
 [API specification](https://github.com/ricardosaracino/snap-copy-api/blob/main/openapi.yaml).
 See [api.models.ts](src/app/api/api.models.ts) for the request and response types.
 
-| Shared method                                 | Observable result                                   |
-| --------------------------------------------- | --------------------------------------------------- |
-| `createTransfer(uuid)`                        | Sender grant with a write token and expiration time |
-| `checkTransfer(uuid)`                         | Transfer deadline and server time                   |
-| `uploadFileEvents(uuid, payload, writeToken)` | Upload progress and the saved file's metadata       |
-| `listFiles(uuid)`                             | Stored file metadata, including thumbnail paths     |
-| `downloadFileEvents(uuid, slug)`              | Download progress and the final Blob response       |
-| `downloadThumbnail(uuid, slug)`               | Thumbnail Blob                                      |
-| `deleteFile(uuid, slug, writeToken)`          | `undefined` after file deletion                     |
+| Shared method                                    | Observable result                                   |
+| ------------------------------------------------ | --------------------------------------------------- |
+| `createTransfer(uuid)`                           | Sender grant with a write token and expiration time |
+| `checkTransfer(uuid)`                            | Transfer deadline and server time                   |
+| `uploadFileEvents(uuid, payload, writeToken)`    | Upload progress and the saved file's metadata       |
+| `listFiles(uuid)`                                | Stored file metadata, including thumbnail paths     |
+| `downloadFileEvents(transferUuid, fileUuid)`     | Download progress and the final Blob response       |
+| `downloadThumbnail(transferUuid, fileUuid)`      | Thumbnail Blob                                      |
+| `deleteFile(transferUuid, fileUuid, writeToken)` | `undefined` after file deletion                     |
 
-`StandardApi.thumbnailUrl(path)` resolves either thumbnail size from the listing.
+`StandardApi.thumbnailUrl(transferUuid, fileUuid, large)` builds the Standard preview URL.
+Omit `large` for a small thumbnail or pass `true` for a large preview.
 `SecureApi.getManifest(uuid)` reads the manifest and `publishManifest(uuid, manifest, writeToken)`
 saves it. [EmailApi](src/app/api/email-api.ts) handles `sendSupportEmail(request)` on every route.
 
-Requests start when you subscribe to their Observables. Use the original UUID as the transfer
-identifier. For ordinary shares the first upload calls `PUT /api/v2/transfer/:uuid` for Standard Share
+Requests start when you subscribe to their Observables. For ordinary shares the first upload
+calls `PUT /api/v2/transfer/:uuid` for Standard Share
 or `PUT /api/v2/secure/transfer/:uuid` for Secure Share.
 Both modes send an empty request body and receive `{ expiresAt, writeToken }` in the body.
 The [sender signal](src/app/upload/sender-signal.ts) keeps the token in memory for one transfer.
@@ -684,9 +692,12 @@ The HTTP client adds `Authorization: Bearer <writeToken>` to file uploads, manif
 and deletions. Reverse Copy creates the transfer with `POST /api/v2/receive` and uses the same
 token for receive status, event tickets and stopping writes. Download requests, download
 links and their QR codes omit the token.
-Use the file's `slug` unchanged for downloads, previews and deletions. Standard Share
-returns the display name in `filename`. Secure Share returns the encrypted name in both
-fields. The worker decrypts the display name locally and leaves the slug unchanged.
+
+The API returns the file UUID in `uuid`. Use the transfer UUID and file UUID together for
+`GET /download/:transferUuid/:fileUuid`, `GET /thumbnail/:transferUuid/:fileUuid` and
+deletion. Secure Copy adds the `/secure` prefix. Only Standard Copy supports
+`GET /thumbnail/large/:transferUuid/:fileUuid`. A failed lookup stays in the same mode
+and uses the same identifiers on retry.
 
 The [shared expiration timer](src/app/transfer/transfer-expiry-signal.ts) tracks `Transfer-Expires-At` on
 successful transfer responses. The UI waits for a successful final response to each write,
@@ -700,13 +711,12 @@ verify access due to an invalid response, network error or a 10-second timeout.
 A missing file or preview alone never ends a transfer.
 
 A successful upload returns one `FileResponse`. Recipients get a `ListFilesResponse` with
-the same objects in its `files` array. Each file has a `slug`, a `filename`, its stored
+the same objects in its `files` array. Each file has a `uuid`, a `filename`, its stored
 `size` in bytes, an `expiresAt` timestamp and nullable
-`thumbnailUrl` and `thumbnailLargeUrl` paths. The app rejects empty slugs and
-characters outside the unpadded Base64URL alphabet in upload responses and file listings.
-The page adds the configured API base URL to the start of thumbnail paths. Thumbnail URLs
-stay the same when a file is replaced. The server sends `Cache-Control: no-store` so the preview
-can still update.
+`thumbnailUrl` and `thumbnailLargeUrl` paths. Web rejects missing or malformed file UUIDs
+and listings with duplicate UUIDs. Preview paths indicate availability. Web builds each
+request from the configured base URL and the two UUIDs. Standard Copy displays `filename`
+directly. Secure Copy keeps the encrypted `filename` for the worker.
 
 Standard uploads send the original `File` under the multipart field `file`. Secure uploads send
 an encrypted Blob under `file` and an optional encrypted `thumbnail`. Both modes support empty
@@ -715,13 +725,12 @@ originals. Let the browser set the multipart boundary. The app configures `HttpC
 that file in the API. The picker filters out duplicate display names.
 
 Downloads keep the `Content-Disposition` and `Content-Length` headers. The calling code handles
-saving the Blob. To delete a file, the client sends `DELETE /upload/:uuid/:slug` under the
+saving the Blob. To delete a file, the client sends `DELETE /upload/:transferUuid/:fileUuid` under the
 current mode's API base URL with no body. A successful deletion returns HTTP 204. Missing files
 and repeated deletions return HTTP 404. **Delete all** sends one request per completed upload,
 one at a time, and leaves the transfer open for new uploads. Uploading, replacing or deleting
 files requires an active write token. Reverse Copy includes it in the private upload link.
 
-The client checks file lists for unique slugs and valid metadata before displaying them.
 HTTP errors arrive as Angular `HttpErrorResponse` values. Uploads may include an optional
 machine-readable `code` in a JSON error body. Display only local messages and keep server
 text, Blob contents and proxy responses out of the UI.
@@ -866,14 +875,11 @@ The build copies the guide to `dist/snap-copy-web/browser/llms.txt`.
 
 ## Build and deployment
 
-Deploy this web build with an API that returns `slug` in both upload responses and file
-listings. Coordinate the rollout and rollback because older clients expect a different field.
-Existing links and stored files keep the same identifiers.
-
-For the 2.0.0 upgrade, plan a coordinated switch with the matching API and Nginx configuration.
-Stop new transfers and let existing transfers expire before switching formats. Check the
-[compatibility requirements](https://github.com/ricardosaracino/snap-copy-ops#production-layout),
-confirm the build uses `API_BASE_URL=/api/v2` and run the [project checks](#commands-and-checks).
+Before deploying Web 2.1.2, run the [project checks](#commands-and-checks) and verify the
+[file UUID contract](handoffs/file-uuids.md#rollout-and-acceptance) at the configured `API_BASE_URL`.
+Check the [production routing](https://github.com/ricardosaracino/snap-copy-ops#production-layout)
+and keep older clients on a compatible API. If you roll back, restore the Web build and API
+routing together. Transfer links, QR codes and the Secure Copy v2 format stay the same.
 
 `npm run build` writes the production static site to `dist/snap-copy-web/browser/`.
 The `postbuild` step runs [validate-csp.mjs](scripts/validate-csp.mjs). It checks all three HTML

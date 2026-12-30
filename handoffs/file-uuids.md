@@ -2,10 +2,7 @@
 
 [Web handoffs](README.md) · [File contract](https://github.com/ricardosaracino/snap-copy-proposal/blob/main/HTTP.md#file-uuids) · [API storage](https://github.com/ricardosaracino/snap-copy-api/blob/main/handoffs/sqlite-wal.md#file-uuids) · [Migration tests](https://github.com/ricardosaracino/snap-copy-proposal/blob/main/TESTING.md#sqlite-wal-recovery)
 
-**Proposed migration for Standard, Secure and Reverse Copy.** Keep the existing Angular
-components and shared transfer services. The API assigns one UUID to each published file.
-Use it for requests and gallery identity. Keep the original or encrypted filename separate.
-The Web app needs no SQLite dependency.
+**Implemented in Web 2.1.2 for Standard, Secure and Reverse Copy.**
 
 ## Contract
 
@@ -16,59 +13,62 @@ The Web app needs no SQLite dependency.
 | Standard `filename` | Display and save name, subject to existing safe-name checks                                    |
 | Secure `filename`   | Encrypted name for local name decryption and the existing file and preview encryption contexts |
 
-In [api.models.ts](../src/app/api/api.models.ts) replace `FileResponse.slug` with `uuid` for
-the new contract. Share UUID validation across upload responses and listings. Reject missing,
-malformed or repeated file UUIDs in a listing. Preserve the existing size, expiry and preview
-validation. Use `transferUuid` and `fileUuid` for arguments where both appear.
+The API assigns a new file UUID for each successful publication. Web normalizes UUIDs to
+lowercase and rejects missing or malformed identifiers and duplicate UUIDs in a listing.
+See [api.models.ts](../src/app/api/api.models.ts) and the [HTTP client](../src/app/api/transfer-api.ts).
 
-In [transfer-api.ts](../src/app/api/transfer-api.ts) keep the shared methods for both modes.
-Build original, preview and single-file delete requests with the transfer and file UUIDs.
-Use the corresponding `/secure` routes for Secure Copy. Keep the existing authorization rules.
-Never derive a URL from `filename` or substitute a file UUID into a transfer link.
+| Operation                      | Path relative to the mode's API base URL       |
+| ------------------------------ | ---------------------------------------------- |
+| Publish a file                 | `POST /upload/:transferUuid`                   |
+| Read the listing               | `GET /download/:transferUuid`                  |
+| Fetch the original             | `GET /download/:transferUuid/:fileUuid`        |
+| Fetch a thumbnail              | `GET /thumbnail/:transferUuid/:fileUuid`       |
+| Fetch a large Standard preview | `GET /thumbnail/large/:transferUuid/:fileUuid` |
+| Delete one file                | `DELETE /upload/:transferUuid/:fileUuid`       |
 
-## Send and delete
+Secure Copy adds `/secure` to the configured base URL. The upload and delete requests require
+the sender's write token. File reads use the two UUIDs. A failed lookup stays in the same
+mode and never falls back to a filename.
 
-1. In [sender-signal.ts](../src/app/upload/sender-signal.ts) preserve the exact multipart
-   name and staged Secure payload through retries. The file UUID is unknown until the API
-   replies. Compare the returned Secure `filename` with the submitted encrypted name.
-2. In [upload-signal.ts](../src/app/upload/upload-signal.ts) keep local queue identity until
-   publication. Validate and store the server UUID on success. Use that UUID for individual
-   removal and file requests made by **Delete all**. Keep whole-transfer deletion separate.
-3. If publication replaces the same stored name, only the current UUID remains available.
-   A delayed delete or stale response must never remove a replacement. Preserve existing
-   cancellation, retry and manifest publication behaviour.
+## Uploads and replacements
 
-## Receive and decrypt
+The [sender](../src/app/upload/sender-signal.ts) keeps the original multipart name and any
+encrypted payload across retries. It checks that the API returns the submitted encrypted
+name. The [upload queue](../src/app/upload/upload-signal.ts) keeps the local file until
+publication and associates the returned UUID with that upload.
 
-- In [download-signal.ts](../src/app/download/download-signal.ts) key rows, progress, selection,
-  preview lookups and save results by file UUID within the transfer. Update the
-  [template tracking key](../src/app/download/download.html) and reconcile manual and
-  [Reverse Copy refreshes](../src/app/download/receive-signal.ts) consistently.
-- Preserve unchanged rows. A new UUID means a new file even when the name, size and expiry
-  are identical. Revoke obsolete object URLs and ignore stale preview or download completions.
-  Keep new arrivals outside an active batch.
-- In [secure-types.ts](../src/app/secure/secure-types.ts) distinguish the encrypted filename
-  from the request identifier. Update [secure-session-signal.ts](../src/app/secure/secure-session-signal.ts)
-  and [secure.worker.ts](../src/app/secure/secure.worker.ts) to pass encrypted names to the
-  worker. Keep the encrypted value available after producing the display name.
-- In [secure-crypto.ts](../src/app/secure/secure-crypto.ts) preserve the existing bytes used
-  to authenticate the name, original and preview. The encrypted name remains part of the v2
-  cryptographic context. Do not replace it with a UUID or change the transfer manifest.
+When the API replaces a stored name, the upload page drops the previous row and releases
+its preview. **Delete all** removes completed uploads individually by UUID and leaves the
+transfer open. A delayed deletion for an older upload cannot delete its replacement.
+
+## Refreshes and Secure Copy
+
+The [download list](../src/app/download/download.html) tracks each row by file UUID.
+[Reverse Copy](../src/app/download/receive-signal.ts) waits for the current batch to finish
+before applying a refresh. The [download signal](../src/app/download/download-signal.ts)
+keeps unchanged rows in server order. A different UUID resets the preview, selection and save
+status even when the filename, size and expiration match. A changed list also closes any
+open repeat-download confirmation.
+
+The [Secure Copy session](../src/app/secure/secure-session-signal.ts) passes the encrypted
+name to the [worker](../src/app/secure/secure.worker.ts) even after the display name is
+available. The [v2 format](../README.md#secure-share-v2-format) still uses the encrypted
+name to authenticate the file and its preview. The manifest format stays the same.
 
 ## Rollout and acceptance
 
-Use the [versioned client transition](https://github.com/ricardosaracino/snap-copy-proposal/blob/main/HTTP.md#client-transition).
-Keep legacy handling isolated while the current API is active. Select the contract explicitly.
-A failed UUID lookup cannot fall back to a name-based request or a different sharing mode.
+Configure `API_BASE_URL` for the [compatible API version](https://github.com/ricardosaracino/snap-copy-proposal/blob/main/HTTP.md#client-transition).
+Verify that uploads and listings return the same UUID for a file and that replacing it
+issues a new UUID. Older clients need a compatible route during the transition.
 
-- Update the [API tests](../src/app/api/transfer-api.spec.ts) and [upload tests](../src/app/upload/upload-signal.spec.ts)
-  for distinct transfer and file UUIDs, malformed IDs, duplicate rows, retry, expiry,
-  authorization and stale deletion. Assert exact paths and unchanged multipart names.
-- Exercise [download](../src/app/download/download-signal.spec.ts) and
-  [receive](../src/app/download/receive-signal.spec.ts) refreshes during a save, including
-  equal-size replacement, old preview responses and reconnects.
-- Use the existing [Secure fixtures](../src/app/secure/secure-crypto.spec.ts) to verify that
-  unchanged encrypted names, originals and previews work with unrelated UUIDs. Reject
-  mismatched encrypted names and wrong keys.
-- Run `npm run check` when implementing. Verify Web uploads on Android and Windows, Windows
-  uploads on Web and phone-to-PC Reverse Copy in both modes before rollout.
+Run `npm run check` for the Web checks. The following suites cover the migration.
+
+- [API requests](../src/app/api/transfer-api.spec.ts) and [uploads](../src/app/upload/upload-signal.spec.ts)
+  cover URL construction, authorization, UUID validation, retries, expiry and stale deletions.
+- [Downloads](../src/app/download/download-signal.spec.ts) and [receiving](../src/app/download/receive-signal.spec.ts)
+  cover replacements, preview cleanup, reconnects and updates during a save.
+- [Secure fixtures](../src/app/secure/secure-crypto.spec.ts) cover the existing encrypted
+  names, files and previews with independent file UUIDs.
+
+Before rollout, check Web uploads on Android and Windows, Windows uploads on Web and
+phone-to-PC Reverse Copy in both modes with the matching API.

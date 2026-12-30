@@ -1,10 +1,10 @@
-import { HttpEventType, HttpHeaderResponse, HttpHeaders, HttpRequest } from '@angular/common/http';
+import { HttpEventType, HttpHeaderResponse, HttpHeaders } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting, TestRequest } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { FileUpload } from '@openng/optimus-ui/fileupload';
 import { environmentFixture } from '../api/test/environment';
-import { mockSender, slugFor, uploadResponse } from '../api/test/sender';
+import { flushUpload, mockSender, uploadedName, uploadResponse } from '../api/test/sender';
 import { TransferApi } from '../api/transfer-api';
 import { appConfig } from '../app.config';
 import {
@@ -19,7 +19,9 @@ import { Upload } from './upload';
 
 const { uuidv4 } = vi.hoisted(() => ({ uuidv4: vi.fn<() => string>() }));
 
-vi.mock('uuid', () => ({ v4: uuidv4 }));
+vi.mock('uuid', () =>
+  vi.importActual<typeof import('uuid')>('uuid').then((api) => Object.assign({}, api, { v4: uuidv4 })),
+);
 
 describe('Upload', () => {
   const uuid = '00000000-0000-4000-8000-000000000001';
@@ -28,8 +30,10 @@ describe('Upload', () => {
   let element: HTMLElement;
   let uploader: FileUpload;
   let http: HttpTestingController;
+  const published = new Map<string, string>();
 
   beforeEach(async () => {
+    published.clear();
     mockSender();
     uuidv4.mockReset().mockReturnValue(uuid);
     await TestBed.configureTestingModule({
@@ -193,15 +197,13 @@ describe('Upload', () => {
     expectStatus('1 of 1 file uploaded · 0 failed');
     expectRemoveButton(file.name, { loading: true, disabled: true });
     expect(shareButton().disabled).toBe(true);
-    http
-      .expectOne({ method: 'DELETE', url: `/api/v2/upload/${uuid}/YS50eHQ` })
-      .error(new ProgressEvent('error'));
+    deleteRequest('a.txt').error(new ProgressEvent('error'));
     await fixture.whenStable();
     expectStatus('1 of 1 file uploaded · 0 failed');
     expectRemoveButton(file.name, { loading: false, disabled: false });
     expect(shareButton().disabled).toBe(false);
     await confirmDeletion(removeButton(file.name), 'Delete');
-    http.expectOne({ method: 'DELETE', url: `/api/v2/upload/${uuid}/YS50eHQ` }).flush(null);
+    deleteRequest('a.txt').flush(null);
     await fixture.whenStable();
     expect(shareButton().textContent?.trim()).toBe('Standard share');
     expect(shareButton().disabled).toBe(true);
@@ -348,14 +350,9 @@ describe('Upload', () => {
     },
   );
 
-  function uploadedName(request: HttpRequest<unknown>): string | undefined {
-    const file = request.body instanceof FormData ? request.body.get('file') : null;
-    return file instanceof File ? file.name : undefined;
-  }
-
   function succeedRequest(request: TestRequest, expiresAt?: string): void {
-    const file = (request.request.body as FormData).get('file') as File;
-    request.flush(uploadResponse(file, expiresAt));
+    const saved = flushUpload(request, expiresAt);
+    published.set(saved.filename, saved.uuid);
   }
 
   function uploadRequest(name: string): TestRequest {
@@ -367,10 +364,10 @@ describe('Upload', () => {
     );
   }
 
-  function deleteRequest(file: File): TestRequest {
+  function deleteRequest(name: string): TestRequest {
     const request = http.expectOne({
       method: 'DELETE',
-      url: `/api/v2/upload/${uuid}/${slugFor(file)}`,
+      url: `/api/v2/upload/${uuid}/${published.get(name)}`,
     });
     expect(request.request.headers.get('Authorization')).toBe('Bearer ' + 'a'.repeat(43));
     return request;
@@ -821,6 +818,27 @@ describe('Upload', () => {
     expect(createObjectUrl).toHaveBeenCalledOnce();
   });
 
+  it('retires the old row and preview when the API replaces the same stored file', async () => {
+    let nextUrl = 0;
+    const { revoke } = mockObjectUrls(() => `blob:preview-${++nextUrl}`);
+    const first = new File(['a'], 'Photo.png', { type: 'image/png' });
+    const replacement = new File(['b'], 'photo.png', { type: 'image/png' });
+    select(first, replacement);
+    uploadRequest(first.name).flush({ ...uploadResponse(first), filename: 'photo.png' });
+    succeed(replacement);
+    await fixture.whenStable();
+
+    expect(displayedFileGroups()).toEqual([[replacement.name]]);
+    expect(uploader.uploadedFiles).toEqual([replacement]);
+    expect(revoke).toHaveBeenCalledExactlyOnceWith('blob:preview-1');
+    expect(fileRow(replacement.name).querySelector('img')?.src).toBe('blob:preview-2');
+    await confirmDeletion(removeButton(replacement.name), 'Delete');
+    deleteRequest(replacement.name).flush(null);
+    await fixture.whenStable();
+    expect(displayedFileGroups()).toEqual([]);
+    expect(revoke).toHaveBeenNthCalledWith(2, 'blob:preview-2');
+  });
+
   it('releases duplicate, replaced, removed and remaining previews without regenerating them on upload', async () => {
     let nextUrl = 0;
     const { create, revoke } = mockObjectUrls(() => `blob:preview-${++nextUrl}`);
@@ -846,13 +864,13 @@ describe('Upload', () => {
     await fixture.whenStable();
     expect(revoke).toHaveBeenNthCalledWith(3, 'blob:preview-4');
     await confirmDeletion(removeButton(first.name), 'Delete');
-    http.expectOne(`/api/v2/upload/${uuid}/YS5wbmc`).error(new ProgressEvent('error'));
+    deleteRequest('a.png').error(new ProgressEvent('error'));
     await fixture.whenStable();
     expect(revoke).toHaveBeenCalledTimes(3);
     expect(fileRow(first.name).querySelector('img')?.src).toBe('blob:preview-3');
 
     await confirmDeletion(removeButton(first.name), 'Delete');
-    http.expectOne(`/api/v2/upload/${uuid}/YS5wbmc`).flush(null);
+    deleteRequest('a.png').flush(null);
     expect(revoke).toHaveBeenNthCalledWith(4, 'blob:preview-3');
     fixture.destroy();
     expect(revoke).toHaveBeenNthCalledWith(5, 'blob:preview-5');
@@ -1746,7 +1764,7 @@ describe('Upload', () => {
       expect(button.querySelector('.p-button-loading-icon')).not.toBeNull();
       expect(chooseButton().disabled).toBe(true);
       expect(shareButton().disabled).toBe(true);
-      const deletion = deleteRequest(file);
+      const deletion = deleteRequest(file.name);
       http.expectNone(() => true);
       deletion.flush(null, { status: 204, statusText: 'No Content' });
       rows.pop();
@@ -1786,7 +1804,7 @@ describe('Upload', () => {
     expect(uploader.files).toEqual([failed]);
     expectUploadFailure(failed.name);
     expect(retryButton()?.disabled).toBe(true);
-    deleteRequest(completed).flush(null, { status: 404, statusText: 'Not Found' });
+    deleteRequest(completed.name).flush(null, { status: 404, statusText: 'Not Found' });
     await fixture.whenStable();
     expect(uploader.files).toEqual([]);
     expect(uploader.uploadedFiles).toEqual([]);
@@ -1819,14 +1837,14 @@ describe('Upload', () => {
     succeed(a, b);
     await fixture.whenStable();
     await confirmDeletion(deleteAllButton()!, 'Delete all');
-    deleteRequest(b).flush(null, { status: 500, statusText: 'Server Error' });
-    deleteRequest(a).flush(null);
+    deleteRequest(b.name).flush(null, { status: 500, statusText: 'Server Error' });
+    deleteRequest(a.name).flush(null);
     await fixture.whenStable();
     expect(displayedFileGroups()).toEqual([[b.name]]);
     expectUploadErrors('Some files could not be deleted. Try again.');
     expect(shareButton().disabled).toBe(false);
     await confirmDeletion(deleteAllButton()!, 'Delete all');
-    deleteRequest(b).flush(null);
+    deleteRequest(b.name).flush(null);
     await fixture.whenStable();
     expectUploadErrors();
     expect(displayedFileGroups()).toEqual([]);
@@ -1839,7 +1857,7 @@ describe('Upload', () => {
     succeed(a, b);
     await fixture.whenStable();
     await confirmDeletion(deleteAllButton()!, 'Delete all');
-    const active = deleteRequest(b);
+    const active = deleteRequest(b.name);
     uuidv4.mockReturnValue(nextUuid);
     window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
     await fixture.whenStable();
@@ -1859,7 +1877,7 @@ describe('Upload', () => {
     await fixture.whenStable();
 
     await confirmDeletion(removeButton(first.name), 'Delete');
-    const deletion = http.expectOne({ method: 'DELETE', url: `/api/v2/upload/${uuid}/YS50eHQ` });
+    const deletion = deleteRequest('a.txt');
     await fixture.whenStable();
 
     expect(uploader.uploadedFiles).toEqual([first, second]);
@@ -1896,13 +1914,9 @@ describe('Upload', () => {
     expectStatus('1 of 2 files uploaded · 1 failed');
   });
 
-  it.each([
-    { name: 'a.txt', encoded: 'YS50eHQ' },
-    { name: 'b.txt', encoded: 'Yi50eHQ' },
-    { name: 'c.txt', encoded: 'Yy50eHQ' },
-  ])(
-    'keeps date order while deleting $name and allows retry on failure',
-    async ({ name, encoded }) => {
+  it.each(['a.txt', 'b.txt', 'c.txt'])(
+    'keeps date order while deleting %s and allows retry on failure',
+    async (name) => {
       const earlier = new File([], 'earlier.txt', { lastModified: 0 });
       select(earlier);
       succeed(earlier);
@@ -1923,7 +1937,7 @@ describe('Upload', () => {
 
       await confirmDeletion(removeButton(name), 'Delete');
       expect(uploader.uploadedFiles).toEqual(completed);
-      const deletion = http.expectOne({ method: 'DELETE', url: `/api/v2/upload/${uuid}/${encoded}` });
+      const deletion = deleteRequest(name);
       await fixture.whenStable();
       expect(displayedFileGroups()).toEqual([displayed]);
       expectRemoveButton(name, { loading: true, disabled: true });
@@ -1947,7 +1961,7 @@ describe('Upload', () => {
       expect(uploader.uploadedFiles).toEqual(completed);
 
       await confirmDeletion(removeButton(name), 'Delete');
-      http.expectOne({ method: 'DELETE', url: `/api/v2/upload/${uuid}/${encoded}` }).flush(null, {
+      deleteRequest(name).flush(null, {
         status: 204,
         statusText: 'No Content',
       });
@@ -1970,7 +1984,7 @@ describe('Upload', () => {
       await fixture.whenStable();
 
       await confirmDeletion(removeButton(original.name), 'Delete');
-      http.expectOne(`/api/v2/upload/${uuid}/YS50eHQ`).flush(null, {
+      deleteRequest('a.txt').flush(null, {
         status,
         statusText: status === 204 ? 'No Content' : 'Not Found',
       });
@@ -2008,7 +2022,7 @@ describe('Upload', () => {
 
       await confirmDeletion(removeButton(original.name), status === 'uploaded' ? 'Delete' : 'Remove');
       if (status === 'uploaded') {
-        http.expectOne({ method: 'DELETE', url: `/api/v2/upload/${uuid}/YS50eHQ` }).flush(null);
+        deleteRequest('a.txt').flush(null);
       }
       await fixture.whenStable();
       expect(displayedFileGroups()).toEqual([['b.txt']]);

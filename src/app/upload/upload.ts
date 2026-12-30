@@ -230,12 +230,9 @@ export class Upload {
           }
         : { action: 'delete-all', count: files.length, uploaded: this.upload.results().length }),
       opener: event.currentTarget,
+      isCurrent: () =>
+        files === this.displayFiles() && !this.upload.uploading() && !this.upload.deleting(),
       accept: () => {
-
-        // A confirmation only applies to the list shown when the dialog opened.
-        if (files !== this.displayFiles() || this.upload.uploading() || this.upload.deleting()) {
-          return;
-        }
 
         if (file) {
           this.remove(event, file);
@@ -258,12 +255,7 @@ export class Upload {
         return;
       }
 
-      if (this.removeFromQueue(file)) {
-        this.removeRow(file);
-        this.fileUpload().cd.markForCheck();
-      } else {
-        this.syncAfterDeletion();
-      }
+      this.removeDeletedFile(file);
     });
   }
 
@@ -275,7 +267,7 @@ export class Upload {
       this.deleteError.set(null);
 
       this.upload.deleteUploadedFile(file).subscribe({
-        next: () => this.syncAfterDeletion(),
+        next: () => this.removeDeletedFile(file),
         error: () => this.deleteError.set('file'),
       });
 
@@ -337,38 +329,24 @@ export class Upload {
     this.previews.clear();
   }
 
-  private removeFromQueue(file: File): boolean {
-
-    const files = this.fileUpload().files;
+  private removeFromList(files: File[], file: File): void {
 
     const index = files.indexOf(file);
 
-    if (index === -1) {
-      return false;
+    if (index >= 0) {
+      files.splice(index, 1);
     }
-
-    files.splice(index, 1);
-
-    return true;
   }
 
-  private syncAfterDeletion(): void {
+  private removeDeletedFile(file: File): void {
 
     const uploader = this.fileUpload();
 
-    uploader.uploadedFiles = this.upload.results().map((result) => result.file);
+    this.removeFromList(uploader.files, file);
+    this.removeFromList(uploader.uploadedFiles, file);
+    this.removeRow(file);
 
     uploader.cd.markForCheck();
-
-    const remaining = new Set([...uploader.files, ...uploader.uploadedFiles]);
-
-    this.displayFiles.update((files) => files.filter((item) => remaining.has(item)));
-
-    for (const preview of this.previews.keys()) {
-      if (!remaining.has(preview)) {
-        this.releasePreview(preview);
-      }
-    }
   }
 
   private trackUploads(outcomes: Observable<UploadOutcome>): void {
@@ -383,7 +361,7 @@ export class Upload {
 
       const { file } = outcome;
 
-      this.removeFromQueue(file);
+      this.removeFromList(uploader.files, file);
 
       if (outcome.status === 'rejected') {
         this.removeRow(file);
@@ -392,6 +370,11 @@ export class Upload {
           { filename: file.name, message: outcome.message },
         ]);
       } else {
+        if (outcome.replaced && outcome.replaced !== file) {
+          this.removeFromList(uploader.uploadedFiles, outcome.replaced);
+          this.removeRow(outcome.replaced);
+        }
+
         uploader.uploadedFiles.push(file);
       }
 

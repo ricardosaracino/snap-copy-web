@@ -5,6 +5,7 @@ import {
   dialogButton,
   dismissalActions,
   dismissDialog,
+  expectEmptySupportForm,
   fillSupport,
   supportDialog,
   supportInput,
@@ -188,11 +189,7 @@ describe('SupportDialog', () => {
 
     dialogButton(dialog, 'Close').click();
     await fixture.whenStable();
-    const reopened = await openSupport();
-    expect(reopened.querySelectorAll('[role="alert"]')).toHaveLength(0);
-    expect(supportInput('from').value).toBe('');
-    expect(supportInput('subject').value).toBe('');
-    expect(supportInput('body').value).toBe('');
+    expectEmptySupportForm(await openSupport());
   });
 
   it('cancels an active send when destroyed', async () => {
@@ -222,12 +219,7 @@ describe('SupportDialog', () => {
       expect(supportDialog()).toBeNull();
       expect(document.activeElement).toBe(opener);
       const reopened = await openSupport();
-      expect(supportInput('from').value).toBe('');
-      expect(supportInput('subject').value).toBe('');
-      expect(supportInput('body').value).toBe('');
-      expect(reopened.querySelectorAll('[role="alert"]')).toHaveLength(0);
-      expect(reopened.querySelector('form')!.classList.contains('ng-submitted')).toBe(false);
-      expect(reopened.querySelector('form')!.classList.contains('ng-pristine')).toBe(true);
+      expectEmptySupportForm(reopened);
       expect(supportInput('subject').getAttribute('aria-invalid')).toBe('false');
       expect(supportInput('body').getAttribute('aria-invalid')).toBe('false');
     },

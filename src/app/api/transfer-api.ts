@@ -1,12 +1,13 @@
-import { HttpClient, HttpEvent, HttpHeaders } from '@angular/common/http';
+import { HttpClient, HttpEvent, HttpEventType, HttpHeaders } from '@angular/common/http';
 import { inject } from '@angular/core';
 import { map, Observable } from 'rxjs';
 import {
   FileResponse,
   isGrant,
   ListFilesResponse,
+  readFile,
   readFileList,
-  Slug,
+  readFileUuid,
   TransferGrant,
   UploadPayload,
 } from './api.models';
@@ -75,11 +76,24 @@ export abstract class TransferApi {
       body.append('thumbnail', thumbnail, filename);
     }
 
-    return this.http.post<FileResponse>(this.url('upload', uuid), body, {
-      observe: 'events',
-      reportUploadProgress: true,
-      headers: writeHeaders(writeToken),
-    });
+    return this.http
+      .post<FileResponse>(this.url('upload', uuid), body, {
+        observe: 'events',
+        reportUploadProgress: true,
+        headers: writeHeaders(writeToken),
+      })
+      .pipe(
+        map((event) => {
+
+          if (event.type !== HttpEventType.Response) {
+            return event;
+          }
+
+          const body = readFile(event.body);
+
+          return body === event.body ? event : event.clone({ body });
+        }),
+      );
   }
 
   listFiles(uuid: string): Observable<ListFilesResponse> {
@@ -87,24 +101,26 @@ export abstract class TransferApi {
     return this.http.get<ListFilesResponse>(this.url('download', uuid)).pipe(map(readFileList));
   }
 
-  downloadFileEvents(uuid: string, slug: Slug): Observable<HttpEvent<Blob>> {
+  downloadFileEvents(transferUuid: string, fileUuid: string): Observable<HttpEvent<Blob>> {
 
-    return this.http.get(this.url('download', uuid, slug), {
+    return this.http.get(this.url('download', transferUuid, readFileUuid(fileUuid)), {
       observe: 'events',
       responseType: 'blob',
       reportDownloadProgress: true,
     });
   }
 
-  downloadThumbnail(uuid: string, slug: Slug): Observable<Blob> {
+  downloadThumbnail(transferUuid: string, fileUuid: string): Observable<Blob> {
 
-    return this.http.get(this.url('thumbnail', uuid, slug), { responseType: 'blob' });
+    return this.http.get(this.url('thumbnail', transferUuid, readFileUuid(fileUuid)), {
+      responseType: 'blob',
+    });
   }
 
-  deleteFile(uuid: string, slug: Slug, writeToken: string): Observable<void> {
+  deleteFile(transferUuid: string, fileUuid: string, writeToken: string): Observable<void> {
 
     return this.http
-      .delete<void>(this.url('upload', uuid, slug), {
+      .delete<void>(this.url('upload', transferUuid, readFileUuid(fileUuid)), {
         headers: writeHeaders(writeToken),
       })
       .pipe(map(() => undefined));

@@ -6,7 +6,7 @@ import { API_BASE_URL } from './api-base-url';
 import { FileResponse, ListFilesResponse } from './api.models';
 import { SecureApi } from './secure-api';
 import { StandardApi } from './standard-api';
-import { uploadResponse } from './test/sender';
+import { fileUuid as fixtureUuid, uploadResponse } from './test/sender';
 import { TransferApi } from './transfer-api';
 
 function readBytes(blob: Blob): Promise<Uint8Array> {
@@ -24,11 +24,11 @@ describe.each([
 ])('TransferApi /api/v2$prefix', ({ client, prefix }) => {
   const base = '/api/v2' + prefix;
   const uuid = '00000000-0000-4000-8000-000000000001';
-  const slug = 'cmVwb3J0LnBkZg';
+  const fileUuid = fixtureUuid(42);
 
   const writeToken = 'a'.repeat(43);
   const fileErrors = [
-    { statusCode: 400, message: 'Invalid Base64URL slug', error: 'Bad Request' },
+    { statusCode: 400, message: 'Invalid file UUID', error: 'Bad Request' },
     { statusCode: 404, message: 'File not found', error: 'Not Found' },
     { statusCode: 500, message: 'Internal server error' },
   ];
@@ -92,10 +92,10 @@ describe.each([
   it('keeps reads anonymous even after an authenticated write', async () => {
     const http = TestBed.inject(HttpTestingController);
     const api = TestBed.inject(TransferApi);
-    const deleted = firstValueFrom(api.deleteFile(uuid, slug, writeToken));
+    const deleted = firstValueFrom(api.deleteFile(uuid, fileUuid, writeToken));
     const deletion = http.expectOne({
       method: 'DELETE',
-      url: `${base}/upload/${uuid}/${slug}`,
+      url: `${base}/upload/${uuid}/${fileUuid}`,
     });
     expect(deletion.request.headers.get('Authorization')).toBe('Bearer ' + writeToken);
     deletion.flush(null, { status: 204, statusText: 'No Content' });
@@ -111,17 +111,30 @@ describe.each([
     });
     await expect(check).resolves.toMatchObject({ deadline });
 
-    const thumbnail = firstValueFrom(api.downloadThumbnail(uuid, slug));
-    const get = http.expectOne(base + '/thumbnail/' + uuid + '/' + slug);
+    const thumbnail = firstValueFrom(api.downloadThumbnail(uuid, fileUuid));
+    const get = http.expectOne(base + '/thumbnail/' + uuid + '/' + fileUuid);
     expect(get.request.headers.has('Authorization')).toBe(false);
     const blob = new Blob(['image']);
     get.flush(blob);
     await expect(thumbnail).resolves.toBe(blob);
   });
 
+  it.each([undefined, 'report.pdf', '1234', '../other', 'ffffffff-ffff-ffff-ffff-ffffffffffff'])(
+    'rejects an upload with an invalid file UUID (%j)',
+    async (invalid) => {
+      const api = TestBed.inject(TransferApi);
+      const file = new File(['content'], 'report.pdf');
+      const result = lastValueFrom(api.uploadFileEvents(uuid, { file, filename: file.name }, writeToken));
+      TestBed.inject(HttpTestingController).expectOne(base + '/upload/' + uuid).flush({
+        ...uploadResponse(file), uuid: invalid,
+      });
+      await expect(result).rejects.toThrow('Invalid file UUID.');
+    },
+  );
+
   it('cancels an upload when unsubscribed without issuing another request', () => {
     const http = TestBed.inject(HttpTestingController);
-    const payload = { file: new Blob(), filename: slug };
+    const payload = { file: new Blob(), filename: 'report.pdf' };
     const upload = TestBed.inject(TransferApi).uploadFileEvents(uuid, payload, writeToken).subscribe();
     const pending = http.expectOne({ method: 'POST', url: base + '/upload/' + uuid });
     upload.unsubscribe();
@@ -130,9 +143,9 @@ describe.each([
   });
 
   it.each([
-    { name: 'résumé 北.pdf', slug: 'csOpc3Vtw6kg5YyXLnBkZg', bytes: [0, 1, 128, 255] },
-    { name: 'empty.txt', slug: 'ZW1wdHkudHh0', bytes: [] },
-  ])('uploads $name with its original name and bytes', async ({ name, slug, bytes }) => {
+    { name: 'résumé 北.pdf', bytes: [0, 1, 128, 255] },
+    { name: 'empty.txt', bytes: [] },
+  ])('uploads $name with its original name and bytes', async ({ name, bytes }) => {
     const api = TestBed.inject(TransferApi);
     const http = TestBed.inject(HttpTestingController);
     const file = new File([new Uint8Array(bytes)], name, { type: 'application/octet-stream' });
@@ -152,8 +165,7 @@ describe.each([
     expect(uploadedFile.name).toBe(name);
     expect(Array.from(await readBytes(uploadedFile))).toEqual(bytes);
 
-    const response = uploadResponse(file);
-    expect(response.slug).toBe(slug);
+    const response = { ...uploadResponse(file), uuid: fileUuid };
     request.flush(response);
     await expect(result).resolves.toMatchObject({ type: HttpEventType.Response, body: response });
   });
@@ -162,7 +174,7 @@ describe.each([
     {
       files: [
         {
-          slug: '8J-YgC50eHQ',
+          uuid: fixtureUuid(44),
           filename: '😀.txt',
           size: 0,
           expiresAt: '2026-12-15T14:30:00.000Z',
@@ -170,15 +182,15 @@ describe.each([
           thumbnailLargeUrl: null,
         },
         {
-          slug: 'cGhvdG8ucG5n',
+          uuid: fixtureUuid(45),
           filename: 'photo.png',
           size: 16384,
           expiresAt: '2026-12-15T14:45:12.345Z',
-          thumbnailUrl: `/thumbnail/${uuid}/cGhvdG8ucG5n`,
-          thumbnailLargeUrl: `/thumbnail/large/${uuid}/cGhvdG8ucG5n`,
+          thumbnailUrl: `${prefix}/thumbnail/${uuid}/${fixtureUuid(45)}`,
+          thumbnailLargeUrl: prefix ? null : `/thumbnail/large/${uuid}/${fixtureUuid(45)}`,
         },
         {
-          slug,
+          uuid: fileUuid,
           filename: 'report.pdf',
           size: 5 * 1024 ** 3,
           expiresAt: '2026-12-15T15:00:00.000Z',
@@ -209,13 +221,22 @@ describe.each([
     {},
     { files: 'invalid' },
     { files: [null] },
-    { files: [{ filename: 'missing-slug', size: 5 }] },
-    { files: [{ slug: '  ', filename: 'empty-slug', size: 5 }] },
-    { files: [{ slug: '../other', filename: 'invalid-slug', size: 5 }] },
-    { files: [{ slug, filename: 'invalid-size', size: -1 }] },
+    { files: [{ filename: 'missing-uuid', size: 5 }] },
+    { files: [{ uuid: '  ', filename: 'empty-uuid', size: 5 }] },
+    { files: [{ uuid: '../other', filename: 'invalid-uuid', size: 5 }] },
+    { files: [{ uuid: fileUuid, filename: 'negative-size', size: -1 }] },
+    { files: [{ uuid: fileUuid, filename: 'fractional-size', size: 1.5 }] },
+    { files: [{ uuid: fileUuid, filename: 'invalid-large-preview', size: 5, thumbnailLargeUrl: [] }] },
+    { files: [{ uuid: '00000000-0000-0000-0000-000000000000', filename: 'nil', size: 1 }] },
+    {
+      files: [
+        { uuid: fileUuid, filename: 'first', size: 1 },
+        { uuid: fileUuid.toUpperCase(), filename: 'second', size: 2 },
+      ],
+    },
     {
       files: [{
-        slug,
+        uuid: fileUuid,
         filename: 'invalid-preview',
         size: 5,
         expiresAt: '2030-01-01T00:00:00Z',
@@ -257,8 +278,8 @@ describe.each([
       { type: HttpEventType.UploadProgress, loaded: 50, total: 100 },
     ]);
     expect(complete).not.toHaveBeenCalled();
-    const response = uploadResponse(file);
-    request.flush(response);
+    const response = { ...uploadResponse(file), uuid: fileUuid };
+    request.flush({ ...response, uuid: fileUuid.toUpperCase() });
     expect(events.at(-1)).toMatchObject({ type: HttpEventType.Response, body: response });
     expect(complete).toHaveBeenCalledOnce();
   });
@@ -271,13 +292,13 @@ describe.each([
 
     await expect(result).resolves.toEqual({ files: [] });
 
-    const download = lastValueFrom(api.downloadFileEvents('group%2Fname', slug));
-    http.expectOne(`${base}/download/group%252Fname/${slug}`).flush(new Blob([]));
+    const download = lastValueFrom(api.downloadFileEvents('group%2Fname', fileUuid));
+    http.expectOne(`${base}/download/group%252Fname/${fileUuid}`).flush(new Blob([]));
     await expect(download).resolves.toMatchObject({ type: HttpEventType.Response, status: 200 });
 
-    const deleted = firstValueFrom(api.deleteFile('group%2Fname', slug, writeToken));
+    const deleted = firstValueFrom(api.deleteFile('group%2Fname', fileUuid, writeToken));
     http
-      .expectOne(`${base}/upload/group%252Fname/${slug}`)
+      .expectOne(`${base}/upload/group%252Fname/${fileUuid}`)
       .flush(null, { status: 204, statusText: 'No Content' });
     await expect(deleted).resolves.toBeUndefined();
   });
@@ -289,10 +310,10 @@ describe.each([
     const events: HttpEvent<Blob>[] = [];
     const complete = vi.fn();
     TestBed.inject(TransferApi)
-      .downloadFileEvents(uuid, slug)
+      .downloadFileEvents(uuid, fileUuid)
       .subscribe({ next: (event) => events.push(event), complete });
     const request = TestBed.inject(HttpTestingController).expectOne(
-      `${base}/download/${uuid}/${slug}`,
+      `${base}/download/${uuid}/${fileUuid}`,
     );
 
     expect(request.request.method).toBe('GET');
@@ -326,14 +347,14 @@ describe.each([
   });
 
   it.each(fileErrors)('preserves download event error Blobs with status $statusCode', async (error) => {
-    const result = lastValueFrom(TestBed.inject(TransferApi).downloadFileEvents(uuid, slug));
+    const result = lastValueFrom(TestBed.inject(TransferApi).downloadFileEvents(uuid, fileUuid));
     const blob = new Blob([JSON.stringify(error)], { type: 'application/json' });
     const rejected = expect(result).rejects.toMatchObject({
       status: error.statusCode,
       error: blob,
     });
     TestBed.inject(HttpTestingController)
-      .expectOne(`${base}/download/${uuid}/${slug}`)
+      .expectOne(`${base}/download/${uuid}/${fileUuid}`)
       .flush(blob, {
         status: error.statusCode,
         statusText: error.error ?? 'Internal Server Error',
@@ -343,11 +364,11 @@ describe.each([
   });
 
   it('propagates download event network failures', async () => {
-    const result = lastValueFrom(TestBed.inject(TransferApi).downloadFileEvents(uuid, slug));
+    const result = lastValueFrom(TestBed.inject(TransferApi).downloadFileEvents(uuid, fileUuid));
     const error = new ProgressEvent('error');
     const rejected = expect(result).rejects.toMatchObject({ status: 0, error });
     TestBed.inject(HttpTestingController)
-      .expectOne(`${base}/download/${uuid}/${slug}`)
+      .expectOne(`${base}/download/${uuid}/${fileUuid}`)
       .error(error);
 
     await rejected;
@@ -356,9 +377,9 @@ describe.each([
   it('deletes a file with no request body and emits undefined after HTTP 204', () => {
     const next = vi.fn();
     const complete = vi.fn();
-    TestBed.inject(TransferApi).deleteFile(uuid, slug, writeToken).subscribe({ next, complete });
+    TestBed.inject(TransferApi).deleteFile(uuid, fileUuid, writeToken).subscribe({ next, complete });
     const request = TestBed.inject(HttpTestingController).expectOne(
-      `${base}/upload/${uuid}/${slug}`,
+      `${base}/upload/${uuid}/${fileUuid}`,
     );
 
     expect(request.request.method).toBe('DELETE');
@@ -375,8 +396,8 @@ describe.each([
   });
 
   it.each(fileErrors)('propagates delete errors with status $statusCode', async (error) => {
-    const result = firstValueFrom(TestBed.inject(TransferApi).deleteFile(uuid, slug, writeToken));
-    const url = `${base}/upload/${uuid}/${slug}`;
+    const result = firstValueFrom(TestBed.inject(TransferApi).deleteFile(uuid, fileUuid, writeToken));
+    const url = `${base}/upload/${uuid}/${fileUuid}`;
     const rejected = expect(result).rejects.toMatchObject({ status: error.statusCode, error, url });
     TestBed.inject(HttpTestingController)
       .expectOne(url)
@@ -391,12 +412,12 @@ describe.each([
   it('preserves HTTP 404 when the same file is deleted again', async () => {
     const api = TestBed.inject(TransferApi);
     const http = TestBed.inject(HttpTestingController);
-    const url = `${base}/upload/${uuid}/${slug}`;
-    const first = firstValueFrom(api.deleteFile(uuid, slug, writeToken));
+    const url = `${base}/upload/${uuid}/${fileUuid}`;
+    const first = firstValueFrom(api.deleteFile(uuid, fileUuid, writeToken));
     http.expectOne(url).flush(null, { status: 204, statusText: 'No Content' });
     await expect(first).resolves.toBeUndefined();
 
-    const repeated = firstValueFrom(api.deleteFile(uuid, slug, writeToken));
+    const repeated = firstValueFrom(api.deleteFile(uuid, fileUuid, writeToken));
     const error = { statusCode: 404, message: 'File not found', error: 'Not Found' };
     const rejected = expect(repeated).rejects.toMatchObject({ status: 404, error });
     http.expectOne(url).flush(error, { status: 404, statusText: 'Not Found' });
@@ -472,13 +493,13 @@ describe.each([
 
     await expect(result).resolves.toEqual({ files: [] });
 
-    const download = lastValueFrom(api.downloadFileEvents('group', slug));
-    http.expectOne(`${expected}/download/group/${slug}`).flush(new Blob([]));
+    const download = lastValueFrom(api.downloadFileEvents('group', fileUuid));
+    http.expectOne(`${expected}/download/group/${fileUuid}`).flush(new Blob([]));
     await expect(download).resolves.toMatchObject({ type: HttpEventType.Response, status: 200 });
 
-    const deleted = firstValueFrom(api.deleteFile('group', slug, writeToken));
+    const deleted = firstValueFrom(api.deleteFile('group', fileUuid, writeToken));
     http
-      .expectOne(`${expected}/upload/group/${slug}`)
+      .expectOne(`${expected}/upload/group/${fileUuid}`)
       .flush(null, { status: 204, statusText: 'No Content' });
     await expect(deleted).resolves.toBeUndefined();
   });

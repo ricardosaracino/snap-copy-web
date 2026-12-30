@@ -14,6 +14,7 @@ import { mockClipboard } from '../dialogs/test/dialog';
 import { encryptedSize } from '../secure/secure-types';
 import { TestWorker } from '../secure/test/worker';
 import { TransferEvent, TransferEvents } from '../transfer/transfer-events';
+import { mockBrowserDownloads } from './test/browser-download';
 
 describe.each(['standard', 'secure'])('Reverse Copy in %s mode', (mode) => {
   const secure = mode === 'secure';
@@ -26,6 +27,7 @@ describe.each(['standard', 'secure'])('Reverse Copy in %s mode', (mode) => {
   const target = url + '/' + uuid + '?mode=' + mode;
   const timing = { serverTime: '2026-01-01T00:00:00Z', expiresAt: '2026-01-01T00:10:00Z' };
   const file = new File(['one'], 'one.txt');
+  const storedName = secure ? 'A'.repeat(72) : file.name;
   let events: Subject<TransferEvent>;
   let fixture: ComponentFixture<App>;
   let http: HttpTestingController;
@@ -173,9 +175,10 @@ describe.each(['standard', 'secure'])('Reverse Copy in %s mode', (mode) => {
     Object.defineProperty(input, 'files', { value: Object.assign([file], { item: () => file }) });
     input.dispatchEvent(new Event('change', { bubbles: true }));
     await fixture.whenStable();
-    const saved = uploadResponse(file);
     if (secure) {
-      TestWorker.current.finish('encrypt', { entry: saved, original: file });
+      TestWorker.current.finish('encrypt', {
+        entry: { encryptedName: storedName, size: file.size }, original: file,
+      });
       const manifest = http.expectOne(base + '/manifest/' + uuid);
       expect(manifest.request.headers.get('Authorization')).toBe('Bearer ' + writeToken);
       manifest.flush(null);
@@ -186,7 +189,8 @@ describe.each(['standard', 'secure'])('Reverse Copy in %s mode', (mode) => {
   it('sends selected files immediately using the scanned UUID and write token', async () => {
     const upload = await startScannedUpload();
     expect(upload.request.headers.get('Authorization')).toBe('Bearer ' + writeToken);
-    upload.flush(uploadResponse(file));
+    expect(upload.request.body.get('file').name).toBe(storedName);
+    upload.flush({ ...uploadResponse(file), filename: storedName });
     await fixture.whenStable();
     expect(element.textContent).toContain(file.name);
     expect(TestBed.inject(TransferEvents).watch).not.toHaveBeenCalled();
@@ -207,7 +211,7 @@ describe.each(['standard', 'secure'])('Reverse Copy in %s mode', (mode) => {
     retry()!.click();
     await fixture.whenStable();
     expect(retry()).toBeNull();
-    http.expectOne(base + '/upload/' + uuid).flush(uploadResponse(file));
+    http.expectOne(base + '/upload/' + uuid).flush({ ...uploadResponse(file), filename: storedName });
     await fixture.whenStable();
     expect(retry()).toBeNull();
     expect(element.querySelector('app-transfer-status')?.textContent.trim()).toBe('Uploaded');
@@ -405,11 +409,7 @@ describe.each(['standard', 'secure'])('Reverse Copy in %s mode', (mode) => {
     );
   }
 
-  it('keeps sharing and receiving controls out of the file list before and after expiry', async () => {
-    const now = Date.now();
-    vi.spyOn(Date, 'now').mockReturnValue(now);
-    await receive();
-    const until = formatDate(now + 10 * 60_000, 'mediumTime', 'en-US');
+  async function openListing() {
     events.next({ type: 'snapshot', epoch: 'test', revision: 0 });
     request().flush({ readable: true, ...timing });
     await fixture.whenStable();
@@ -423,10 +423,69 @@ describe.each(['standard', 'secure'])('Reverse Copy in %s mode', (mode) => {
       });
       TestWorker.current.finish('unlock', null);
     }
+  }
+
+  it('waits for the active save on reconnect and resets a same-name replacement', async () => {
+    const browser = mockBrowserDownloads();
+    await receive();
+    await openListing();
+    const listing = base + '/download/' + uuid;
+    const item = {
+      ...uploadResponse(file),
+      filename: storedName,
+      size: secure ? encryptedSize(file.size) : file.size,
+    };
+    http.expectOne(listing).flush({ files: [item] });
+    if (secure) {
+      TestWorker.current.finish('names', [file.name]);
+    }
+    await fixture.whenStable();
+    const row = element.querySelector('li[aria-busy]')!;
+    row.querySelector<HTMLButtonElement>('button[aria-label="Download one.txt"]')!.click();
+    const saving = http.expectOne(listing + '/' + item.uuid);
+    expect(saving.request.headers.has('Authorization')).toBe(false);
+
+    events.next({ type: 'reconnecting', revision: 0 });
+    events.next({ type: 'snapshot', epoch: 'new', revision: 1 });
+    request().flush({ readable: true, ...timing });
+    await fixture.whenStable();
+    http.expectNone(listing);
+    saving.flush(new Blob(['original']));
+    if (secure) {
+      expect(TestWorker.current.jobs[0].data).toMatchObject({
+        entry: { encryptedName: storedName, size: file.size },
+      });
+      TestWorker.current.finish('decrypt', file);
+    }
+    await fixture.whenStable();
+    expect(browser.names).toEqual([file.name]);
+
+    const replacement = { ...item, uuid: crypto.randomUUID() };
+    const addition = { ...item, uuid: crypto.randomUUID(), filename: secure ? 'B'.repeat(72) : 'two.txt' };
+    http.expectOne(listing).flush({ files: [replacement, addition] });
+    if (secure) {
+      TestWorker.current.finish('names', [file.name, 'two.txt']);
+    }
+    await fixture.whenStable();
+    expect(row.isConnected).toBe(false);
+    expect(element.textContent).toContain('0 of 2 files saved');
+    expect(element.textContent).toContain('two.txt');
+    expect(browser.names).toEqual([file.name]);
+    http.expectNone(() => true);
+  });
+
+  it('keeps sharing and receiving controls out of the file list before and after expiry', async () => {
+    const now = Date.now();
+    vi.spyOn(Date, 'now').mockReturnValue(now);
+    await receive();
+    const until = formatDate(now + 10 * 60_000, 'mediumTime', 'en-US');
+    await openListing();
     const received = [file, new File(['two'], 'two.txt')];
-    const files = received.map((item) => {
+    const files = received.map((item, index) => {
       const saved = uploadResponse(item);
-      return secure ? { ...saved, size: encryptedSize(saved.size) } : saved;
+      return secure
+        ? { ...saved, filename: String(index).repeat(72), size: encryptedSize(saved.size) }
+        : saved;
     });
     const listing = base + '/download/' + uuid;
     http.expectOne(listing).flush({ files });

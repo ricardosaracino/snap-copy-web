@@ -1,10 +1,4 @@
-/** An opaque, unpadded Base64URL file identifier returned by the API. */
-export type Slug = string;
-
-export function isSlug(value: unknown): value is Slug {
-
-  return typeof value === 'string' && /^[A-Za-z0-9_-]+$/.test(value);
-}
+import { MAX, NIL, validate } from 'uuid';
 
 /** Write tokens and event tickets use the same unpadded Base64URL format. */
 export function isGrant(value: unknown): value is string {
@@ -14,10 +8,7 @@ export function isGrant(value: unknown): value is string {
 
 export function isTransferId(value: unknown): value is string {
 
-  return (
-    typeof value === 'string' &&
-    /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i.test(value)
-  );
+  return typeof value === 'string' && validate(value) && value[14] === '4';
 }
 
 export interface TransferGrant {
@@ -33,7 +24,7 @@ export interface UploadPayload {
 
 /** A saved file, returned by an upload or as one entry in a listing. */
 export interface FileResponse {
-  slug: Slug;
+  uuid: string;
   filename: string;
 
   /** Stored bytes on the wire, including encryption overhead for Secure Share. */
@@ -52,21 +43,43 @@ export function readFileExpiry(value: unknown): string | undefined {
   return typeof value === 'string' && Number.isFinite(Date.parse(value)) ? value : undefined;
 }
 
-// Both modes use slugs for row identity and requests. Quotas belong to the API.
+/** Normalize case once so one publication cannot appear under two different keys. */
+export function readFileUuid(value: unknown): string {
+
+  const uuid = typeof value === 'string' ? value.toLowerCase() : '';
+
+  if (!validate(uuid) || uuid === NIL || uuid === MAX) {
+    throw new Error('Invalid file UUID.');
+  }
+
+  return uuid;
+}
+
+export function readFile(response: FileResponse | null): FileResponse {
+
+  const uuid = readFileUuid(response?.uuid);
+
+  if (typeof response?.filename !== 'string' || !response.filename) {
+    throw new Error('Invalid file name.');
+  }
+
+  return uuid === response.uuid ? response : { ...response, uuid };
+}
+
 export function readFileList(response: ListFilesResponse): ListFilesResponse {
 
   if (!Array.isArray(response?.files)) {
     throw new Error('Missing file list.');
   }
 
-  const slugs = new Set<Slug>();
+  const seen = new Set<string>();
 
-  for (const file of response.files) {
+  const files = response.files.map((entry) => {
+
+    const file = readFile(entry);
+
     if (
-      !isSlug(file?.slug) ||
-      slugs.has(file.slug) ||
-      typeof file.filename !== 'string' ||
-      !file.filename ||
+      seen.has(file.uuid) ||
       !Number.isSafeInteger(file.size) ||
       file.size < 0 ||
       (file.thumbnailUrl != null && typeof file.thumbnailUrl !== 'string') ||
@@ -75,10 +88,12 @@ export function readFileList(response: ListFilesResponse): ListFilesResponse {
       throw new Error('Invalid file metadata.');
     }
 
-    slugs.add(file.slug);
-  }
+    seen.add(file.uuid);
 
-  return response;
+    return file;
+  });
+
+  return { files };
 }
 
 export interface SendSupportEmailRequest {

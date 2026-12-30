@@ -1,5 +1,5 @@
 import { HttpErrorResponse, HttpEventType, HttpRequest, HttpResponse, provideHttpClient } from '@angular/common/http';
-import { HttpTestingController, provideHttpClientTesting, TestRequest } from '@angular/common/http/testing';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, Router } from '@angular/router';
 import { EMPTY, Observable, of, take } from 'rxjs';
@@ -9,11 +9,11 @@ import { SecureApi } from '../api/secure-api';
 import { StandardApi } from '../api/standard-api';
 import { environmentFixture } from '../api/test/environment';
 import { manifestFixture } from '../api/test/manifest';
-import { mockSender, uploadResponse } from '../api/test/sender';
+import { flushUpload, mockSender, uploadedName, uploadResponse } from '../api/test/sender';
 import { TransferApi } from '../api/transfer-api';
 import { EnvironmentSettings } from '../environment/environment-settings';
 import { TestWorker } from '../secure/test/worker';
-import { UploadOutcome, UploadSignal, uploadSignal } from './upload-signal';
+import { UploadOutcome, uploadSignal } from './upload-signal';
 
 describe.each(['standard', 'secure'])('QR uploads in %s mode', (mode) => {
   const secure = mode === 'secure';
@@ -25,7 +25,7 @@ describe.each(['standard', 'secure'])('QR uploads in %s mode', (mode) => {
   const first = new File(['a'], 'a.txt');
   const second = new File(['b'], 'b.txt');
   let http: HttpTestingController;
-  let uploads: UploadSignal;
+  let uploads: ReturnType<typeof uploadSignal>;
 
   beforeEach(() => {
     vi.useFakeTimers();
@@ -57,7 +57,7 @@ describe.each(['standard', 'secure'])('QR uploads in %s mode', (mode) => {
     }
     uploads.upload([first, second]).subscribe();
     if (secure) {
-      TestWorker.current.finish('encrypt', { entry: uploadResponse(first), original: first });
+      TestWorker.current.finish('encrypt', { entry: { encryptedName: 'A'.repeat(72), size: first.size }, original: first });
       http.expectNone(upload);
     }
   });
@@ -97,13 +97,13 @@ describe.each(['standard', 'secure'])('QR uploads in %s mode', (mode) => {
       http.expectOne(manifest).error(new ProgressEvent('error'));
       http.expectOne(manifest).flush(null);
     }
-    http.expectOne(upload).flush(uploadResponse(first));
+    http.expectOne(upload).flush({ ...uploadResponse(first), filename: secure ? 'A'.repeat(72) : first.name });
     if (secure) {
-      TestWorker.current.finish('encrypt', { entry: uploadResponse(second), original: second });
+      TestWorker.current.finish('encrypt', { entry: { encryptedName: 'B'.repeat(72), size: second.size }, original: second });
     }
     const request = http.expectOne(upload);
     expect(request.request.headers.get('Authorization')).toBe('Bearer ' + token);
-    request.flush(uploadResponse(second));
+    request.flush({ ...uploadResponse(second), filename: secure ? 'B'.repeat(72) : second.name });
     expect(uploads.results()).toHaveLength(2);
     expect(uploads.canShare()).toBe(false);
   });
@@ -111,7 +111,7 @@ describe.each(['standard', 'secure'])('QR uploads in %s mode', (mode) => {
 
 describe('uploadSignal', () => {
   let http: HttpTestingController;
-  let uploads: UploadSignal;
+  let uploads: ReturnType<typeof uploadSignal>;
   const first = new File(['a'], 'a.txt');
   const second = new File(['b'], 'b.txt');
 
@@ -134,30 +134,24 @@ describe('uploadSignal', () => {
   });
 
   function isUploadOf(name: string): (request: HttpRequest<unknown>) => boolean {
-    return (request) => {
-      const body = request.body;
-      const file = body instanceof FormData ? body.get('file') : null;
-      return (
-        request.method === 'POST' &&
-        request.url === '/api/v2/upload/group%2Fone' &&
-        file instanceof File &&
-        file.name === name
-      );
-    };
+    return (request) =>
+      request.method === 'POST' &&
+      request.url === '/api/v2/upload/group%2Fone' &&
+      uploadedName(request) === name;
+  }
+
+  function firstDeleteUrl(): string {
+    const saved = uploads.results().find((entry) => entry.file === first)!;
+    return '/api/v2/upload/group%2Fone/' + saved.uuid;
   }
 
   function succeed(name: string): void {
-    succeedRequest(http.expectOne(isUploadOf(name), name));
+    flushUpload(http.expectOne(isUploadOf(name), name));
   }
 
   function failUpload(name: string): void {
     http.expectOne(isUploadOf(name)).error(new ProgressEvent('error'));
     http.expectOne(isUploadOf(name)).error(new ProgressEvent('error'));
-  }
-
-  function succeedRequest(request: TestRequest): void {
-    const file = (request.request.body as FormData).get('file') as File;
-    request.flush(uploadResponse(file));
   }
 
   it('starts idle without making a request', () => {
@@ -182,7 +176,7 @@ describe('uploadSignal', () => {
     uploads.upload([first]).subscribe();
     const upload = http.expectOne(isUploadOf(first.name));
     expect(upload.request.headers.get('Authorization')).toBe('Bearer ' + writeToken);
-    succeedRequest(upload);
+    flushUpload(upload);
     uploads.lock();
     expect(uploads.results()).toEqual([]);
     uploads.upload([first]).subscribe();
@@ -215,7 +209,7 @@ describe('uploadSignal', () => {
     expect(uploads.canShare()).toBe(true);
     uploads.deleteUploadedFile(first).subscribe();
     expect(uploads.canShare()).toBe(false);
-    http.expectOne('/api/v2/upload/group%2Fone/YS50eHQ').flush(null, {
+    http.expectOne(firstDeleteUrl()).flush(null, {
       status: 404, statusText: 'Already gone',
     });
     expect(uploads.results()).toEqual([]);
@@ -230,7 +224,7 @@ describe('uploadSignal', () => {
     uploads.upload([first, oversized, second]).subscribe((result) => outcomes.push(result));
     const active = http.expectOne(isUploadOf(first.name));
     settings.flush({ ...environmentFixture, maxFileBytes: 1 });
-    succeedRequest(active);
+    flushUpload(active);
     succeed(second.name);
     expect(outcomes.map((result) => result.status)).toEqual(['uploaded', 'rejected', 'uploaded']);
     expect(outcomes[1]).toMatchObject({ file: oversized, message: 'File exceeds the maximum size of 1 byte.' });
@@ -265,7 +259,7 @@ describe('uploadSignal', () => {
     expect(uploads.uploadingFile()).toBe(second);
     expect(uploads.completedFiles().has(second)).toBe(false);
     expect(uploads.results()).toEqual([
-      { status: 'uploaded', file: first, slug: 'YS50eHQ', expiresAt: expect.any(String) },
+      { status: 'uploaded', file: first, uuid: expect.any(String), storedName: first.name, expiresAt: expect.any(String) },
     ]);
 
     succeed(second.name);
@@ -274,14 +268,14 @@ describe('uploadSignal', () => {
     expect(uploads.results()).toEqual(outcomes);
     expect(uploads.failures()).toEqual([]);
     expect(outcomes).toEqual([
-      { status: 'uploaded', file: first, slug: 'YS50eHQ', expiresAt: expect.any(String) },
-      { status: 'uploaded', file: second, slug: 'Yi50eHQ', expiresAt: expect.any(String) },
+      { status: 'uploaded', file: first, uuid: expect.any(String), storedName: first.name, expiresAt: expect.any(String) },
+      { status: 'uploaded', file: second, uuid: expect.any(String), storedName: second.name, expiresAt: expect.any(String) },
     ]);
   });
 
-  it.each([123, ' ', 'slug/other', '..'])('retries invalid slug %j before sharing', (slug) => {
+  it.each([undefined, 123, ' ', 'file/other', '..', 'not-a-uuid'])('retries invalid UUID %j before sharing', (uuid) => {
     uploads.upload([first]).subscribe();
-    http.expectOne(isUploadOf(first.name)).flush({ ...uploadResponse(first), slug });
+    http.expectOne(isUploadOf(first.name)).flush({ ...uploadResponse(first), uuid });
     expect(uploads.results()).toHaveLength(0);
     expect(uploads.uploading()).toBe(true);
     succeed(first.name);
@@ -302,7 +296,7 @@ describe('uploadSignal', () => {
 
     uploads.deleteUploadedFile(first).subscribe();
     expect(uploads.completedFiles()).toBe(completed);
-    http.expectOne('/api/v2/upload/group%2Fone/YS50eHQ').flush(null);
+    http.expectOne(firstDeleteUrl()).flush(null);
     expect(uploads.completedFiles().size).toBe(0);
   });
 
@@ -341,6 +335,25 @@ describe('uploadSignal', () => {
     }
   });
 
+  it('reschedules a file after a backwards clock correction', () => {
+    vi.useFakeTimers();
+    try {
+      const start = Date.now();
+      uploads.upload([first]).subscribe();
+      flushUpload(http.expectOne(isUploadOf(first.name)), new Date(start + 1000).toISOString());
+      vi.advanceTimersByTime(1000);
+      expect(uploads.expiredFiles().has(first)).toBe(true);
+
+      vi.setSystemTime(start);
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(uploads.expiredFiles().has(first)).toBe(false);
+      vi.advanceTimersByTime(1000);
+      expect(uploads.expiredFiles().has(first)).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('keeps a shared deadline after deletion and accepts an earlier deadline on a later upload', () => {
     vi.useFakeTimers();
     try {
@@ -355,7 +368,7 @@ describe('uploadSignal', () => {
       vi.advanceTimersByTime(1000);
       expect(uploads.expiredFiles()).toEqual(new Set([third]));
       uploads.deleteUploadedFile(first).subscribe();
-      http.expectOne('/api/v2/upload/group%2Fone/YS50eHQ').flush(null);
+      http.expectOne(firstDeleteUrl()).flush(null);
       expect(uploads.canShare()).toBe(true);
 
       vi.advanceTimersByTime(1000);
@@ -380,7 +393,7 @@ describe('uploadSignal', () => {
       expect(uploads.uploadingFile()).toBe(file);
       const request = http.expectOne(isUploadOf(file.name));
       http.expectNone(() => true);
-      succeedRequest(request);
+      flushUpload(request);
     }
 
     expect(outcomes.map((outcome) => outcome.file)).toEqual(files);
@@ -423,7 +436,7 @@ describe('uploadSignal', () => {
     expect(outcomes).toEqual([]);
     expect(uploads.results()).toEqual([]);
     expect(complete).not.toHaveBeenCalled();
-    succeedRequest(smallRequest);
+    flushUpload(smallRequest);
     expect(uploads.progress()).toBe(38);
     const largeRequest = http.expectOne(isUploadOf(large.name));
     largeRequest.event({ type: HttpEventType.UploadProgress, loaded: 300, total: 1200 });
@@ -434,7 +447,7 @@ describe('uploadSignal', () => {
     expect(outcomes).toHaveLength(1);
     expect(largeRequest.cancelled).toBe(false);
 
-    succeedRequest(largeRequest);
+    flushUpload(largeRequest);
     expect(uploads.progress()).toBe(100);
     expect(uploads.results()).toEqual(outcomes);
     expect(outcomes).toHaveLength(2);
@@ -454,7 +467,7 @@ describe('uploadSignal', () => {
       expect(outcomes).toHaveLength(index);
       expect(request.cancelled).toBe(false);
       http.expectNone(() => true);
-      succeedRequest(request);
+      flushUpload(request);
     }
 
     expect(uploads.progress()).toBe(100);
@@ -473,7 +486,7 @@ describe('uploadSignal', () => {
     uploads.upload([]).subscribe();
     expect(uploads.progress()).toBe(25);
 
-    succeedRequest(firstRequest);
+    flushUpload(firstRequest);
     expect(uploads.progress()).toBe(50);
     succeed(second.name);
     expect(uploads.progress()).toBe(100);
@@ -499,7 +512,7 @@ describe('uploadSignal', () => {
     expect(uploads.progress()).toBe(50);
     request.event({ type: HttpEventType.UploadProgress, loaded: 150 });
     expect(uploads.progress()).toBe(99);
-    succeedRequest(request);
+    flushUpload(request);
     expect(uploads.progress()).toBe(100);
   });
 
@@ -512,7 +525,7 @@ describe('uploadSignal', () => {
     expect(uploads.progress()).toBe(50);
     request.event({ type: HttpEventType.UploadProgress, loaded: 100, total: 100 });
     expect(uploads.progress()).toBe(99);
-    succeedRequest(request);
+    flushUpload(request);
     expect(uploads.progress()).toBe(100);
   });
 
@@ -535,7 +548,7 @@ describe('uploadSignal', () => {
 
     retry.event({ type: HttpEventType.UploadProgress, loaded: 80, total: 100 });
     expect(uploads.progress()).toBe(40);
-    succeedRequest(retry);
+    flushUpload(retry);
     expect(outcomes).toHaveLength(1);
     expect(uploads.uploadingFile()).toBe(second);
     expect(uploads.results().map((result) => result.file)).toEqual([first]);
@@ -567,7 +580,7 @@ describe('uploadSignal', () => {
     expect(uploads.progress()).toBe(10);
     expect(uploads.uploadingFile()).toBe(second);
     http.expectNone(isUploadOf(first.name));
-    succeedRequest(active);
+    flushUpload(active);
     expect(uploads.uploadingFile()).toBe(first);
     const retry = http.expectOne(isUploadOf(first.name));
     retry.event({ type: HttpEventType.UploadProgress, loaded: 80, total: 100 });
@@ -608,7 +621,7 @@ describe('uploadSignal', () => {
     const active = http.expectOne(isUploadOf(large.name));
     active.event({ type: HttpEventType.UploadProgress, loaded: 150, total: 300 });
     expect(uploads.progress()).toBe(50);
-    succeedRequest(active);
+    flushUpload(active);
     expect(uploads.progress()).toBe(100);
   });
 
@@ -621,7 +634,7 @@ describe('uploadSignal', () => {
       const request = http.expectOne(isUploadOf(file.name));
       http.expectNone(() => true);
       expect(uploads.uploading()).toBe(true);
-      succeedRequest(request);
+      flushUpload(request);
     }
 
     expect(uploadingAtOutcome).toEqual([true, true, true, true, false]);
@@ -701,7 +714,7 @@ describe('uploadSignal', () => {
     expect(unexpectedError).not.toHaveBeenCalled();
   });
 
-  it.each(['empty body', 'empty slug', 'no response', 'thrown error'] as const)(
+  it.each(['empty body', 'empty UUID', 'no response', 'thrown error'] as const)(
     'continues uploading after an invalid response or request error (%s)',
     (failure) => {
       const uploadFile = vi.spyOn(TestBed.inject(TransferApi), 'uploadFileEvents');
@@ -710,8 +723,8 @@ describe('uploadSignal', () => {
           if (failure === 'thrown error') {
             throw new Error('Could not start the upload.');
           }
-          if (failure === 'empty slug') {
-            return of(new HttpResponse({ body: { ...uploadResponse(first), slug: '' } }));
+          if (failure === 'empty UUID') {
+            return of(new HttpResponse({ body: { ...uploadResponse(first), uuid: '' } }));
           }
           return failure === 'no response'
             ? EMPTY
@@ -796,7 +809,7 @@ describe('uploadSignal', () => {
       expect(uploads.uploadingFile()).toBe(file);
       http.expectNone(() => true);
       expect(firstComplete).not.toHaveBeenCalled();
-      succeedRequest(request);
+      flushUpload(request);
     }
 
     expect(firstComplete).toHaveBeenCalledOnce();
@@ -809,7 +822,7 @@ describe('uploadSignal', () => {
       const request = http.expectOne(isUploadOf(file.name));
       expect(uploads.uploadingFile()).toBe(file);
       http.expectNone(() => true);
-      succeedRequest(request);
+      flushUpload(request);
     }
 
     expect(secondComplete).toHaveBeenCalledOnce();
@@ -834,7 +847,7 @@ describe('uploadSignal', () => {
     expect(uploads.failures().map((failure) => failure.file)).toEqual([second]);
   });
 
-  it('preserves selection order for different files sharing a filename', () => {
+  it('uploads same-name files in order and retains only the latest publication', () => {
     const replacement = new File(['new contents'], first.name);
     const lastReplacement = new File(['latest contents'], first.name);
     uploads.upload([first]).subscribe();
@@ -845,12 +858,10 @@ describe('uploadSignal', () => {
       expect(uploads.uploadingFile()).toBe(file);
       expect((request.request.body as FormData).get('file')).toMatchObject({ size: file.size });
       http.expectNone(() => true);
-      succeedRequest(request);
+      flushUpload(request);
     }
 
     expect(uploads.results().map((result) => result.file)).toEqual([
-      first,
-      replacement,
       second,
       lastReplacement,
     ]);
@@ -872,7 +883,7 @@ describe('uploadSignal', () => {
     expect(duplicateOutcome).not.toHaveBeenCalled();
     http.expectNone(() => true);
 
-    succeedRequest(active[0]);
+    flushUpload(active[0]);
     succeed('b.txt');
     succeed('c.txt');
     succeed('d.txt');
@@ -953,7 +964,7 @@ describe('uploadSignal', () => {
     uploads.pauseUploads();
     expect(request.cancelled).toBe(true);
     uploads.deleteUploadedFile(first).subscribe();
-    const deletion = http.expectOne('/api/v2/upload/group%2Fone/YS50eHQ');
+    const deletion = http.expectOne(firstDeleteUrl());
     uploads.resumeUploads().subscribe();
     deletion.flush(null);
     expect(uploads.paused()).toBe(true);
@@ -1012,7 +1023,7 @@ describe('uploadSignal', () => {
     expect(active.cancelled).toBe(false);
     expect(uploads.uploading()).toBe(true);
     expect(uploads.uploadingFile()).toBe(first);
-    succeedRequest(active);
+    flushUpload(active);
     succeed(second.name);
     succeed('c.txt');
     http.expectNone(() => true);
@@ -1050,13 +1061,12 @@ describe('uploadSignal', () => {
     expect(uploads.results()).toEqual([]);
   });
 
-  it.each([204, 404])('removes an uploaded file using its server slug after HTTP %s', (status) => {
+  it.each([204, 404])('removes an uploaded file using its server UUID after HTTP %s', (status) => {
     const file = new File(['contents'], 'résumé.txt');
-    const slug = 'csOpc3Vtw6kudHh0';
     uploads.upload([file]).subscribe();
     const saved = uploadResponse(file);
     http.expectOne(isUploadOf(file.name)).flush(saved);
-    expect(uploads.results()).toEqual([{ status: 'uploaded', file, slug, expiresAt: saved.expiresAt }]);
+    expect(uploads.results()).toEqual([{ status: 'uploaded', file, uuid: saved.uuid, storedName: file.name, expiresAt: saved.expiresAt }]);
 
     const next = vi.fn();
     const deletion = uploads.deleteUploadedFile(file);
@@ -1068,7 +1078,7 @@ describe('uploadSignal', () => {
     expect(uploads.results()).toHaveLength(1);
     const request = http.expectOne({
       method: 'DELETE',
-      url: `/api/v2/upload/group%2Fone/${slug}`,
+      url: `/api/v2/upload/group%2Fone/${saved.uuid}`,
     });
     expect(request.request.body).toBeNull();
 
@@ -1090,7 +1100,7 @@ describe('uploadSignal', () => {
     const error = vi.fn();
     uploads.deleteUploadedFile(first).subscribe({ error });
     http
-      .expectOne('/api/v2/upload/group%2Fone/YS50eHQ')
+      .expectOne(firstDeleteUrl())
       .flush(
         { statusCode: 500, message: 'Storage unavailable' },
         { status: 500, statusText: 'Internal Server Error' },
@@ -1103,36 +1113,64 @@ describe('uploadSignal', () => {
     expect(uploads.progress()).toBe(100);
 
     uploads.deleteUploadedFile(first).subscribe();
-    http.expectOne('/api/v2/upload/group%2Fone/YS50eHQ').flush(null, {
+    http.expectOne(firstDeleteUrl()).flush(null, {
       status: 204,
       statusText: 'No Content',
     });
     expect(uploads.results().map((result) => result.file)).toEqual([second]);
   });
 
-  it('removes every result sharing the deleted slug and preserves unrelated files', () => {
+  it('never deletes a replacement through a stale selection or delayed subscription', () => {
     const replacement = new File(['replacement'], first.name);
-    uploads.upload([first, second, replacement]).subscribe();
+    uploads.upload([first, second]).subscribe();
     succeed(first.name);
     succeed(second.name);
+    const previous = uploads.results()[0];
+    const delayed = uploads.deleteUploadedFile(first);
+    uploads.upload([replacement]).subscribe();
     succeed(replacement.name);
 
-    uploads.deleteUploadedFile(first).subscribe();
-    http.expectOne('/api/v2/upload/group%2Fone/YS50eHQ').flush(null, {
-      status: 204,
-      statusText: 'No Content',
-    });
+    const current = uploads.results()[1];
+    expect(current.uuid).not.toBe(previous.uuid);
+    expect(uploads.results().map((result) => result.file)).toEqual([second, replacement]);
+    expect(uploads.completedFiles().has(first)).toBe(false);
+    const error = vi.fn();
+    delayed.subscribe({ error });
+    uploads.deleteUploadedFile(first).subscribe({ error });
+    expect(error).toHaveBeenCalledTimes(2);
+    http.expectNone(() => true);
 
+    uploads.deleteUploadedFile(replacement).subscribe();
+    http.expectOne('/api/v2/upload/group%2Fone/' + current.uuid).flush(null);
     expect(uploads.results().map((result) => result.file)).toEqual([second]);
     expect(uploads.completedFiles().size).toBe(1);
-    expect(uploads.progress()).toBe(100);
+  });
+
+  it('binds delayed Delete all and single deletes to the original publication of a File', () => {
+    uploads.upload([first]).subscribe();
+    succeed(first.name);
+    const original = uploads.results()[0];
+    const remove = uploads.deleteUploadedFile(first);
+    const removeAll = uploads.deleteAll([first]);
+    uploads.upload([first]).subscribe();
+    succeed(first.name);
+    const replacement = uploads.results()[0];
+    expect(replacement.uuid).not.toBe(original.uuid);
+    const error = vi.fn();
+    const result = vi.fn();
+    remove.subscribe({ error });
+    removeAll.subscribe(result);
+    expect(error).toHaveBeenCalledOnce();
+    expect(result).toHaveBeenCalledExactlyOnceWith({ file: first, deleted: false });
+    expect(uploads.results()).toEqual([replacement]);
+    http.expectNone(() => true);
   });
 
   it('waits for deletion before starting a replacement queued during the request', () => {
     uploads.upload([first]).subscribe();
     succeed(first.name);
     uploads.deleteUploadedFile(first).subscribe();
-    const deletion = http.expectOne('/api/v2/upload/group%2Fone/YS50eHQ');
+    const deletion = http.expectOne(firstDeleteUrl());
     const replacement = new File(['replacement'], first.name);
     uploads.upload([replacement]).subscribe();
     http.expectNone(isUploadOf(first.name));
@@ -1156,7 +1194,7 @@ describe('uploadSignal', () => {
       succeed(first.name);
       const error = vi.fn();
       const subscription = uploads.deleteUploadedFile(first).subscribe({ error });
-      const deletion = http.expectOne('/api/v2/upload/group%2Fone/YS50eHQ');
+      const deletion = http.expectOne(firstDeleteUrl());
       uploads.upload([second]).subscribe();
       http.expectNone(isUploadOf(second.name));
 
@@ -1189,7 +1227,7 @@ describe('uploadSignal', () => {
     succeed(second.name);
 
     uploads.deleteUploadedFile(first).subscribe();
-    const deletion = http.expectOne('/api/v2/upload/group%2Fone/YS50eHQ');
+    const deletion = http.expectOne(firstDeleteUrl());
     uploads.deleteUploadedFile(second).subscribe({ error });
     expect(error).toHaveBeenCalledTimes(3);
     expect(uploads.deleting()).toBe(true);
@@ -1206,7 +1244,7 @@ describe('uploadSignal', () => {
     const next = vi.fn();
     const error = vi.fn();
     uploads.deleteUploadedFile(first).subscribe({ next, error });
-    const deletion = http.expectOne('/api/v2/upload/group%2Fone/YS50eHQ');
+    const deletion = http.expectOne(firstDeleteUrl());
     uploads.upload([second]).subscribe();
     http.expectNone(isUploadOf(second.name));
 

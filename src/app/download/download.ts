@@ -104,10 +104,13 @@ export class Download {
       return;
     }
 
+    const files = this.downloads.files();
+
     this.confirmation()?.open({
       action: 'download-again',
       count: this.downloads.selectedCount(),
       opener: event.currentTarget,
+      isCurrent: () => files === this.downloads.files(),
       accept: () => this.startDownloadBatch(mode, 'repeat'),
     });
   }

@@ -65,7 +65,7 @@ export function isSecureManifest(value: unknown): value is SecureManifest {
 }
 
 export interface SecureFile {
-  slug: string;
+  encryptedName: string;
   size: number;
 }
 
@@ -81,7 +81,7 @@ export interface CryptoJobs {
     input: { userSecret: Uint8Array<ArrayBuffer>; manifest: SecureManifest };
     output: null;
   };
-  names: { input: { slugs: string[] }; output: string[] };
+  names: { input: { encryptedNames: string[] }; output: string[] };
   encrypt: { input: { file: File }; output: EncryptedUpload };
   decrypt: {
     input: { entry: SecureFile; bytes: Blob } & (
@@ -95,12 +95,15 @@ export type CryptoRequest = {
   [K in keyof CryptoJobs]: { id: number; uuid: string; op: K; data: CryptoJobs[K]['input'] };
 }[keyof CryptoJobs];
 
+const secretEncoder = new TextEncoder();
+
 // The UI calls the user's input a transfer key. The worker generates a separate random transferKey.
 export function encodeUserSecret(userSecret: string): Uint8Array<ArrayBuffer> {
 
   const normalized = userSecret.normalize('NFC');
 
-  const bytes = new Uint8Array(new TextEncoder().encode(normalized).buffer);
+  // libsodium checks the local Uint8Array type. Reuse the buffer even across JS realms.
+  const bytes = new Uint8Array(secretEncoder.encode(normalized).buffer);
 
   if (
     bytes.length > MAX_USER_SECRET_BYTES ||

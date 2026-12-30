@@ -20,7 +20,7 @@ import {
   tap,
   timer,
 } from 'rxjs';
-import { FileResponse, readFileExpiry, Slug } from '../api/api.models';
+import { FileResponse, readFileExpiry } from '../api/api.models';
 import { SecureApi } from '../api/secure-api';
 import { StandardApi } from '../api/standard-api';
 import { TransferApi } from '../api/transfer-api';
@@ -43,8 +43,10 @@ import {
 
 export type DownloadAction = DownloadMode | 'retry';
 
+type DownloadFile = FileResponse & { encryptedName?: string };
+
 interface DownloadItem extends Omit<
-  FileResponse,
+  DownloadFile,
   'expiresAt' | 'thumbnailUrl' | 'thumbnailLargeUrl'
 > {
   readonly expiresAt: string | undefined;
@@ -59,6 +61,7 @@ interface DownloadItem extends Omit<
 const idle = signal<TransferState>('idle').asReadonly();
 
 interface SecurePreview {
+  readonly fileUuid: string;
   readonly entry: SecureFile;
   readonly expiresAt: string;
   readonly source: WritableSignal<string | null>;
@@ -94,7 +97,7 @@ export function downloadSignal(initialUuid: string) {
 
   const providers = downloadProviders();
 
-  const previews = new Map<Slug, SecurePreview>();
+  const previews = new Map<string, SecurePreview>();
 
   const batchAction = signal<DownloadAction | null>(null);
 
@@ -218,9 +221,16 @@ export function downloadSignal(initialUuid: string) {
     }));
   });
 
-  function secureEntry({ slug, size }: SecureFile): SecureFile {
+  function secureEntry({
+    encryptedName,
+    size,
+  }: Pick<DownloadFile, 'encryptedName' | 'size'>): SecureFile {
 
-    return { slug, size };
+    if (!encryptedName) {
+      throw new Error('Missing encrypted filename.');
+    }
+
+    return { encryptedName, size };
   }
 
   function showPreview({ source, expiresAt, removed }: SecurePreview, image: Blob): void {
@@ -255,13 +265,13 @@ export function downloadSignal(initialUuid: string) {
       while (index < pending.length) {
         const preview = pending[index++];
 
-        const { entry, expiresAt, removed } = preview;
+        const { fileUuid, entry, expiresAt, removed } = preview;
 
-        if (previews.get(entry.slug) !== preview || !expiry.canDownload(expiresAt)) {
+        if (previews.get(fileUuid) !== preview || !expiry.canDownload(expiresAt)) {
           continue;
         }
 
-        return api.downloadThumbnail(uuid(), entry.slug).pipe(
+        return api.downloadThumbnail(uuid(), fileUuid).pipe(
           concatMap((bytes) => {
 
             if (!bytes || !expiry.canDownload(expiresAt)) {
@@ -290,22 +300,23 @@ export function downloadSignal(initialUuid: string) {
     queue.next(nextPreview);
   }
 
-  function thumbnail(path: string | null): string | null {
+  function thumbnail(fileUuid: string, path: string | null, large = false): string | null {
 
-    return path && api instanceof StandardApi ? api.thumbnailUrl(path) : null;
+    return path && api instanceof StandardApi ? api.thumbnailUrl(uuid(), fileUuid, large) : null;
   }
 
   function newRow(
-    { thumbnailUrl, thumbnailLargeUrl, ...file }: FileResponse,
+    { thumbnailUrl, thumbnailLargeUrl, ...file }: DownloadFile,
     pending: SecurePreview[],
   ): DownloadItem {
 
     const expiresAt = readFileExpiry(file.expiresAt);
 
-    const thumbnailSrc = signal(thumbnail(thumbnailUrl));
+    const thumbnailSrc = signal(thumbnail(file.uuid, thumbnailUrl));
 
     if (secure && thumbnailUrl && expiresAt) {
       pending.push({
+        fileUuid: file.uuid,
         entry: secureEntry(file),
         expiresAt,
         source: thumbnailSrc,
@@ -317,7 +328,7 @@ export function downloadSignal(initialUuid: string) {
       ...file,
       expiresAt,
       thumbnailSrc,
-      thumbnailLargeSrc: thumbnail(thumbnailLargeUrl),
+      thumbnailLargeSrc: thumbnail(file.uuid, thumbnailLargeUrl, true),
       selected: true,
       expired: false,
       status: idle,
@@ -332,15 +343,17 @@ export function downloadSignal(initialUuid: string) {
 
     if (secure) {
       return (
-        encryptedSize(row.size) === file.size && previews.has(file.slug) === !!file.thumbnailUrl
+        row.encryptedName === file.filename &&
+        encryptedSize(row.size) === file.size &&
+        previews.has(file.uuid) === !!file.thumbnailUrl
       );
     }
 
     return (
       row.size === file.size &&
       row.filename === file.filename &&
-      row.thumbnailSrc() === thumbnail(file.thumbnailUrl) &&
-      row.thumbnailLargeSrc === thumbnail(file.thumbnailLargeUrl)
+      !!row.thumbnailSrc() === !!file.thumbnailUrl &&
+      !!row.thumbnailLargeSrc === !!file.thumbnailLargeUrl
     );
   }
 
@@ -355,16 +368,16 @@ export function downloadSignal(initialUuid: string) {
 
         const row = current[index];
 
-        return row.slug === file.slug && unchanged(row, file);
+        return row.uuid === file.uuid && unchanged(row, file);
       })
     ) {
       return of(null);
     }
 
-    const previous = new Map<Slug, DownloadItem>();
+    const previous = new Map<string, DownloadItem>();
 
     for (const row of current) {
-      previous.set(row.slug, row);
+      previous.set(row.uuid, row);
     }
 
     // Keep server order. Only added or replaced files need new signals and filename decryption.
@@ -372,10 +385,10 @@ export function downloadSignal(initialUuid: string) {
 
     const retained = files.map((file) => {
 
-      const row = previous.get(file.slug);
+      const row = previous.get(file.uuid);
 
       if (row && unchanged(row, file)) {
-        previous.delete(file.slug);
+        previous.delete(file.uuid);
 
         return row;
       }
@@ -403,18 +416,18 @@ export function downloadSignal(initialUuid: string) {
 
   function updatePreviews(
     session: SecureSessionSignal,
-    removed: Iterable<Slug>,
+    removed: Iterable<string>,
     pending: SecurePreview[],
   ): void {
 
     // Mark every removal before cancelling a request can start the next queued preview.
     const cancelled: SecurePreview[] = [];
 
-    for (const slug of removed) {
-      const preview = previews.get(slug);
+    for (const fileUuid of removed) {
+      const preview = previews.get(fileUuid);
 
       if (preview) {
-        previews.delete(slug);
+        previews.delete(fileUuid);
         cancelled.push(preview);
       }
     }
@@ -425,7 +438,7 @@ export function downloadSignal(initialUuid: string) {
 
     if (pending.length) {
       for (const preview of pending) {
-        previews.set(preview.entry.slug, preview);
+        previews.set(preview.fileUuid, preview);
       }
 
       loadPreviews(session, pending);
@@ -527,7 +540,7 @@ export function downloadSignal(initialUuid: string) {
       }
 
       // Promote the failed row without changing the order of the running batch.
-      const index = current.files.findIndex((file) => file.slug === transfer.file.slug);
+      const index = current.files.findIndex((file) => file.uuid === transfer.file.uuid);
 
       if (index <= 0) {
         return current;
@@ -696,7 +709,7 @@ export function downloadSignal(initialUuid: string) {
 
         attempts++;
 
-        return api.downloadFileEvents(uuid(), file.slug);
+        return api.downloadFileEvents(uuid(), file.uuid);
       })
       .pipe(
         concatMap(({ body, headers }) => {
@@ -752,13 +765,13 @@ export function downloadSignal(initialUuid: string) {
 
     state.update((current) => ({
       ...current,
-      files: current.files.map((row) => (row.slug === file.slug ? { ...row, selected } : row)),
+      files: current.files.map((row) => (row.uuid === file.uuid ? { ...row, selected } : row)),
     }));
   }
 
   function download(file: DownloadItem): void {
 
-    startDownloads((entry) => entry.slug === file.slug, null);
+    startDownloads((entry) => entry.uuid === file.uuid, null);
   }
 
   function downloadAll(

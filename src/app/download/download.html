@@ -291,7 +291,7 @@
           aria-label="Downloadable files"
           class="@container m-0 list-none divide-y divide-surface-700 p-0"
         >
-          @for (file of files; track file.slug) {
+          @for (file of files; track file.uuid) {
             @let status = file.status();
             @let disabled = file.expired || busy;
             <li

@@ -77,5 +77,3 @@ export function emailSignal() {
     reset,
   } as const;
 }
-
-export type EmailSignal = ReturnType<typeof emailSignal>;

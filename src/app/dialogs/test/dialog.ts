@@ -23,6 +23,16 @@ export function supportInput(
   )!;
 }
 
+export function expectEmptySupportForm(dialog: HTMLElement): void {
+  for (const field of ['from', 'subject', 'body'] as const) {
+    expect(supportInput(field).value).toBe('');
+  }
+  expect(dialog.querySelectorAll('[role="alert"]')).toHaveLength(0);
+  const form = dialog.querySelector('form')!;
+  expect(form.classList.contains('ng-submitted')).toBe(false);
+  expect(form.classList.contains('ng-pristine')).toBe(true);
+}
+
 export function dialogButton(dialog: HTMLElement, label: string): HTMLButtonElement {
   return Array.from(dialog.querySelectorAll('button')).find(
     (button) => button.textContent?.trim() === label,
