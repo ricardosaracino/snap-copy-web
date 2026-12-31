@@ -4,7 +4,7 @@
 
 ### Technical Changes
 
-- Clarify Git permissions, track [handoff status](handoffs/README.md) and add [continuous integration](.github/workflows/ci.yml) for the Angular checks and production build.
+- Clarify Git permissions and track each handoff in the [status index](handoffs/README.md).
 - Align README navigation and privacy formatting. Add [agent instructions](AGENTS.md#start-here) for routing, transfer events and policy rendering.
 
 ## [2.1.2] - Draft
