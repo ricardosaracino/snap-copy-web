@@ -2,10 +2,11 @@
 
 Last updated: 2026-12-28
 
-You can share files by link or QR code without an account. When you start a transfer yourself,
-uploads start when you choose or drop files, unless the queue is paused. Cancel stops
-the current upload in your browser and pauses the queue. Files the server has already
-received stay available.
+You can share files by link or QR code without an account.
+
+When you start a transfer yourself, uploads start when you choose or drop files, unless the
+queue is paused. Cancel stops the current upload in your browser and pauses the queue. Files
+the server has already received stay available.
 
 ## Files and sharing <!-- #files -->
 
@@ -36,6 +37,7 @@ With Reverse Copy, the private upload link and QR code contain the transfer's wr
 Anyone with either can upload or delete files and stop receiving until write access
 ends. The app removes the token from the address bar when the link opens. Choosing files
 starts uploading them immediately. Secure Copy also requires a transfer key.
+
 A live connection tells the receiving device when to check for changes. These updates
 omit filenames and file contents. Leaving the receiving page asks the server to close
 write access. Files already shared stay available until they expire or are deleted.

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Technical Changes
+
+- Align README navigation and privacy formatting. Add [agent instructions](AGENTS.md#start-here) for routing, transfer events and policy rendering.
+
 ## [2.1.2] - Draft
 
 ### Fixed

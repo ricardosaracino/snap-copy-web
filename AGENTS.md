@@ -1,5 +1,18 @@
 # Agent instructions for Snap Copy Web
 
+## Start here
+
+[README](README.md) · [Privacy policy](PRIVACY.md) · [License](LICENSE) · [Handoffs](handoffs/README.md) · [Changelog](CHANGES.md)
+
+Run `git status --short` and review the relevant diff before editing. Preserve unrelated changes.
+
+| Task              | Where to start                                                                                                                                                                          |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Routing and modes | [Routes](src/app/app.routes.ts) select the API provider. Trace [uploads](src/app/upload/) and [downloads](src/app/download/) through the shared [transfer controls](src/app/transfer/). |
+| Live updates      | Follow [TransferEvents](src/app/transfer/transfer-events.ts) into [Receive](src/app/download/receive-signal.ts). Check reconnect and expiry in both modes.                              |
+| Privacy           | [The parser](src/app/privacy-policy/policy-document.ts) supplies the page and dialog. Keep the exact title, ISO date, six stable IDs and email autolink.                                |
+| Verification      | Use [commands and checks](README.md#commands-and-checks). Run `npm run check` for app changes. Exercise the affected flow with disposable files.                                        |
+
 These instructions apply throughout this repository. Follow the project configuration for formatting
 and the Angular guidance below when adding or changing application code.
 
@@ -67,16 +80,16 @@ When the user asks a question, answer it and stop. This includes questions such 
 answer the question. Wait for an explicit instruction to proceed before editing files,
 running commands that change state, or carrying out the proposed action.
 
-# TypeScript changes
+## TypeScript changes
 
 Whenever you create or edit a `.ts`, `.tsx`, `.mts`, or `.cts` file, run the following steps before handing back the work. Include tests and declaration files. Run commands from the owning package directory.
 
-## Before editing
+### Before editing
 
 - Read `package.json`, the applicable `.editorconfig` files, and the project's Prettier and lint configurations. Use the project's package manager, local tools, plugins, and ignore rules.
 - Resolve EditorConfig settings per file. Honour nested overrides, test exceptions, and `unset` values. Follow applicable JetBrains `ij_typescript_*` settings for imports, quotes, semicolons, and braces when writing code.
 
-## After editing
+### After editing
 
 1. **Format the changed files.** Run `npm exec --no -- prettier --write` followed by the quoted paths of the TypeScript files you changed. Keep EditorConfig support enabled. Avoid repository-wide writes.
 2. **Lint the project.** Run `npm run lint`. If the script is missing, run the configured local linter on the changed files, preserving project flags such as `--type-aware`. Fix issues introduced by your changes. Use `lint:fix` only if it can limit writes to the intended files.
@@ -222,7 +235,7 @@ inherits indentation from `.editorconfig` and uses Angular CLI defaults.
   Tailwind entry and Optimus provider. Unlayered SCSS takes precedence over layered styles.
 - Use Prettier for formatting; the Tailwind ESLint rules check correctness.
 
-## UI Consistency
+## UI consistency
 
 - Follow the existing design system and visual conventions.
 - Reference similar screens and components before implementing changes.
@@ -323,7 +336,13 @@ inherits indentation from `.editorconfig` and uses Angular CLI defaults.
 Reference: [Angular's official AI guidance](https://angular.dev/ai/develop-with-ai). Apply guidance that
 matches the Angular version installed in this repository and the project conventions above.
 
-## Commit Messages
+## Documentation and handoff
+
+- Keep the README introduction and navigation above the detailed sections. Preserve section anchors, examples and third-party notices. Keep policy dates and stable section IDs intact when reformatting.
+- Check relative links, heading targets and the final diff. Keep policy wording and licensing terms intact during layout changes.
+- Summarize the change, checks run, remaining risks and next step if work is unfinished. For a transfer change, identify the mode, direction and browser tested.
+
+## Commit messages
 
 - Never create or amend a Git commit.
 - Leave all changes uncommitted for manual review.

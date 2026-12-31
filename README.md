@@ -1,11 +1,10 @@
 # Snap Copy Web
 
-**[Open Snap Copy](https://snapcopy.cc/)** · [Screenshots](#screenshots) · [Setup](#getting-started) ·
-[Checks](#commands-and-checks) · [Architecture](#architecture) · [File transfers](#application-behavior) ·
-[API configuration](#api-configuration) · [Deployment](#build-and-deployment) · [Changelog](CHANGES.md) ·
-[Privacy Policy](#privacy-policy) · [License](#license)
-
 Share files between devices with a link or QR code. You don't need an account.
+
+**[Open Snap Copy](https://snapcopy.cc/)** · [Screenshots](#screenshots) · [Setup](#getting-started) · [Checks](#commands-and-checks) · [Architecture](#architecture) · [Transfers](#application-behavior) · [API configuration](#api-configuration) · [Deployment](#build-and-deployment)
+
+[Privacy policy](PRIVACY.md) · [MIT license](LICENSE) · [Agent guide](AGENTS.md) · [Changelog](CHANGES.md)
 
 | Mode                                | Start a transfer                                                        | What recipients need                                        |
 | ----------------------------------- | ----------------------------------------------------------------------- | ----------------------------------------------------------- |
@@ -28,7 +27,7 @@ SCSS, and Optimus UI. The [Snap Copy API](https://github.com/ricardosaracino/sna
 handles storage, Standard Share previews, support email and cleanup. Each file expires
 independently, one hour after its upload finishes on `snapcopy.cc`.
 
-The footer links to the [Android APK](https://github.com/ricardosaracino/snapcopy-android/raw/refs/heads/main/releases/latest/download/snapcopy.apk),
+The footer links to the [Android APK](https://raw.githubusercontent.com/ricardosaracino/snap-copy-android/main/releases/latest/download/snapcopy.apk),
 [Snap Copy for Windows](https://apps.microsoft.com/detail/9n5r51nhg5rn?hl=en-US&gl=CA), and
 [Snap Scrape for Chrome](https://chromewebstore.google.com/detail/snap-scrape/phjhhaebghiidafogammhkgmnodakgfa).
 
@@ -937,9 +936,7 @@ folder permissions for sequential downloads, and support messages. The
 
 ## License
 
-Snap Copy Web is licensed under the [MIT License](LICENSE).
-
-Copyright (c) 2026 Ricardo Saracino.
+[MIT License](LICENSE) · Copyright © 2026 Ricardo Saracino
 
 Third-party dependencies retain their own licenses and copyright notices. The application license
 does not change the ownership or licensing of files uploaded through Snap Copy.
