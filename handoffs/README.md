@@ -1,5 +1,11 @@
 # Snap Copy Web handoffs
 
+[Lifecycle and status definitions](../AGENTS.md#handoff-lifecycle) · [CI checks](../AGENTS.md#continuous-integration)
+
+Status describes the linked scope on `main`. Confirm deployment or store availability separately.
+
+The receiving screen uses a shared connection, a private upload link and UUID-based refresh. Approval codes, other subscriptions and continuous updates for ordinary download links remain proposed.
+
 [Shared proposal](https://github.com/ricardosaracino/snap-copy-proposal) · [Roadmap](https://github.com/ricardosaracino/snap-copy-proposal/blob/main/ROADMAP.md) · [All projects](https://github.com/ricardosaracino/snap-copy-proposal/blob/main/handoffs/README.md) · [Acceptance tests](https://github.com/ricardosaracino/snap-copy-proposal/blob/main/TESTING.md)
 
 The original proposals were based on [main at f291a33](https://github.com/ricardosaracino/snap-copy-web/tree/f291a33ce4fb40a781660c8ddfd93aff07f36fc8).
@@ -9,18 +15,18 @@ proposed extensions and cross-client acceptance tests.
 
 Keep the current Angular components, signals and shared providers wherever possible. The browser serves as the first receiver and fallback sender for phones without an app.
 
-| Handoff                                       | Outcome                                                                             | Test |
-| --------------------------------------------- | ----------------------------------------------------------------------------------- | ---- |
-| [File UUIDs](file-uuids.md)                   | Use file UUIDs for requests, gallery rows and deletion.                             | DB   |
-| [Shared WebSockets](websockets.md)            | Keep active Angular views current without polling.                                  | WS   |
-| [Reverse Copy](reverse-copy.md)               | Let a PC receive files from a phone using the existing upload and download screens. | RC   |
-| [Live gallery](live-gallery.md)               | Refresh the visible download list without rebuilding the current batch.             | LG   |
-| [Snap Paste](snap-paste.md)                   | Paste a screenshot, URL or text into the existing file review flow.                 | SP   |
-| [Strip metadata](strip-metadata.md)           | Remove tested image metadata locally before uploading or encrypting.                | SM   |
-| [Transfer receipts](transfer-receipts.md)     | Show useful per-file delivery status without claiming an unverified browser save.   | TR   |
-| [Burn after download](burn-after-download.md) | Offer burn only for supported transfers with a confirmable destination.             | BA   |
-| [Snap Copy Live](snap-copy-live.md)           | Pair two visible browser sessions and send several reviewed batches.                | PL   |
-| [Snap Request](snap-request.md)               | Create an upload-only collection and an accessible guest submission page.           | SR   |
+| Handoff                                       | Status      | Outcome                                                                             | Test |
+| --------------------------------------------- | ----------- | ----------------------------------------------------------------------------------- | ---- |
+| [File UUIDs](file-uuids.md)                   | Implemented | Use file UUIDs for requests, gallery rows and deletion.                             | DB   |
+| [Shared WebSockets](websockets.md)            | Partial     | Keep active Angular views current without polling.                                  | WS   |
+| [Reverse Copy](reverse-copy.md)               | Partial     | Let a PC receive files from a phone using the existing upload and download screens. | RC   |
+| [Live gallery](live-gallery.md)               | Partial     | Refresh the visible download list without rebuilding the current batch.             | LG   |
+| [Snap Paste](snap-paste.md)                   | Planned     | Paste a screenshot, URL or text into the existing file review flow.                 | SP   |
+| [Strip metadata](strip-metadata.md)           | Planned     | Remove tested image metadata locally before uploading or encrypting.                | SM   |
+| [Transfer receipts](transfer-receipts.md)     | Planned     | Show useful per-file delivery status without claiming an unverified browser save.   | TR   |
+| [Burn after download](burn-after-download.md) | Planned     | Offer burn only for supported transfers with a confirmable destination.             | BA   |
+| [Snap Copy Live](snap-copy-live.md)           | Planned     | Pair two visible browser sessions and send several reviewed batches.                | PL   |
+| [Snap Request](snap-request.md)               | Planned     | Create an upload-only collection and an accessible guest submission page.           | SR   |
 
 ## Verification
 
