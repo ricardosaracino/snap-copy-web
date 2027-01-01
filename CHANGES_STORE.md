@@ -1,3 +1,16 @@
+## Release 2.2.0
+
+- Refresh the sender page to keep managing uploaded files. Keep the address private. Earlier copies stop working after a refresh.
+- Check About for help with sender links, pending uploads and burn.
+- Enter your original Secure Copy key to unlock your files again.
+- See available thumbnails again after refreshing the upload page.
+- Download files through your browser without granting Snap Copy folder access.
+- See which files the recipient’s browser has started downloading.
+- See Burned or Deleted in red for one second before a file leaves the list.
+- Keep the flame visible when burn settings are locked.
+- See the message at the top of the list when there are no files to download.
+- Turn on burn for one file or all files. An orange flame means Snap Copy removes the file when the download starts, even if the recipient cancels the save.
+
 ## Release 2.1.2
 
 - When a sender replaces a file, the new file gets a fresh preview and save status.

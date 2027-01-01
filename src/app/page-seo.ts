@@ -52,6 +52,15 @@ export class PageSeoStrategy extends TitleStrategy {
     this.meta.updateTag({ name: 'twitter:title', content: title });
   }
 
+  privateUpload(): void {
+
+    this.meta.updateTag({ name: 'robots', content: 'noindex, nofollow' });
+
+    this.document.querySelector('link[rel="canonical"]')?.remove();
+
+    this.meta.removeTag('property="og:url"');
+  }
+
   override updateTitle(snapshot: RouterStateSnapshot): void {
 
     let route = snapshot.root;

@@ -28,7 +28,10 @@ describe('AboutDialog', () => {
     );
     expect(dialog.textContent).toContain('Share files between devices using a link or QR code.');
     expect(dialog.textContent).toContain('No account required.');
-    expect(dialog.textContent).toContain('Keep the upload page open to add or remove files.');
+    expect(dialog.textContent).toContain('Keep the sender address private.');
+    expect(dialog.textContent).toContain('Refreshing restores uploaded files and receipts');
+    expect(dialog.textContent).toContain('Secure Copy asks for your key again.');
+    expect(dialog.textContent).toContain('even if you cancel the save.');
     expect(dialog.textContent).toContain('The same link works for files you add later.');
     expect(dialog.textContent).toContain('Scan the private QR code');
     expect(dialog.textContent).toContain('keep the receiving page open until all files arrive.');

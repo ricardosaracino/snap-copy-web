@@ -15,8 +15,7 @@ import { syncTransferPage } from '../transfer/transfer-page';
 import { TransferProgressBar } from '../transfer/transfer-progress-bar/transfer-progress-bar';
 import { TransferStatus } from '../transfer/transfer-status/transfer-status';
 import { TransferSummary } from '../transfer/transfer-summary/transfer-summary';
-import { DownloadMode } from './download-provider';
-import { DownloadAction, downloadSignal } from './download-signal';
+import { DownloadAction, DownloadMode, downloadSignal } from './download-signal';
 import { receiveSignal } from './receive-signal';
 
 @Component({

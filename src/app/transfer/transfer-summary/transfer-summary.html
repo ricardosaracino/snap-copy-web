@@ -7,4 +7,13 @@
   @if (ignored() > 0) {
     · {{ ignored() }} ignored
   }
+  @if (transferred() !== undefined) {
+    · {{ transferred() }} transferred
+  }
+  @if (burning()) {
+    <span class="text-orange-400">· {{ burning() }} burning</span>
+  }
+  @if (burned()) {
+    · {{ burned() }} burned
+  }
 </app-transfer-message>

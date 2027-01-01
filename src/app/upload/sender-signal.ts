@@ -12,7 +12,13 @@ import {
   takeUntil,
   tap,
 } from 'rxjs';
-import { UploadPayload } from '../api/api.models';
+import type {
+  DeliveryGrant,
+  FileResponse,
+  SenderGrant,
+  SenderStatus,
+  UploadPayload,
+} from '../api/api.models';
 import { SecureApi } from '../api/secure-api';
 import { TransferApi } from '../api/transfer-api';
 import { secureSessionSignal } from '../secure/secure-session-signal';
@@ -24,6 +30,8 @@ type ManifestStatus = 'pending' | 'ready' | 'failed';
 export function senderSignal(api: TransferApi, uuid: () => string, linked = false) {
 
   const secure = api instanceof SecureApi ? secureSessionSignal(api, uuid) : null;
+
+  const delivery = signal<DeliveryGrant | null>(null);
 
   const end = new Subject<void>();
 
@@ -37,6 +45,8 @@ export function senderSignal(api: TransferApi, uuid: () => string, linked = fals
   function reset(): void {
 
     end.next();
+
+    delivery.set(null);
 
     secure?.lock();
 
@@ -97,6 +107,47 @@ export function senderSignal(api: TransferApi, uuid: () => string, linked = fals
     writeToken = token;
   }
 
+  function remember({ receiptToken, recoveryToken }: SenderGrant): void {
+
+    delivery.set({ receiptToken, recoveryToken });
+  }
+
+  function recover(recoveryToken: string) {
+
+    return api.recover(uuid(), recoveryToken).pipe(
+      tap((credentials) => {
+
+        writeToken = credentials.writeToken;
+
+        grant = of(writeToken);
+
+        remember(credentials);
+      }),
+      takeUntil(end),
+    );
+  }
+
+  function restoreFiles(snapshot: SenderStatus, key?: string): Observable<FileResponse[]> {
+
+    if (!secure) {
+      return of(snapshot.files);
+    }
+
+    if (!key || !snapshot.manifest) {
+      throw new Error('Missing encryption details.');
+    }
+
+    const session = secure;
+
+    return session.unlock(key, snapshot.manifest).pipe(
+      concatMap(() => session.decodeFiles(snapshot.files)),
+      tap({
+        next: () => publication.set('ready'),
+        error: () => session.lock(),
+      }),
+    );
+  }
+
   function authorize(): Observable<string> {
 
     if (linked) {
@@ -127,6 +178,7 @@ export function senderSignal(api: TransferApi, uuid: () => string, linked = fals
 
     // Cancelling one file must not discard the only copy of the write token.
     grant ??= api.createTransfer(uuid()).pipe(
+      tap(remember),
       map((credentials) => credentials.writeToken),
       takeUntil(end),
       shareReplay({ bufferSize: 1, refCount: false }),
@@ -158,7 +210,7 @@ export function senderSignal(api: TransferApi, uuid: () => string, linked = fals
     );
   }
 
-  function upload(file: File) {
+  function upload(file: File, burn = false) {
 
     return prepare(file).pipe(
       concatMap((payload) =>
@@ -170,7 +222,11 @@ export function senderSignal(api: TransferApi, uuid: () => string, linked = fals
               publishManifest();
             }
 
-            return api.uploadFileEvents(uuid(), payload, writeToken);
+            if (burn && !delivery()) {
+              throw new Error('Burn protection is unavailable.');
+            }
+
+            return api.uploadFileEvents(uuid(), payload, writeToken, burn);
           }),
           tap((event) => {
 
@@ -211,10 +267,22 @@ export function senderSignal(api: TransferApi, uuid: () => string, linked = fals
     locked: computed(() => secure?.locked() ?? false),
     unlocking: computed(() => secure?.unlocking() ?? false),
     useWriteToken,
+    recover,
+    restoreFiles,
+    decryptPreview: secure?.decrypt,
     initialize,
     reset,
     upload,
     deleteFile,
+    delivery: delivery.asReadonly(),
+    setBurn: (ids: string[], enabled: boolean) => {
+
+      if (!writeToken || !delivery()) {
+        throw new Error('Read-only transfer.');
+      }
+
+      return api.setBurn(uuid(), writeToken, ids, enabled);
+    },
     manifestStatus: publication.asReadonly(),
     retryManifest: () => {
 

@@ -2,7 +2,7 @@ import { computed, signal } from '@angular/core';
 import { concatMap, defer, finalize, map, Observable, of, tap } from 'rxjs';
 import { FileResponse } from '../api/api.models';
 import { SecureApi } from '../api/secure-api';
-import { CryptoJobs, encodeUserSecret, originalSize } from './secure-types';
+import { CryptoJobs, encodeUserSecret, originalSize, SecureManifest } from './secure-types';
 import { SecureWorker } from './secure-worker';
 
 /** A worker belongs to one key prompt and is discarded when the transfer ends. */
@@ -65,12 +65,12 @@ export function secureSessionSignal(api: SecureApi, uuid: () => string) {
     return start(userSecret, (current, secret) => current.run('create', { userSecret: secret }));
   }
 
-  function unlock(userSecret: string) {
+  function unlock(userSecret: string, snapshot?: SecureManifest) {
 
     return start(userSecret, (current, secret) =>
-      api
-        .getManifest(uuid())
-        .pipe(concatMap((manifest) => current.run('unlock', { userSecret: secret, manifest }))),
+      (snapshot ? of(snapshot) : api.getManifest(uuid())).pipe(
+        concatMap((manifest) => current.run('unlock', { userSecret: secret, manifest })),
+      ),
     );
   }
 

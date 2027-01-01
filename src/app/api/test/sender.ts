@@ -1,15 +1,30 @@
 import type { HttpRequest } from '@angular/common/http';
 import type { TestRequest } from '@angular/common/http/testing';
-import { of } from 'rxjs';
+import { NEVER, of } from 'rxjs';
 import { vi } from 'vitest';
-import type { FileResponse } from '../api.models';
+import { TransferEvents } from '../../transfer/transfer-events';
+import type { FileResponse, TransferGrant } from '../api.models';
 import { TransferApi } from '../transfer-api';
 
+export function senderGrant(
+  writeToken = 'a'.repeat(43),
+  expiresAt = new Date(Date.now() + 60_000).toISOString(),
+): TransferGrant {
+  return {
+    writeToken,
+    expiresAt,
+    receiptToken: 'b'.repeat(43),
+    recoveryToken: 'c'.repeat(43),
+  };
+}
+
+export function flushSender(request: TestRequest, grant: TransferGrant): void {
+  request.flush(grant, { headers: { 'Transfer-Expires-At': grant.expiresAt } });
+}
+
 export function mockSender() {
-  return vi.spyOn(TransferApi.prototype, 'createTransfer').mockImplementation(() => of({
-    writeToken: 'a'.repeat(43),
-    expiresAt: new Date(Date.now() + 60_000).toISOString(),
-  }));
+  vi.spyOn(TransferEvents.prototype, 'refreshes').mockReturnValue(NEVER);
+  return vi.spyOn(TransferApi.prototype, 'createTransfer').mockImplementation(() => of(senderGrant()));
 }
 
 export function fileUuid(index: number): string {
@@ -27,6 +42,7 @@ export function uploadResponse(
 ): FileResponse {
   return {
     uuid: crypto.randomUUID(),
+    burn: false,
     filename: file.name,
     size: file.size,
     expiresAt,

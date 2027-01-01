@@ -6,7 +6,7 @@ import { API_BASE_URL } from './api-base-url';
 import { FileResponse, ListFilesResponse } from './api.models';
 import { SecureApi } from './secure-api';
 import { StandardApi } from './standard-api';
-import { fileUuid as fixtureUuid, uploadResponse } from './test/sender';
+import { fileUuid as fixtureUuid, flushSender, senderGrant, uploadResponse } from './test/sender';
 import { TransferApi } from './transfer-api';
 
 function readBytes(blob: Blob): Promise<Uint8Array> {
@@ -54,10 +54,47 @@ describe.each([
     const result = firstValueFrom(creation);
     const request = http.expectOne({ url: base + '/transfer/' + uuid, method: 'PUT' });
     expect(request.request.body).toBeNull();
-    expect(request.request.headers.has('Authorization')).toBe(false);
-    const grant = { writeToken, expiresAt: new Date(Date.now() + 60_000).toISOString() };
-    request.flush(grant);
+    expect(request.request.headers.keys()).toEqual([]);
+    const grant = senderGrant(writeToken);
+    flushSender(request, grant);
     await expect(result).resolves.toEqual(grant);
+  });
+
+  it.each(['writeToken', 'receiptToken', 'recoveryToken'] as const)(
+    'rejects a sender grant without %s',
+    async field => {
+      const result = firstValueFrom(TestBed.inject(TransferApi).createTransfer(uuid));
+      const request = TestBed.inject(HttpTestingController).expectOne(base + '/transfer/' + uuid);
+      const grant = senderGrant();
+      request.flush({ ...grant, [field]: undefined }, {
+        headers: { 'Transfer-Expires-At': grant.expiresAt },
+      });
+      await expect(result).rejects.toThrow('Invalid sender grant.');
+    },
+  );
+
+  it.each([null, '123456', writeToken, 'b'.repeat(43)])(
+    'rejects an invalid or reused recovery credential on refresh (%s)',
+    async recoveryToken => {
+      const result = firstValueFrom(TestBed.inject(TransferApi).recover(uuid, 'x'.repeat(43)));
+      const request = TestBed.inject(HttpTestingController).expectOne(base + '/transfer/' + uuid + '/recover');
+      request.flush({ ...senderGrant(), recoveryToken });
+      await expect(result).rejects.toThrow('Invalid sender grant.');
+    },
+  );
+
+  it('rejects a receipt without an explicit burn result', async () => {
+    const result = firstValueFrom(TestBed.inject(TransferApi).senderStatus(uuid, 'b'.repeat(43)));
+    const request = TestBed.inject(HttpTestingController).expectOne(base + '/transfer/' + uuid + '/status');
+    const { expiresAt } = senderGrant();
+    request.flush({ files: [], expiresAt, receipts: [{ uuid: fileUuid, savedAt: expiresAt }] });
+    await expect(result).rejects.toThrow('Invalid download receipt.');
+  });
+
+  it('rejects a transfer without its deadline header even when the body has a deadline', async () => {
+    const result = firstValueFrom(TestBed.inject(TransferApi).createTransfer(uuid));
+    TestBed.inject(HttpTestingController).expectOne(base + '/transfer/' + uuid).flush(senderGrant());
+    await expect(result).rejects.toThrow('Invalid transfer credentials.');
   });
 
   it.each(['invalid', '2026-01-01T00:00:00Z'])(
@@ -66,7 +103,7 @@ describe.each([
       const result = firstValueFrom(TestBed.inject(TransferApi).createTransfer(uuid));
       const request = TestBed.inject(HttpTestingController).expectOne(base + '/transfer/' + uuid);
       request.flush(
-        { writeToken, expiresAt: '2026-01-01T00:05:00Z' },
+        senderGrant(writeToken, '2026-01-01T00:05:00Z'),
         { headers: { Date: 'Thu, 01 Jan 2026 00:00:00 GMT', 'Transfer-Expires-At': deadline } },
       );
       await expect(result).rejects.toThrow('Invalid transfer credentials.');
@@ -132,6 +169,48 @@ describe.each([
     },
   );
 
+  it.each([true, false])('uses the upload burn header only when enabled (%s)', async burn => {
+    const api = TestBed.inject(TransferApi);
+    const file = new File(['content'], 'report.pdf');
+    const result = lastValueFrom(api.uploadFileEvents(uuid, { file, filename: file.name }, writeToken, burn));
+    const upload = TestBed.inject(HttpTestingController).expectOne(base + '/upload/' + uuid);
+    expect(upload.request.headers.get('X-Snap-Copy-Burn')).toBe(burn ? '1' : null);
+    upload.flush({ ...uploadResponse(file), burn });
+    await expect(result).resolves.toMatchObject({ body: { burn } });
+  });
+
+  it.each([
+    { burn: undefined },
+    { burn: null },
+    { burn: 'false' },
+    { burn: 0 },
+    { size: undefined },
+    { size: -1 },
+    { size: 1.5 },
+    { size: Number.MAX_SAFE_INTEGER + 1 },
+    { thumbnailUrl: undefined },
+    { thumbnailUrl: {} },
+    { thumbnailLargeUrl: undefined },
+    { thumbnailLargeUrl: [] },
+  ])('rejects invalid metadata %j on uploads, listings and sender status', async invalid => {
+    const api = TestBed.inject(TransferApi);
+    const http = TestBed.inject(HttpTestingController);
+    const file = new File(['content'], 'report.pdf');
+    const row = { ...uploadResponse(file), ...invalid };
+    const message = 'burn' in invalid ? 'Invalid burn setting.' : 'Invalid file metadata.';
+    const upload = lastValueFrom(api.uploadFileEvents(uuid, { file, filename: file.name }, writeToken));
+    http.expectOne(base + '/upload/' + uuid).flush(row);
+    await expect(upload).rejects.toThrow(message);
+    const listing = firstValueFrom(api.listFiles(uuid));
+    http.expectOne(base + '/download/' + uuid).flush({ receipts: true, files: [row] });
+    await expect(listing).rejects.toThrow(message);
+    const status = firstValueFrom(api.senderStatus(uuid, 'b'.repeat(43)));
+    http.expectOne(base + '/transfer/' + uuid + '/status').flush({
+      files: [row], receipts: [], expiresAt: row.expiresAt,
+    });
+    await expect(status).rejects.toThrow(message);
+  });
+
   it('cancels an upload when unsubscribed without issuing another request', () => {
     const http = TestBed.inject(HttpTestingController);
     const payload = { file: new Blob(), filename: 'report.pdf' };
@@ -172,10 +251,12 @@ describe.each([
 
   it.each([
     {
+      receipts: true,
       files: [
         {
           uuid: fixtureUuid(44),
           filename: '😀.txt',
+          burn: false,
           size: 0,
           expiresAt: '2026-12-15T14:30:00.000Z',
           thumbnailUrl: null,
@@ -184,6 +265,7 @@ describe.each([
         {
           uuid: fixtureUuid(45),
           filename: 'photo.png',
+          burn: true,
           size: 16384,
           expiresAt: '2026-12-15T14:45:12.345Z',
           thumbnailUrl: `${prefix}/thumbnail/${uuid}/${fixtureUuid(45)}`,
@@ -192,6 +274,7 @@ describe.each([
         {
           uuid: fileUuid,
           filename: 'report.pdf',
+          burn: false,
           size: 5 * 1024 ** 3,
           expiresAt: '2026-12-15T15:00:00.000Z',
           thumbnailUrl: null,
@@ -199,7 +282,7 @@ describe.each([
         },
       ],
     },
-    { files: [] },
+    { receipts: false, files: [] },
   ] satisfies ListFilesResponse[])(
     'returns the server file list unchanged: $files',
     async (response) => {
@@ -216,33 +299,27 @@ describe.each([
     },
   );
 
+  it('rejects a duplicate file UUID regardless of casing', async () => {
+    const file = { ...uploadResponse(new File(['a'], 'first.txt')), uuid: fileUuid };
+    const result = firstValueFrom(TestBed.inject(TransferApi).listFiles(uuid));
+    TestBed.inject(HttpTestingController).expectOne(base + '/download/' + uuid).flush({
+      receipts: true,
+      files: [file, { ...file, uuid: file.uuid.toUpperCase(), filename: 'second.txt' }],
+    });
+    await expect(result).rejects.toThrow('Duplicate file UUID.');
+  });
+
   it.each([
     null,
     {},
-    { files: 'invalid' },
-    { files: [null] },
-    { files: [{ filename: 'missing-uuid', size: 5 }] },
-    { files: [{ uuid: '  ', filename: 'empty-uuid', size: 5 }] },
-    { files: [{ uuid: '../other', filename: 'invalid-uuid', size: 5 }] },
-    { files: [{ uuid: fileUuid, filename: 'negative-size', size: -1 }] },
-    { files: [{ uuid: fileUuid, filename: 'fractional-size', size: 1.5 }] },
-    { files: [{ uuid: fileUuid, filename: 'invalid-large-preview', size: 5, thumbnailLargeUrl: [] }] },
-    { files: [{ uuid: '00000000-0000-0000-0000-000000000000', filename: 'nil', size: 1 }] },
-    {
-      files: [
-        { uuid: fileUuid, filename: 'first', size: 1 },
-        { uuid: fileUuid.toUpperCase(), filename: 'second', size: 2 },
-      ],
-    },
-    {
-      files: [{
-        uuid: fileUuid,
-        filename: 'invalid-preview',
-        size: 5,
-        expiresAt: '2030-01-01T00:00:00Z',
-        thumbnailUrl: {},
-      }],
-    },
+    { files: [] },
+    { receipts: 'invalid', files: [] },
+    { receipts: true, files: 'invalid' },
+    { receipts: true, files: [null] },
+    { receipts: true, files: [{ filename: 'missing-uuid', size: 5 }] },
+    { receipts: true, files: [{ uuid: '  ', filename: 'empty-uuid', size: 5 }] },
+    { receipts: true, files: [{ uuid: '../other', filename: 'invalid-uuid', size: 5 }] },
+    { receipts: true, files: [{ uuid: '00000000-0000-0000-0000-000000000000', filename: 'nil', size: 1 }] },
   ])('rejects invalid listings before rendering them (%j)', async (response) => {
     const result = firstValueFrom(TestBed.inject(TransferApi).listFiles(uuid));
     const request = TestBed.inject(HttpTestingController).expectOne(`${base}/download/${uuid}`);
@@ -288,9 +365,9 @@ describe.each([
     const api = TestBed.inject(TransferApi);
     const http = TestBed.inject(HttpTestingController);
     const result = firstValueFrom(api.listFiles('group%2Fname'));
-    http.expectOne(base + '/download/group%252Fname').flush({ files: [] });
+    http.expectOne(base + '/download/group%252Fname').flush({ receipts: true, files: [] });
 
-    await expect(result).resolves.toEqual({ files: [] });
+    await expect(result).resolves.toEqual({ receipts: true, files: [] });
 
     const download = lastValueFrom(api.downloadFileEvents('group%2Fname', fileUuid));
     http.expectOne(`${base}/download/group%252Fname/${fileUuid}`).flush(new Blob([]));
@@ -489,9 +566,9 @@ describe.each([
     const api = TestBed.inject(TransferApi);
     const http = TestBed.inject(HttpTestingController);
     const result = firstValueFrom(api.listFiles('group'));
-    http.expectOne(`${expected}/download/group`).flush({ files: [] });
+    http.expectOne(`${expected}/download/group`).flush({ receipts: true, files: [] });
 
-    await expect(result).resolves.toEqual({ files: [] });
+    await expect(result).resolves.toEqual({ receipts: true, files: [] });
 
     const download = lastValueFrom(api.downloadFileEvents('group', fileUuid));
     http.expectOne(`${expected}/download/group/${fileUuid}`).flush(new Blob([]));

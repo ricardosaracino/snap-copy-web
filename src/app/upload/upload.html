@@ -1,24 +1,43 @@
 @let link = upload.link();
-@if (link && link !== 'active') {
+@let restoration = upload.restoration();
+@let managing = restoration && restoration !== 'key';
+@if (managing || (link && link !== 'active')) {
   <section aria-labelledby="send-files-title" class="mx-auto w-96 max-w-[calc(100vw-2rem)] py-10">
     <div class="flex flex-col gap-4 rounded-2xl border border-surface-700 bg-surface-900 p-6">
       <h1 id="send-files-title" class="m-0 flex items-center gap-2 text-2xl font-semibold">
         <app-transfer-icon [icon]="upload.secure ? 'shield-up' : 'share'" class="size-7 text-primary"/>
-        Send Files
+        {{ managing ? 'Manage Files' : 'Send Files' }}
       </h1>
       <p class="text-sm leading-relaxed text-pretty text-surface-300" role="status">
-        @switch (link) {
-          @case ('checking') { Checking the upload link… }
-          @case ('incomplete') { This upload link is incomplete. Scan the QR code again. }
-          @case ('unavailable') { This upload link is unavailable. Scan a new QR code. }
+        @if (managing) {
+          @switch (restoration) {
+            @case ('checking') { Opening your transfer… }
+            @case ('unavailable') {
+              This sender link is incomplete, expired or already used.
+              Open the latest link to manage your files.
+            }
+            @case ('retry') { Couldn’t open your transfer. Please try again. }
+          }
+        } @else {
+          @switch (link) {
+            @case ('checking') { Checking the upload link… }
+            @case ('incomplete') { This upload link is incomplete. Scan the QR code again. }
+            @case ('unavailable') { This upload link is unavailable. Scan a new QR code. }
+          }
         }
       </p>
+      @if (restoration === 'retry') {
+        <p-button (onClick)="upload.retryRestore()" label="Try again" type="button"/>
+      } @else if (restoration === 'unavailable') {
+        <a class="text-primary hover:underline" routerLink="/">Start a new transfer</a>
+      }
     </div>
   </section>
-} @else if (upload.locked()) {
+} @else if (restoration === 'key' || upload.locked()) {
   @defer (on immediate) {
     <app-transfer-key-prompt
-      [creating]="true"
+      [creating]="restoration !== 'key'"
+      [receiving]="restoration === 'key'"
       [transferId]="upload.uuid()"
       [busy]="upload.unlocking()"
       [error]="upload.error()"
@@ -61,9 +80,12 @@
         <p class="mt-3 mb-0 text-muted-color">
           Upload, scan, and download with Snap Copy. No account required. Each file is available for
           up to one hour after its upload completes. Adding more files does not extend the availability
-          of previously uploaded files.
+          of previously uploaded files. Turn on burn to remove a file when the recipient’s browser starts the download.
         </p>
       </header>
+    }
+    @if (upload.deliveryError(); as error) {
+      <app-transfer-message severity="warn">{{ error }}</app-transfer-message>
     }
     @if (upload.error(); as error) {
       <app-transfer-message severity="warn">{{ error }}</app-transfer-message>
@@ -79,7 +101,7 @@
       (uploadHandler)="onRetry($event)"
       [chooseLabel]="chooseLabel"
       [customUpload]="true"
-      [disabled]="upload.deleting()"
+      [disabled]="upload.deleting() || upload.changingAllBurn()"
       [multiple]="true"
       [pt]="{
         root: { class: 'flex grow flex-col rounded-lg' },
@@ -99,7 +121,7 @@
       }"
       [showCancelButton]="false"
       [showUploadButton]="upload.failures().length > 0"
-      [uploadButtonProps]="{ disabled: !upload.canRetry() }"
+      [uploadButtonProps]="{ disabled: !upload.canRetry() || upload.changingAllBurn() }"
       [uploadLabel]="retryLabel"
       chooseIcon="pi pi-folder"
       class="flex grow flex-col"
@@ -111,11 +133,27 @@
           class: 'inline-flex size-4 items-center justify-center text-lg/none',
           'aria-hidden': 'true',
         };
-        <div class="ms-auto flex max-w-full items-center gap-2">
+        <div class="ms-auto flex max-w-full flex-wrap items-center justify-end gap-2">
+          @if (upload.delivery() && displayFiles().length) {
+            <p-button
+              (onClick)="upload.toggleBurn()"
+              [disabled]="!upload.canBurn()"
+              [loading]="upload.changingAllBurn()"
+              [pt]="{ root: { title: 'Burn all', 'aria-pressed': upload.allBurn() }, icon: queueIcon }"
+              ariaLabel="Burn all"
+              label="Burn all"
+              styleClass="toolbar:min-w-30.5"
+              type="button"
+            >
+              <ng-template #icon>
+                <app-transfer-icon icon="burn" class="size-5"/>
+              </ng-template>
+            </p-button>
+          }
           @if (!upload.uploading() && displayFiles().length > 0) {
             <p-button
               (onClick)="confirmDelete($event)"
-              [disabled]="upload.deleting()"
+              [disabled]="upload.deleting() || upload.changingAllBurn()"
               [loading]="upload.deletingAll()"
               [pt]="{
                 root: { title: 'Delete all files', 'aria-haspopup': 'dialog' },
@@ -133,7 +171,7 @@
             <p-button
               (onClick)="toggleUploads()"
               [ariaLabel]="queueLabel"
-              [disabled]="upload.deleting()"
+              [disabled]="upload.deleting() || upload.changingAllBurn()"
               [icon]="paused ? 'pi pi-play-circle' : 'pi pi-pause-circle'"
               [label]="queueLabel"
               [pt]="{ root: { title: queueLabel }, icon: queueIcon }"
@@ -152,14 +190,16 @@
       </ng-template>
 
       <ng-template #empty>
-        <p class="my-auto py-3 text-center text-muted-color">
-          Drag and drop your files here to upload them.
-        </p>
+        @if (!removals.rows().length) {
+          <p class="my-auto py-3 text-center text-muted-color">
+            Drag and drop your files here to upload them.
+          </p>
+        }
       </ng-template>
 
       <ng-template #content let-files let-messages="messages">
         @let completedLabel = 'Uploaded';
-        @let completed = upload.results().length;
+        @let completed = upload.results().length + upload.burned();
         @let total = files.length + completed;
         @let expiredFiles = upload.expiredFiles();
         @if (total > 0) {
@@ -169,6 +209,8 @@
             [expired]="expiredFiles.size"
             [failed]="upload.failures().length"
             [total]="total"
+            [transferred]="upload.delivery() ? upload.transferred() : undefined"
+            [burned]="upload.burned()"
           />
         }
 
@@ -192,7 +234,7 @@
               <p-button
                 (onClick)="upload.retryManifest()"
                 [ariaLabel]="retryLabel + ' for secure share'"
-                [disabled]="upload.deleting()"
+                [disabled]="upload.deleting() || upload.changingAllBurn()"
                 [label]="retryLabel"
                 [pt]="{
                   root: { title: 'Retry saving encryption details' },
@@ -226,12 +268,13 @@
           </app-transfer-message>
         }
 
-        @if (displayFiles().length > 0) {
+        @if (removals.rows().length > 0) {
           @let completedFiles = upload.completedFiles();
           @let failedFiles = upload.failedFiles();
           <div class="p-fileupload-file-list @container">
-            @for (file of displayFiles(); track file) {
+            @for (file of removals.rows(); track file.name) {
               @let expired = expiredFiles.has(file);
+              @let transferred = upload.deliveredFiles().has(file);
               <div
                 [attr.aria-busy]="upload.deletingFile() === file"
                 class="p-fileupload-file flex-col flex-nowrap items-stretch sm:flex-row sm:items-center"
@@ -241,20 +284,36 @@
                   [expiresAt]="completedFiles.get(file)"
                   [filename]="file.name"
                   [size]="file.size"
-                  [src]="file.type.startsWith('image/') ? file.objectURL : null"
+                  [largeSrc]="file.thumbnailLargeSrc"
+                  [src]="file.thumbnailSrc ?? (file.type.startsWith('image/') ? file.objectURL : null)"
                 />
                 <div class="flex shrink-0 items-center gap-4 self-end sm:self-auto">
                   <app-transfer-status
+                    [removal]="file.removal"
                     [completed]="completedFiles.has(file)"
-                    [completedLabel]="completedLabel"
+                    [completedLabel]="transferred ? 'Transferred' : completedLabel"
                     [expired]="expired"
                     [failed]="failedFiles.has(file)"
                     [pendingLabel]="uploader.pendingLabel"
                   />
+                  @let burn = file.removal === 'burned' || upload.burn().has(file);
+                  <button
+                    type="button"
+                    (click)="upload.toggleBurn(file)"
+                    [disabled]="!!file.removal || !upload.canBurn(file)"
+                    [attr.aria-pressed]="burn"
+                    [attr.aria-label]="'Burn after download ' + file.name"
+                    [class.text-orange-400]="burn"
+                    [class.text-surface-400]="!burn"
+                    class="inline-flex size-10 items-center justify-center rounded-full enabled:cursor-pointer enabled:hover:bg-surface-800 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60"
+                    title="Burn after download"
+                  >
+                    <app-transfer-icon icon="burn" class="size-5"/>
+                  </button>
                   <p-button
                     (onClick)="confirmDelete($event, file)"
                     [ariaLabel]="'Remove ' + file.name"
-                    [disabled]="upload.uploading() || upload.deleting()"
+                    [disabled]="!!file.removal || upload.uploading() || upload.deleting() || upload.changingAllBurn()"
                     [loading]="upload.uploadingFile() === file || upload.deletingFile() === file"
                     [pt]="{ root: { 'aria-haspopup': 'dialog' }, icon: { 'aria-hidden': 'true' } }"
                     [rounded]="true"
@@ -287,7 +346,8 @@
             <span class="font-semibold">Scan</span>
             <p class="mt-2 mb-0 text-muted-color">
               @let shareLabel = upload.secure ? 'Secure share' : 'Standard share';
-              Select {{ shareLabel }} after uploading, then scan the QR code with your phone's camera.
+              Select {{ shareLabel }} after uploading, then scan the QR code or use Copy link.
+              Keep the address bar link private. It lets you manage this transfer.
             </p>
           </li>
           <li>

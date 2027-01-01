@@ -263,7 +263,7 @@ function receiveFiles(api: ReceiveApi, downloads: DownloadSignal) {
 
   function watch(): void {
 
-    const changes = events.watch({ id: uuid, mode: api.mode, writeToken });
+    const changes = events.watch({ kind: 'receive', id: uuid, mode: api.mode, writeToken });
 
     lifetime.add(
       changes.subscribe(({ type }) => {

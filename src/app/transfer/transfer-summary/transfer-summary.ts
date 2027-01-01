@@ -22,5 +22,11 @@ export class TransferSummary {
 
   readonly expired = input.required<number>();
 
+  readonly transferred = input<number>();
+
+  readonly burning = input(0);
+
+  readonly burned = input(0);
+
   readonly ignored = input(0);
 }

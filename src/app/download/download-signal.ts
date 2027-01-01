@@ -1,12 +1,19 @@
-import { computed, DestroyRef, inject, Signal, signal, WritableSignal } from '@angular/core';
+import { HttpErrorResponse, HttpEventType } from '@angular/common/http';
+import {
+  computed,
+  DestroyRef,
+  DOCUMENT,
+  effect,
+  inject,
+  Injector,
+  Signal,
+  signal,
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
   catchError,
-  concatAll,
   concatMap,
-  defer,
   EMPTY,
-  filter,
   finalize,
   from,
   map,
@@ -20,12 +27,14 @@ import {
   tap,
   timer,
 } from 'rxjs';
-import { FileResponse, readFileExpiry } from '../api/api.models';
+import { DeliveryClaim, FileResponse } from '../api/api.models';
 import { SecureApi } from '../api/secure-api';
-import { StandardApi } from '../api/standard-api';
-import { TransferApi } from '../api/transfer-api';
-import { SecureSessionSignal, secureSessionSignal } from '../secure/secure-session-signal';
+import { readDownloadClaim, TransferApi } from '../api/transfer-api';
+import { filePreviews, FileThumbnails, SecurePreview } from '../files/file-previews';
+import { secureSessionSignal } from '../secure/secure-session-signal';
 import { encryptedSize, SecureFile } from '../secure/secure-types';
+import { fileRemovalSignal } from '../transfer/file-removal-signal';
+import { TransferEvents } from '../transfer/transfer-events';
 import { TransferExpirySignal } from '../transfer/transfer-expiry-signal';
 import {
   appendTransferBatch,
@@ -34,24 +43,23 @@ import {
   transferProgress,
   TransferState,
 } from '../transfer/transfer-progress';
-import {
-  attachmentFilename,
-  DownloadMode,
-  DownloadProvider,
-  downloadProviders,
-} from './download-provider';
+import { attachmentFilename, BrowserDownloadProvider } from './browser-download';
+
+const PARALLEL_DOWNLOADS = 3;
+
+// Browser downloads have no close event. Allow for a write crossing a second boundary.
+const WRITE_GRACE_MS = 250;
+
+export type DownloadMode = 'async' | 'sequential';
 
 export type DownloadAction = DownloadMode | 'retry';
 
 type DownloadFile = FileResponse & { encryptedName?: string };
 
-interface DownloadItem extends Omit<
-  DownloadFile,
-  'expiresAt' | 'thumbnailUrl' | 'thumbnailLargeUrl'
-> {
+interface DownloadItem
+  extends FileThumbnails, Omit<DownloadFile, 'expiresAt' | 'thumbnailUrl' | 'thumbnailLargeUrl'> {
   readonly expiresAt: string | undefined;
-  readonly thumbnailSrc: Signal<string | null>;
-  readonly thumbnailLargeSrc: string | null;
+
   readonly selected: boolean;
   readonly expired: boolean;
   readonly status: Signal<TransferState>;
@@ -60,13 +68,7 @@ interface DownloadItem extends Omit<
 // Unrequested rows can share one immutable signal until a batch assigns their own.
 const idle = signal<TransferState>('idle').asReadonly();
 
-interface SecurePreview {
-  readonly fileUuid: string;
-  readonly entry: SecureFile;
-  readonly expiresAt: string;
-  readonly source: WritableSignal<string | null>;
-  readonly removed: Subject<void>;
-}
+const noThumbnail = signal(null).asReadonly();
 
 const downloadErrors = {
   expired: 'This transfer has expired.',
@@ -95,26 +97,41 @@ export function downloadSignal(initialUuid: string) {
 
   const cancel = new Subject<void>();
 
-  const providers = downloadProviders();
+  const browser = new BrowserDownloadProvider(inject(DOCUMENT));
 
-  const previews = new Map<string, SecurePreview>();
+  const injector = inject(Injector);
+
+  const receipts = signal(false);
+
+  const refreshPending = signal(false);
+
+  const syncing = signal(false);
+
+  const burning = signal<ReadonlySet<string>>(new Set());
+
+  const burned = signal(0);
+
+  const confirmationError = signal(false);
 
   const batchAction = signal<DownloadAction | null>(null);
 
   let retryMode: DownloadMode = 'async';
 
-  const choosing = signal(false);
-
-  const folderError = signal<string | null>(null);
-
   let nextSaveAt = 0;
 
   const destroyRef = inject(DestroyRef);
 
-  // Batches and secure previews take turns. Each provider limits work within its batch.
-  const queue = new Subject<Observable<unknown>>();
+  // Batches and secure previews take turns. Only parallel batches fetch multiple files at once.
+  const queue = new Subject<() => Observable<unknown>>();
 
-  queue.pipe(concatAll(), takeUntil(cancel), repeat(), takeUntilDestroyed(destroyRef)).subscribe();
+  queue
+    .pipe(
+      concatMap((start) => start()),
+      takeUntil(cancel),
+      repeat(),
+      takeUntilDestroyed(destroyRef),
+    )
+    .subscribe();
 
   const initialState: DownloadState = {
     files: [],
@@ -126,6 +143,8 @@ export function downloadSignal(initialUuid: string) {
   const state = signal(initialState);
 
   const expiry = new TransferExpirySignal(uuid, reset);
+
+  const previews = filePreviews(uuid, expiry, cancel, queue, secure?.decrypt);
 
   const transfers = computed(() => state().transfers);
 
@@ -166,9 +185,11 @@ export function downloadSignal(initialUuid: string) {
 
   const files = computed(() => listing().files);
 
-  const queuing = computed(() => choosing() || listing().queued);
+  const removals = fileRemovalSignal(files, (file) => file.filename, removalMetadata);
 
-  const canLoad = computed(() => !!uuid() && !state().loading && !queuing());
+  const queuing = computed(() => listing().queued);
+
+  const canLoad = computed(() => !!uuid() && !state().loading && !syncing() && !queuing());
 
   const canRefresh = computed(() => canLoad() && !locked() && state().error !== 'expired');
 
@@ -183,7 +204,43 @@ export function downloadSignal(initialUuid: string) {
 
   const canRetry = computed(() => canDownloadAll() && listing().failed > 0);
 
+  // Reconcile the newest listing once the active batch is idle.
+  effect((onCleanup) => {
+
+    if (!receipts()) {
+      return;
+    }
+
+    const events = injector.get(TransferEvents);
+
+    const watch = events
+      .refreshes({ kind: 'transfer', id: uuid(), mode: secure ? 'secure' : 'standard' })
+      .subscribe(() => refreshPending.set(true));
+
+    onCleanup(() => watch.unsubscribe());
+  });
+
+  effect(() => {
+
+    if (refreshPending() && canRefresh()) {
+      refreshPending.set(false);
+      loadListing('', 'live');
+    }
+  });
+
   function reset(error: DownloadState['error'] = null): void {
+
+    receipts.set(false);
+
+    refreshPending.set(false);
+
+    removals.clear();
+
+    burned.set(0);
+
+    burning.set(new Set());
+
+    confirmationError.set(false);
 
     expiry.reset();
 
@@ -193,11 +250,9 @@ export function downloadSignal(initialUuid: string) {
 
     secure?.lock();
 
-    providers.reset();
+    browser.releaseUrls();
 
     retryMode = 'async';
-
-    folderError.set(null);
 
     state.set({ ...initialState, error });
   }
@@ -210,7 +265,7 @@ export function downloadSignal(initialUuid: string) {
       return;
     }
 
-    providers.reset();
+    browser.releaseUrls();
 
     state.update((current) => ({
       ...current,
@@ -233,102 +288,17 @@ export function downloadSignal(initialUuid: string) {
     return { encryptedName, size };
   }
 
-  function showPreview({ source, expiresAt, removed }: SecurePreview, image: Blob): void {
+  function newRow(file: DownloadFile, pending: SecurePreview[]): DownloadItem {
 
-    const url = URL.createObjectURL(image);
-
-    source.set(url);
-
-    expiry
-      .whenExpired(expiresAt)
-      .pipe(
-        takeUntil(removed),
-        takeUntil(cancel),
-        takeUntilDestroyed(destroyRef),
-        finalize(() => {
-
-          source.set(null);
-
-          URL.revokeObjectURL(url);
-        }),
-      )
-      .subscribe();
-  }
-
-  function loadPreviews(session: SecureSessionSignal, pending: readonly SecurePreview[]): void {
-
-    let index = 0;
-
-    // Give downloads priority after the active preview. Skip rows removed or replaced while waiting.
-    const nextPreview: Observable<Blob> = defer(() => {
-
-      while (index < pending.length) {
-        const preview = pending[index++];
-
-        const { fileUuid, entry, expiresAt, removed } = preview;
-
-        if (previews.get(fileUuid) !== preview || !expiry.canDownload(expiresAt)) {
-          continue;
-        }
-
-        return api.downloadThumbnail(uuid(), fileUuid).pipe(
-          concatMap((bytes) => {
-
-            if (!bytes || !expiry.canDownload(expiresAt)) {
-              return EMPTY;
-            }
-
-            return session.decrypt({
-              entry,
-              preview: true,
-              deadline: expiry.localDeadline(expiresAt),
-              bytes,
-            });
-          }),
-          filter(() => expiry.canDownload(expiresAt)),
-          takeUntil(expiry.whenExpired(expiresAt)),
-          takeUntil(removed),
-          tap((image) => showPreview(preview, image)),
-          catchError(() => EMPTY),
-          tap({ complete: () => queue.next(nextPreview) }),
-        );
-      }
-
-      return EMPTY;
-    });
-
-    queue.next(nextPreview);
-  }
-
-  function thumbnail(fileUuid: string, path: string | null, large = false): string | null {
-
-    return path && api instanceof StandardApi ? api.thumbnailUrl(uuid(), fileUuid, large) : null;
-  }
-
-  function newRow(
-    { thumbnailUrl, thumbnailLargeUrl, ...file }: DownloadFile,
-    pending: SecurePreview[],
-  ): DownloadItem {
-
-    const expiresAt = readFileExpiry(file.expiresAt);
-
-    const thumbnailSrc = signal(thumbnail(file.uuid, thumbnailUrl));
-
-    if (secure && thumbnailUrl && expiresAt) {
-      pending.push({
-        fileUuid: file.uuid,
-        entry: secureEntry(file),
-        expiresAt,
-        source: thumbnailSrc,
-        removed: new Subject<void>(),
-      });
-    }
+    const { uuid, filename, size, burn, encryptedName } = file;
 
     return {
-      ...file,
-      expiresAt,
-      thumbnailSrc,
-      thumbnailLargeSrc: thumbnail(file.uuid, thumbnailLargeUrl, true),
+      uuid,
+      filename,
+      size,
+      burn,
+      encryptedName,
+      ...previews.prepare(file, pending, encryptedName),
       selected: true,
       expired: false,
       status: idle,
@@ -357,6 +327,22 @@ export function downloadSignal(initialUuid: string) {
     );
   }
 
+  function removalMetadata({ uuid, filename, size, burn, selected }: DownloadItem): DownloadItem {
+
+    return {
+      uuid,
+      filename,
+      size,
+      burn,
+      selected,
+      expired: false,
+      expiresAt: undefined,
+      status: idle,
+      thumbnailSrc: noThumbnail,
+      thumbnailLargeSrc: null,
+    };
+  }
+
   function reconcile(files: FileResponse[]) {
 
     const current = loadedFiles();
@@ -368,7 +354,7 @@ export function downloadSignal(initialUuid: string) {
 
         const row = current[index];
 
-        return row.uuid === file.uuid && unchanged(row, file);
+        return row.uuid === file.uuid && row.burn === file.burn && unchanged(row, file);
       })
     ) {
       return of(null);
@@ -383,14 +369,20 @@ export function downloadSignal(initialUuid: string) {
     // Keep server order. Only added or replaced files need new signals and filename decryption.
     const additions: FileResponse[] = [];
 
+    const replaced: string[] = [];
+
     const retained = files.map((file) => {
 
       const row = previous.get(file.uuid);
 
-      if (row && unchanged(row, file)) {
+      if (row) {
         previous.delete(file.uuid);
 
-        return row;
+        if (unchanged(row, file)) {
+          return file.burn === row.burn ? row : { ...row, burn: file.burn };
+        }
+
+        replaced.push(file.uuid);
       }
 
       additions.push(file);
@@ -409,95 +401,96 @@ export function downloadSignal(initialUuid: string) {
 
         const rows = retained.map((row) => row ?? newRow(added[index++], pending));
 
-        return { rows, pending, removed: previous.keys() };
+        return { rows, pending, removed: previous, replaced, previousRows: current };
       }),
     );
   }
 
-  function updatePreviews(
-    session: SecureSessionSignal,
-    removed: Iterable<string>,
-    pending: SecurePreview[],
-  ): void {
-
-    // Mark every removal before cancelling a request can start the next queued preview.
-    const cancelled: SecurePreview[] = [];
-
-    for (const fileUuid of removed) {
-      const preview = previews.get(fileUuid);
-
-      if (preview) {
-        previews.delete(fileUuid);
-        cancelled.push(preview);
-      }
-    }
-
-    for (const preview of cancelled) {
-      preview.removed.next();
-    }
-
-    if (pending.length) {
-      for (const preview of pending) {
-        previews.set(preview.fileUuid, preview);
-      }
-
-      loadPreviews(session, pending);
-    }
-  }
-
-  function loadListing(userSecret = '', refresh = false): void {
+  function loadListing(userSecret = '', source: 'initial' | 'refresh' | 'live' = 'initial'): void {
 
     const allowed = locked() && userSecret ? canLoad() : canRefresh();
 
-    if (destroyRef.destroyed || !allowed || (!refresh && files().length > 0)) {
+    if (destroyRef.destroyed || !allowed || (source === 'initial' && files().length > 0)) {
       return;
     }
 
-    state.update((current) => ({ ...current, loading: true, error: null }));
+    const live = source === 'live';
+
+    if (live) {
+      syncing.set(true);
+    } else {
+      state.update((current) => ({ ...current, loading: true, error: null }));
+    }
 
     const access = secure && locked() ? secure.unlock(userSecret) : of(null);
 
     const request = access.pipe(
       concatMap(() => api.listFiles(uuid())),
-      concatMap(({ files }) => reconcile(files)),
+      concatMap((response) => {
+
+        receipts.set(response.receipts);
+
+        return reconcile(response.files);
+      }),
     );
 
-    request.pipe(takeUntil(cancel), takeUntilDestroyed(destroyRef)).subscribe({
-      next: (changes) => {
+    request
+      .pipe(
+        takeUntil(cancel),
+        takeUntilDestroyed(destroyRef),
+        finalize(() => syncing.set(false)),
+      )
+      .subscribe({
+        next: (changes) => {
 
-        if (!changes) {
-          state.update((current) => ({ ...current, loading: false }));
+          if (!changes) {
+            state.update((current) => ({ ...current, loading: false, error: null }));
 
-          return;
-        }
+            return;
+          }
 
-        const { rows, pending, removed } = changes;
+          // A download or selection change can start while a live snapshot is in flight.
+          if (live && (queuing() || changes.previousRows !== loadedFiles())) {
+            refreshPending.set(true);
 
-        expiry.watchFiles(rows);
+            return;
+          }
 
-        // Rows retain their result signals. Release the previous batch and its removed files.
-        state.set({ ...initialState, files: rows });
+          const { rows, pending, removed, replaced } = changes;
 
-        if (secure) {
-          updatePreviews(secure, removed, pending);
-        }
-      },
-      error: () => {
+          // A listing reports presence, not the cause of a removal. Only a receipt proves a burn.
+          if (removed.size) {
+            removals.show(
+              (file) => removed.has(file.uuid) && expiry.canDownload(file.expiresAt),
+              'deleted',
+            );
+          }
 
-        if (locked()) {
-          reset('unlock');
+          expiry.watchFiles(rows);
 
-          return;
-        }
+          // Rows retain their result signals. Release the previous batch and its removed files.
+          state.set({ ...initialState, files: rows });
 
-        // Retry a failed listing with the accepted key until the user relocks or access ends.
-        state.update((current) => ({
-          ...current,
-          loading: false,
-          error: 'listing',
-        }));
-      },
-    });
+          if (secure) {
+            previews.update([...removed.keys(), ...replaced], pending);
+          }
+        },
+        error: () => {
+
+          if (locked()) {
+            reset('unlock');
+
+            return;
+          }
+
+          // Retry a failed listing with the accepted key until the user relocks or access ends.
+          state.update((current) => ({
+            ...current,
+            loading: false,
+            error: 'listing',
+          }));
+        },
+      });
   }
 
   function changeUuid(next: string): void {
@@ -559,7 +552,7 @@ export function downloadSignal(initialUuid: string) {
     action: DownloadAction | null,
   ): void {
 
-    if (destroyRef.destroyed || choosing() || state().loading) {
+    if (destroyRef.destroyed || state().loading) {
       return;
     }
 
@@ -597,107 +590,177 @@ export function downloadSignal(initialUuid: string) {
 
     if (!appending) {
       batchAction.set(action);
+      nextSaveAt = 0;
     }
 
-    folderError.set(null);
+    if (mode) {
+      retryMode = mode;
+    }
 
-    choosing.set(true);
+    state.set({
+      ...current,
+      files,
+      transfers: appendTransferBatch(current.transfers, batch, matches),
+    });
 
-    // Open the picker during the click, even if a preview still occupies the queue.
-    providers
-      .choose(batch.length, mode)
-      .pipe(
-        takeUntil(cancel),
-        takeUntilDestroyed(destroyRef),
-        finalize(() => choosing.set(false)),
-      )
-      .subscribe({
-        next: (provider) => {
-
-          if (mode) {
-            retryMode = mode;
-          }
-
-          if (!appending) {
-            nextSaveAt = 0;
-          }
-
-          state.set({
-            ...current,
-            files,
-            transfers: appendTransferBatch(current.transfers, batch, matches),
-          });
-
-          queue.next(downloadBatch(batch, provider));
-        },
-        error: (error: unknown) => {
-
-          if (!(error instanceof DOMException && error.name === 'AbortError')) {
-            folderError.set('Could not open the folder. Choose another folder or select Download.');
-          }
-        },
-      });
+    queue.next(() => downloadBatch(batch, mode ?? 'sequential'));
   }
 
   function downloadBatch(
     batch: readonly Transfer<DownloadItem>[],
-    provider: DownloadProvider,
+    mode: DownloadMode,
   ): Observable<void> {
 
     return from(batch).pipe(
-      mergeMap((transfer) => {
+      mergeMap(
+        (transfer) => {
 
-        if (!expiry.canDownload(transfer.file.expiresAt)) {
-          settleTransfer(transfer, 'expired');
+          if (!expiry.canDownload(transfer.file.expiresAt)) {
+            settleTransfer(transfer, 'expired');
 
-          return EMPTY;
-        }
+            return EMPTY;
+          }
 
-        return downloadFile(transfer, provider);
-      }, provider.concurrency),
+          return downloadFile(transfer, mode);
+        },
+        mode === 'async' ? PARALLEL_DOWNLOADS : 1,
+      ),
     );
   }
 
   function saveFile(
-    provider: DownloadProvider,
+    mode: DownloadMode,
     blob: Blob,
     filename: string,
     retries: number,
   ): Observable<void> {
 
-    const { writeGraceMs } = provider;
-
     // Explorer can break ties within a second by name. Fetch and decrypt immediately,
     // then wait only if the previous save still occupies this clock second.
-    const wait = writeGraceMs === undefined ? 0 : nextSaveAt - Date.now();
+    const wait = mode === 'async' ? 0 : nextSaveAt - Date.now();
 
     if (wait > 0) {
-      return timer(wait).pipe(concatMap(() => saveFile(provider, blob, filename, retries)));
+      return timer(wait).pipe(concatMap(() => saveFile(mode, blob, filename, retries)));
     }
 
-    // A local write failure can reuse the decoded bytes without another HTTP request.
-    const save = provider.save(blob, filename).pipe(retry(retries));
+    // Reuse decoded bytes for a local failure, but respect a cancelled download.
+    const save = browser.save(blob, filename).pipe(
+      retry({
+        count: retries,
+        delay: (error: unknown) => {
 
-    if (writeGraceMs === undefined) {
+          if (error instanceof DOMException && error.name === 'AbortError') {
+            throw error;
+          }
+
+          return of(null);
+        },
+      }),
+    );
+
+    if (mode === 'async') {
       return save;
     }
 
     return save.pipe(
       tap(() => {
 
-        const writtenAt = Date.now() + writeGraceMs;
+        const writtenAt = Date.now() + WRITE_GRACE_MS;
 
         nextSaveAt = writtenAt - (writtenAt % 1_000) + 1_000;
       }),
     );
   }
 
-  function downloadFile(
-    transfer: Transfer<DownloadItem>,
-    provider: DownloadProvider,
-  ): Observable<void> {
+  function confirmSave(id: string, file: DownloadItem, claim: DeliveryClaim): Observable<void> {
+
+    if (claim.burn) {
+      burning.update((current) => new Set(current).add(file.uuid));
+    }
+
+    return api.confirm(id, file.uuid, claim.claimToken).pipe(
+      retry({
+        count: 3,
+        delay: (error: unknown, attempt) => {
+
+          if (
+            error instanceof HttpErrorResponse &&
+            [400, 401, 403, 404, 410].includes(error.status)
+          ) {
+            throw error;
+          }
+
+          return timer(250 * 2 ** (attempt - 1));
+        },
+      }),
+      map((result) => {
+
+        if (result?.burned !== claim.burn) {
+          throw new Error('Unconfirmed save.');
+        }
+
+        if (result.burned) {
+          removals.show((row) => row.uuid === file.uuid, 'burned');
+          burned.update((count) => count + 1);
+          state.update((current) => ({
+            ...current,
+            files: current.files.filter((row) => row.uuid !== file.uuid),
+            transfers: current.transfers.filter((item) => item.file.uuid !== file.uuid),
+          }));
+          expiry.watchFiles(loadedFiles());
+
+          if (secure) {
+            previews.update([file.uuid]);
+          }
+        }
+      }),
+      catchError(() => {
+
+        // The download was already dispatched. Never start it again to retry a receipt.
+        confirmationError.set(true);
+
+        refreshPending.set(true);
+
+        return of(undefined);
+      }),
+      finalize(() => {
+
+        if (claim.burn) {
+          burning.update((current) => {
+
+            const next = new Set(current);
+
+            next.delete(file.uuid);
+
+            return next;
+          });
+        }
+      }),
+    );
+  }
+
+  function downloadFile(transfer: Transfer<DownloadItem>, mode: DownloadMode): Observable<void> {
 
     let attempts = 0;
+
+    const id = uuid();
+
+    const fileUuid = transfer.file.uuid;
+
+    const claimRequired = receipts();
+
+    let claim: DeliveryClaim | undefined;
+
+    function release() {
+
+      const token = claim?.claimToken;
+
+      claim = undefined;
+
+      if (token) {
+        api.release(id, fileUuid, token).subscribe({ error: () => undefined });
+      }
+    }
 
     return transfer
       .request((file) => {
@@ -709,16 +772,48 @@ export function downloadSignal(initialUuid: string) {
 
         attempts++;
 
-        return api.downloadFileEvents(uuid(), file.uuid);
+        if (file.burn && !claimRequired) {
+          throw new Error('Burn requires a delivery claim.');
+        }
+
+        const download = api.downloadFileEvents(id, file.uuid);
+
+        if (!claimRequired) {
+          return download;
+        }
+
+        return download.pipe(
+          tap((event) => {
+
+            // Capture the token as soon as headers arrive so cancellation can release it.
+            if (
+              (event.type === HttpEventType.ResponseHeader ||
+                event.type === HttpEventType.Response) &&
+              event.ok
+            ) {
+              claim = readDownloadClaim(event.headers);
+
+              if (claim.burn !== file.burn) {
+                refreshPending.set(true);
+
+                throw new Error('The burn setting changed. Review the file before saving.');
+              }
+            }
+          }),
+        );
       })
       .pipe(
-        concatMap(({ body, headers }) => {
+        concatMap(({ body, headers, status }) => {
 
-          if (!body) {
-            throw new Error('The download response has no body.');
+          if (status !== 200 || !body) {
+            throw new Error('Expected a complete download response.');
           }
 
           const file = transfer.file;
+
+          if (claim && body.size !== (secure ? encryptedSize(file.size) : file.size)) {
+            throw new Error('Incomplete file.');
+          }
 
           // The encrypted attachment name must never replace the decrypted display name.
           const filename = secure
@@ -731,11 +826,48 @@ export function downloadSignal(initialUuid: string) {
 
           return bytes.pipe(map((blob) => ({ blob, filename })));
         }),
-        retry(1),
+        retry({
+          count: 1,
+          delay: (error: unknown) => {
+
+            if (!claim) {
+              if (
+                claimRequired &&
+                (!(error instanceof HttpErrorResponse) ||
+                  (error.status > 0 && error.status < 500 && ![408, 429].includes(error.status)))
+              ) {
+                throw error;
+              }
+
+              return of(null);
+            }
+
+            if (claim.burn !== transfer.file.burn) {
+              throw error;
+            }
+
+            const token = claim.claimToken;
+
+            claim = undefined;
+
+            return api.release(id, fileUuid, token);
+          },
+        }),
         // Keep one automatic retry per file across transfer, decryption and saving.
-        concatMap(({ blob, filename }) =>
-          saveFile(provider, blob, filename, attempts === 1 ? 1 : 0),
-        ),
+        concatMap(({ blob, filename }) => saveFile(mode, blob, filename, attempts === 1 ? 1 : 0)),
+        concatMap(() => {
+
+          if (!claim) {
+            return of(undefined);
+          }
+
+          const saved = claim;
+
+          claim = undefined;
+
+          return confirmSave(id, transfer.file, saved);
+        }),
+        finalize(release),
         tap(() => {
 
           settleTransfer(transfer, 'complete');
@@ -801,12 +933,18 @@ export function downloadSignal(initialUuid: string) {
     confirmDownloadAll,
     canRetry,
     load: (userSecret?: string) => loadListing(userSecret),
-    refresh: () => loadListing('', true),
+    refresh: () => loadListing('', 'refresh'),
     changeUuid,
     lock: () => reset(),
     files,
+    rows: removals.rows,
     selectedCount: computed(() => listing().selected),
     downloadedCount: computed(() => listing().downloaded),
+    burned: burned.asReadonly(),
+    burning: burning.asReadonly(),
+    receipts: receipts.asReadonly(),
+    protectedFiles: computed(() => files().some((file) => file.burn)),
+    confirmationError: confirmationError.asReadonly(),
     failedCount: computed(() => listing().failed),
     expiredCount: computed(() => listing().expired),
     loading: computed(() => state().loading),
@@ -819,7 +957,6 @@ export function downloadSignal(initialUuid: string) {
 
       return error ? downloadErrors[error] : null;
     }),
-    folderError: folderError.asReadonly(),
     setSelected,
     download,
     downloadAll,

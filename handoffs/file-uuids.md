@@ -57,9 +57,9 @@ name to authenticate the file and its preview. The manifest format stays the sam
 
 ## Rollout and acceptance
 
-Configure `API_BASE_URL` for the [compatible API version](https://github.com/ricardosaracino/snap-copy-proposal/blob/main/HTTP.md#client-transition).
+Configure `API_BASE_URL` for the [current API contract](../README.md#api-client).
 Verify that uploads and listings return the same UUID for a file and that replacing it
-issues a new UUID. Older clients need a compatible route during the transition.
+issues a new UUID.
 
 Run `npm run check` for the Web checks. The following suites cover the migration.
 

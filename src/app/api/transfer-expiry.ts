@@ -19,13 +19,9 @@ export interface TransferWindow {
   readonly time: number;
 }
 
-/** Only transfer creation can supply a deadline when the response header is absent. */
-export function activeTransferWindow(
-  headers: HttpHeaders,
-  fallback?: string,
-): TransferWindow | undefined {
+export function activeTransferWindow(headers: HttpHeaders): TransferWindow | undefined {
 
-  const expiresAt = headers.get(TRANSFER_HEADER) ?? fallback;
+  const expiresAt = headers.get(TRANSFER_HEADER);
 
   if (!expiresAt) {
     return;
@@ -92,17 +88,7 @@ export const transferExpiryInterceptor: HttpInterceptorFn = (request, next) => {
 
       const { url } = request;
 
-      let fallback: string | undefined;
-
-      if (
-        request.method === 'PUT' &&
-        url.includes('/transfer/') &&
-        event.type === HttpEventType.Response
-      ) {
-        fallback = (event.body as { expiresAt?: string } | null)?.expiresAt;
-      }
-
-      const active = activeTransferWindow(event.headers, fallback);
+      const active = activeTransferWindow(event.headers);
 
       if (active) {
         received = true;

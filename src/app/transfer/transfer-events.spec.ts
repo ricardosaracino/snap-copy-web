@@ -3,7 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { PLATFORM_ID } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { API_BASE_URL } from '../api/api-base-url';
-import { ReceiveScope } from '../api/event-ticket-api';
+import { EventScope } from '../api/event-ticket-api';
 import { TransferEvent, TransferEvents } from './transfer-events';
 
 class TestSocket {
@@ -46,12 +46,13 @@ class TestSocket {
 }
 
 describe('TransferEvents', () => {
-  const scope: ReceiveScope = {
+  const scope: EventScope = {
+    kind: 'receive',
     id: '00000000-0000-4000-8000-000000000001',
     writeToken: 'a'.repeat(43),
     mode: 'secure',
   };
-  const otherScope: ReceiveScope = {
+  const otherScope: EventScope = {
     ...scope,
     id: '00000000-0000-4000-8000-000000000002',
     writeToken: 'b'.repeat(43),

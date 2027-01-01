@@ -2,7 +2,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { Router, RouterOutlet } from '@angular/router';
-import { of } from 'rxjs';
+import { NEVER, of } from 'rxjs';
 import { SecureApi } from './api/secure-api';
 import { environmentFixture } from './api/test/environment';
 import { manifestFixture } from './api/test/manifest';
@@ -22,6 +22,7 @@ import {
 } from './dialogs/test/dialog';
 import { encryptedSize } from './secure/secure-types';
 import { TestWorker } from './secure/test/worker';
+import { TransferEvents } from './transfer/transfer-events';
 
 describe('App', () => {
   const settingsDialogs =
@@ -37,7 +38,11 @@ describe('App', () => {
 
     await TestBed.configureTestingModule({
       imports: [App],
-      providers: [...appConfig.providers, provideHttpClientTesting()],
+      providers: [
+        ...appConfig.providers,
+        provideHttpClientTesting(),
+        { provide: TransferEvents, useValue: { refreshes: () => NEVER } },
+      ],
     }).compileComponents();
 
     fixture = TestBed.createComponent(App);
@@ -286,7 +291,7 @@ describe('App', () => {
     ] as const) {
       await router.navigateByUrl(path);
       if (path === '/download/shared-group') {
-        http.expectOne('/api/v2/download/shared-group').flush({ files: [] });
+        http.expectOne('/api/v2/download/shared-group').flush({ receipts: true, files: [] });
       }
       await fixture.whenStable();
       const links = document.head.querySelectorAll<HTMLLinkElement>('link[rel="canonical"]');
@@ -493,10 +498,12 @@ describe('App', () => {
     const router = TestBed.inject(Router);
     const uuid = '00000000-0000-4000-8000-000000000001';
     const listing = {
+      receipts: true,
       files: [
         {
           uuid: fileUuid(1),
           filename: 'report.pdf',
+          burn: false,
           size: 123,
           expiresAt: '2035-01-01T00:00:00Z',
           thumbnailUrl: null,
@@ -521,6 +528,7 @@ describe('App', () => {
 
     vi.spyOn(SecureApi.prototype, 'getManifest').mockReturnValue(of(manifestFixture));
     vi.spyOn(SecureApi.prototype, 'listFiles').mockReturnValue(of({
+      receipts: true,
       files: [{ ...listing.files[0], size: encryptedSize(listing.files[0].size) }],
     }));
     await router.navigateByUrl('/secure/download/' + uuid);
@@ -601,8 +609,9 @@ describe('App', () => {
     expect(relock.getAttribute('aria-label')).toBe('Relock files');
     retry.click();
     http.expectOne(list).flush({
+      receipts: true,
       files: [{
-        uuid: fileUuid(2), filename: 'photo', size: encryptedSize(20),
+        uuid: fileUuid(2), filename: 'photo', burn: false, size: encryptedSize(20),
         thumbnailUrl: null, thumbnailLargeUrl: null,
       }],
     });
@@ -966,7 +975,7 @@ describe('App', () => {
       if (route.startsWith('/download/')) {
         TestBed.inject(HttpTestingController)
           .expectOne('/api/v2/download/shared-group')
-          .flush({ files: [] });
+          .flush({ receipts: true, files: [] });
       }
       await fixture.whenStable();
       expectTransferNavigation(false);

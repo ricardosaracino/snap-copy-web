@@ -14,6 +14,13 @@ import { PageSeo } from './page-seo';
 
 const loadUpload = () => import('./upload/upload').then((module) => module.Upload);
 
+const managementData = {
+  seo: {
+    description: 'Manage uploaded files and view download receipts.',
+    robots: 'noindex, nofollow',
+  } satisfies PageSeo,
+};
+
 const loadDownload = () => import('./download/download').then((module) => module.Download);
 
 const uploadTitle = 'Send Files to Your Phone with a QR Code | Snap Copy';
@@ -88,6 +95,22 @@ export const routes: Routes = [
     pathMatch: 'full',
     title: uploadTitle,
     data: secureData,
+    providers: [secureProvider],
+    loadComponent: loadUpload,
+  },
+
+  {
+    path: 'upload/:uuid',
+    pathMatch: 'full',
+    title: 'Manage Files | Snap Copy',
+    data: managementData,
+    loadComponent: loadUpload,
+  },
+  {
+    path: 'secure/upload/:uuid',
+    pathMatch: 'full',
+    title: 'Manage Files | Snap Copy',
+    data: managementData,
     providers: [secureProvider],
     loadComponent: loadUpload,
   },

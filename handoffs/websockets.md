@@ -2,17 +2,25 @@
 
 [Project handoffs](README.md) · [Shared feature brief](https://github.com/ricardosaracino/snap-copy-proposal/blob/main/handoffs/websockets.md) · [Event protocol](https://github.com/ricardosaracino/snap-copy-proposal/blob/main/WEBSOCKETS.md)
 
-> [Web 2.1.0](../README.md#architecture) loads the shared
-> [TransferEvents service](../src/app/transfer/transfer-events.ts) with the download route.
-> Reverse Copy uses it for receiving. The broader rollout below is a proposal.
+> [TransferEvents](../src/app/transfer/transfer-events.ts) shares one browser connection
+> across Reverse Copy, [sender receipts and listing changes](../README.md#sender-recovery-and-receipts).
+> Other subscription types remain proposed.
+>
+> [Download](../src/app/download/download-signal.ts) refreshes sender-created listings in the
+> background. Only an initial or manual load shows loading progress. If a download starts
+> during refresh, reconcile when it finishes. [Component tests](../src/app/download/download.spec.ts)
+> cover burn changes, selection and a download racing a live update.
 
-Keep active Angular views current without polling.
-
-Implement the shared transport before enabling any live views.
+Use a fresh ticket for each subscription. Reconcile through HTTP after reconnecting.
+When the socket is offline or reconnecting, receipt and gallery watchers request a snapshot
+after five seconds and then every 15 seconds. Reverse Copy checks for the first upload
+every five seconds while the QR page is visible. Its file list offers **Refresh**.
 
 ## Integration points
 
-Provide one browser-only connection service in `src/app/app.config.ts`. Use `api/api-base-url.ts` for the public endpoint and leave `api/transfer-expiry.ts` responsible for deadlines.
+The browser-only service uses the [configured API URL](../src/app/api/api-base-url.ts) and
+[event tickets](../src/app/api/event-ticket-api.ts). [Transfer expiry](../src/app/api/transfer-expiry.ts)
+reads deadlines from HTTP responses.
 
 ## Implementation
 

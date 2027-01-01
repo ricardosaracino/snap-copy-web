@@ -4,27 +4,44 @@
 
 Show useful per-file delivery status without claiming an unverified browser save.
 
-Requires revision-bound delivery claims and private sender status.
+The original GET returns `X-Snap-Copy-Claim` for sender-created transfers. Keep the token in memory. The claim follows file and transfer availability.
 
 Related handoffs — [Shared WebSockets](websockets.md)
 
 ## Delivery requirements
 
-Deliver receipts together with [burn after download](burn-after-download.md) and [sender recovery](sender-recovery.md). Inform recipients before saving. Count each file UUID once after a complete original response and a client report of successful verification, write and close. Never count a preview, browser dispatch, cancellation or failed save. A receipt cannot prove identity or viewing.
+Ship receipts with [burn after download](burn-after-download.md) and [sender recovery](sender-recovery.md).
+Inform recipients before download. Count each file UUID once after the app verifies the full original,
+decrypts if needed and dispatches the browser download. The browser can still block the request or
+let the user cancel. A receipt cannot prove a disk write, identity or viewing.
 
 Show **Transferred** and a transferred count on the sender. Keep the status grant separate from write access. Use `receipt.changed` for private snapshot refresh and `transfer.changed` for listing refresh. Reconcile on reconnect. Keep only the file UUID, time and burn result after consumption, until transfer expiry.
 
 ## Integration points
 
-Separate `src/app/download/folder-download.ts` from `browser-download.ts` evidence. Expose sender results through the upload view and an independent read-only grant.
+Individual, parallel and sequential downloads share one
+[BrowserDownloadProvider](../src/app/download/browser-download.ts) per page. The
+[download signal](../src/app/download/download-signal.ts) manages concurrency, claims and confirmation.
+The upload view uses a receipt token to refresh results, including after a reload.
 
 ## Implementation
 
-1. Explain receipt visibility before the recipient proceeds. Confirm a claim only after verified decryption and a successful destination write and close. Retry uncertain acknowledgements with the same key.
-2. Keep the sender status at Uploaded for browser dispatch, cancellation or failure. Refresh only the private sender snapshot on receipt events. Clear the receipt grant on session teardown.
+1. Require HTTP 200, a matching burn setting, a valid claim and the expected number of bytes. Confirm after successful decryption when required and an uncanceled browser download request. Retry uncertain confirmations with the same token.
+2. Release a known claim on pre-dispatch failure or cancellation. Exclude previews and Reverse Copy. Refresh the sender snapshot on receipt events. Clear the receipt grant on session teardown.
 
 ## Acceptance
 
-Mock a failed close, a picker cancellation, a late HTTP error and duplicate receipts. Verify browser-only downloads never show Transferred.
+Check incomplete reads, canceled dispatches, failed decryption and duplicate receipts. Verify
+that an uncertain confirmation never starts another browser download.
 
-**Cross-client check [TR](https://github.com/ricardosaracino/snap-copy-proposal/blob/main/TESTING.md#scenarios)** — Distinguish save success, download-manager dispatch, failed decryption, interrupted write and duplicate confirmation. Only one verified client acknowledgement counts.
+**Cross-client check [TR](https://github.com/ricardosaracino/snap-copy-proposal/blob/main/TESTING.md#scenarios)** — Web confirms browser dispatch. Clients with direct storage access may observe a later disk write. Keep that distinction clear when comparing receipts.
+
+## Verification
+
+[API client tests](../src/app/api/transfer-api.spec.ts) reject listings without an explicit `receipts` flag. Sender-created transfers use `true` and Reverse Copy uses `false`.
+
+[Secure Copy tests](../src/app/secure/secure-session-signal.spec.ts) cover decryption before confirmation.
+[Upload tests](../src/app/upload/upload.spec.ts) and [download tests](../src/app/download/download-signal.spec.ts)
+exercise sender refresh, cancellation and retries. A local Edge walkthrough checked the file contents
+and sender receipts in Standard and Secure Copy. Verify multiple downloads on other target browsers
+before release.

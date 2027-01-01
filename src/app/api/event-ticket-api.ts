@@ -6,10 +6,25 @@ import { isGrant } from './api.models';
 import { writeHeaders } from './transfer-api';
 import { serverTime } from './transfer-expiry';
 
-export interface ReceiveScope {
+export type EventScope = {
   id: string;
-  writeToken: string;
   mode: 'standard' | 'secure';
+} & (
+  | { kind: 'receive'; writeToken: string }
+  | { kind: 'receipt'; receiptToken: string }
+  | { kind: 'transfer' }
+);
+
+export function eventToken(scope: EventScope) {
+
+  switch (scope.kind) {
+    case 'receive':
+      return scope.writeToken;
+    case 'receipt':
+      return scope.receiptToken;
+    case 'transfer':
+      return undefined;
+  }
 }
 
 @Service()
@@ -19,13 +34,17 @@ export class EventTicketApi {
 
   private readonly url = injectApiBaseUrl() + '/event-tickets';
 
-  issue({ id, writeToken, mode }: ReceiveScope): Observable<{ ticket: string; deadline: number }> {
+  issue(scope: EventScope): Observable<{ ticket: string; deadline: number }> {
+
+    const { id, mode, kind } = scope;
+
+    const token = eventToken(scope);
 
     return this.http
       .post<{ ticket: string; expiresAt: string }>(
         this.url,
-        { kind: 'receive', id, mode },
-        { headers: writeHeaders(writeToken), observe: 'response', timeout: 15_000 },
+        { kind, id, mode },
+        { headers: token ? writeHeaders(token) : undefined, observe: 'response', timeout: 15_000 },
       )
       .pipe(
         map(({ body, headers }) => {

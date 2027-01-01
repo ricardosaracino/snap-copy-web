@@ -70,6 +70,16 @@ For a new brief, use `handoffs/<topic>.md`. Record the goal, owning component, c
   dialogs, widgets and DOM interactions. Expose decisions such as whether sharing is allowed as
   computed signals so components do not repeat transfer rules.
 
+## API compatibility
+
+- Never support backward compatibility. Keep one current contract across Standard and Secure Copy.
+- When a contract changes, remove superseded headers, fields, routes, feature negotiation and
+  fallback behavior. Update the implementation, tests, examples and handoffs together.
+- Validate required fields at contract boundaries. Reject incomplete requests and responses.
+  Keep distinct workflows such as Reverse Copy explicit. Never infer them from missing data.
+- Report required changes for clients outside the authorized scope. Do not add temporary support
+  for outdated clients, API versions or storage formats.
+
 ## Standard and Secure transfers
 
 - The API is the source of truth for validation, limits, retention and transfer availability.

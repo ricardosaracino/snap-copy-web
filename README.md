@@ -11,8 +11,8 @@ Share files between devices with a link or QR code. You don't need an account.
 | [Standard Share](#upload-and-share) | Choose or drop files on the homepage.                                   | The link or QR code gives anyone access to available files. |
 | [Secure Share](#secure-share)       | Select **Send with Secure Copy**, set a key, then choose or drop files. | The link or QR code and the key, sent separately.           |
 
-Select **Standard share** or **Secure share** after uploading or pausing the queue. Scan the
-QR code or select **Copy link**. Keep the upload page open to add or remove files.
+Choose **Standard share** or **Secure share** to open **Share Files**. Scan the QR code or
+select **Copy link**. You can also share available files while the queue is paused.
 The link also covers files you add later, even after **Delete all**. To share with a new
 group, select the logo to start a new transfer. Files left in the previous transfer stay
 available through the original link until they expire.
@@ -33,8 +33,9 @@ The footer links to the [Android APK](https://raw.githubusercontent.com/ricardos
 
 ## Screenshots
 
-Select an image to see it at full size. These captures show the Web 2.1.2 production build in
-Edge with sample files and a simulated API. The QR codes point to a local test server.
+Select an image to see it at full size. These screenshots show the Web 2.2.0 draft production
+build in Edge, using sample files and a simulated API. The QR codes point to a local test
+server. They cannot open a live transfer.
 
 | Choose a transfer mode                                                                                                          | Upload files                                                                                                                    |
 | ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
@@ -160,23 +161,25 @@ changes its file UUID while the transfer link stays the same.
 
 The [upload](src/app/upload/upload-signal.ts) and [download](src/app/download/download-signal.ts)
 signals manage queues, retries, cancellation and which actions are available. Both use the
-[`TransferApi`](src/app/api/transfer-api.ts) HTTP contract. The download signal selects a
-[download provider](src/app/download/download-provider.ts) for each batch. Parallel and single-file
-downloads share the browser's save queue. Sequential batches can also use a folder selected
-by the user. Files are saved after any local decryption. Both sharing modes use the
-same providers, save timing and retry rules. The dashed arrows show the paths
+[`TransferApi`](src/app/api/transfer-api.ts) HTTP contract. The
+[browser download provider](src/app/download/browser-download.ts) sends each file to the browser’s
+download manager. For sender-created transfers, the original GET returns a claim with the file.
+Web checks the response, decrypts Secure Copy files and requests the download before confirming
+the claim. Both modes use the same pacing and retry rules. The dashed arrows show the paths
 specific to Secure Share. The API paths assume the default [base URL](#api-configuration).
 
 ```mermaid
 flowchart TD
   App --> settings[EnvironmentSettings]
-  Upload --> send[uploadSignal]
+  Upload -->|Select files or open sender link| send[uploadSignal]
   send -->|Check upload link| intake[ReceiveApi]
   Download --> incoming[receiveSignal]
   incoming --> intake
   intake -->|POST /api/v2/receive| backend[Snap Copy API]
   intake -->|GET or DELETE /api/v2/receive/:uuid| backend
   incoming --> events[TransferEvents]
+  send -->|Receipt updates| events
+  receive -->|Listing updates| events
   events --> tickets[EventTicketApi]
   tickets -->|POST /api/v2/event-tickets| backend
   backend -->|WebSocket /api/v2/events| events
@@ -186,10 +189,7 @@ flowchart TD
   Download -->|Private upload link| share
   send --> progress[Transfer]
   receive --> progress
-  receive --> destinations[downloadProviders]
-  destinations -->|Download up to three in parallel| browser[BrowserDownloadProvider]
-  destinations -->|Sequential batch with picker| folder[FolderDownloadProvider]
-  destinations -->|Single file or Sequential without picker| browser
+  receive -->|Individual, parallel and sequential| browser[BrowserDownloadProvider]
   SupportDialog --> mail[emailSignal]
   send --> settings
   settings --> environment[EnvironmentApi]
@@ -198,8 +198,15 @@ flowchart TD
   receive -.-> session
   session --> worker["Secure Share worker"]
   sender -->|Create transfer, upload or delete by file UUID| transfer[TransferApi]
+  sender -->|POST /transfer/:uuid/recover and PUT burn| transfer
+  send -->|GET /transfer/:uuid/status| transfer
+  receive -->|Confirm or release the download claim| transfer
   incoming -->|Check for transfer deletion| transfer
-  receive -->|List files, preview or download by file UUID| transfer
+  receive -->|List files or download originals with claims| transfer
+  send -->|Restored files| previews[filePreviews]
+  receive --> previews
+  previews -->|GET /thumbnail/:transferUuid/:fileUuid| transfer
+  previews -.->|Decrypt previews| session
   send -->|Upload deadlines| expiry[TransferExpirySignal]
   receive -->|Listing deadlines| expiry
   expiry -->|HEAD at transfer deadline| transfer
@@ -245,8 +252,12 @@ even if the name, size and deadline are identical. Secure Copy decrypts only new
 filenames. Removing a file cancels its preview request and releases any local preview URL.
 
 The [sender signal](src/app/upload/sender-signal.ts) keeps the write token in memory and retries
-manifest publication independently of file uploads. Each
-[secure session](src/app/secure/secure-session-signal.ts) owns a
+manifest publication independently of file uploads. On a sender page reload it exchanges the
+private fragment for fresh credentials. The upload signal reads the sender snapshot and
+restores the editable list. Both screens use [filePreviews](src/app/files/file-previews.ts)
+to load available thumbnails by file UUID. Standard Copy uses the configured thumbnail URLs.
+Secure Copy decrypts previews in memory after the sender or recipient unlocks the transfer.
+Each [secure session](src/app/secure/secure-session-signal.ts) owns a
 [worker](src/app/secure/secure.worker.ts) for encryption, decryption and preview generation.
 Locking the session terminates the worker and discards its keys.
 
@@ -258,6 +269,51 @@ files and recheck transfer access with a single timer. See [expiration](#file-an
 for the distinction between file and transfer deadlines.
 
 ## Application behavior
+
+### Sender recovery and receipts
+
+The first upload gives you a private sender address, `/upload/:uuid#uploadToken=<token>` or
+`/secure/upload/:uuid#uploadToken=<token>`. **Keep the address bar link private.** Anyone with
+it can manage or delete the files. Share the QR code or use **Copy link** in the share dialog.
+Both give the recipient a download address without the sender token.
+
+Refresh to return to the [upload screen](src/app/upload/upload.ts) with the same transfer ID.
+You can add files, change burn settings, share, delete files and see download receipts.
+The API replaces the write, receipt and recovery tokens together. The page replaces the
+fragment automatically, so you can refresh again. A previously copied address stops working.
+If two tabs open the same address, only the first redemption succeeds. If the response is
+lost after the server replaces the tokens, the old address cannot reopen the transfer.
+
+Secure Copy asks for the original key to decrypt filenames and thumbnails locally and encrypt
+additional files. You can retry the key without spending another token. Refreshing reloads
+available thumbnails from the server. Pending uploads and encryption keys stay in memory
+and are lost on refresh. The browser may retain the private address in history.
+Reopening the link never extends the file or transfer deadlines. Reverse Copy uses its own
+private upload link and does not offer sender recovery or burn.
+
+- **Burn all** toggles all eligible files across batches. Use the flame beside a file to change
+  just that file. Burn starts off. Pause an active batch or wait for it to finish to make changes.
+  The flame stays visible and disabled when you can no longer change that file’s burn setting.
+  Enable burn before sharing. A later change cannot recall a copy someone already downloaded.
+- The recipient sees a flame after each file status. Orange means burn is on. Grey means it is off.
+  A change to one file leaves the other controls available. Live updates refresh these indicators
+  in the background without showing a download progress bar.
+- **Transferred** means the recipient’s app received the whole file, decrypted it if needed and
+  requested a browser download. A receipt records the file UUID, confirmation time and burn result.
+  It cannot establish whether the browser finished saving the file or who opened it.
+- A protected file allows one active download. The recipient sees **Burning** while the server
+  confirms removal. Both lists then clear the preview and show **Burned** in red for one second
+  before the row disappears. Totals remain visible.
+  Keep the page open until confirmation. Closing it early can leave the file reserved until expiry.
+- **Allow downloads before starting a burn transfer.** If the browser blocks a download or the
+  recipient cancels a save prompt after the request, the server copy can already be gone.
+  Burn cannot remove copies that recipients already have.
+
+The [event client](src/app/transfer/transfer-events.ts) subscribes to listing changes and
+private receipt changes using separate tickets. It refreshes from HTTP after reconnecting
+and when returning to a visible tab. If the socket is unavailable, Web requests an HTTP
+snapshot after five seconds and then every 15 seconds while reconnecting. File bytes and
+credentials stay out of change events.
 
 ### Reverse Copy
 
@@ -294,10 +350,9 @@ existing manifest. The API sets a fixed deadline even if the browser closes unex
    the key somewhere safe. Snap Copy can’t recover it.
 3. Confirm the key and select **Continue**. This step stays on your device. Choose or drop
    files. The transfer clock starts when the first encrypted file is ready to upload.
-4. When uploads finish or you pause them, select **Secure share** once the browser has saved
-   the encryption details and confirmed at least one file is available. If saving those details
-   fails, select **Retry upload** in the error message to resend the details without uploading
-   the files again.
+4. Select **Secure share** to open **Share Files** once the encryption details are saved.
+   If saving those details fails, select **Retry upload** in the error message to resend them
+   without uploading the files again.
 5. Send the key separately from the link or QR code. Both point to `/secure/download/:uuid`.
    Recipients enter the key and select **Continue** to see the files. **Continue** stays disabled
    until the key has at least four characters. **Download** saves the checked files. **Relock**
@@ -429,21 +484,23 @@ you can still download each file until the expiration time in its row.
   files while paused. [**Resume**](docs/screenshots/upload-paused.png) restarts the interrupted
   file from the beginning and uploads the remaining files in order. Files marked **Uploaded**
   stay available to share.
-- When uploads finish or you pause them, you can share files the API has confirmed are still
-  available. Both sharing modes use the same three-node share icon. In **Share Files**,
+- Select **Standard share** or **Secure share** to open **Share Files**. You can share available
+  files even if another file failed or was rejected. In **Share Files**,
   scan the [QR code](docs/screenshots/share.png) or select **Copy link** to copy the group's
   download link. Select **Cancel**, the **×** or press **Escape** to close the dialog.
 - Select the **×** beside a file to review and confirm its removal. Pending and failed files
   leave the upload list. Removing a completed upload deletes it from the server.
-  Its row and preview remain visible with a spinner until the API
-  confirms removal. An already missing file counts as removed. Other errors leave the file in
-  place so you can try again. You can't remove files while an upload or deletion is in progress.
+  The spinner stops when the API confirms removal. The preview clears immediately, and the
+  disabled row shows **Deleted** in red for one second on both lists. An already missing file counts
+  as removed. Other errors leave the file in place so you can try again. You can't remove
+  files while an upload or deletion is in progress.
 - Select **Delete all** (the circled ×) when uploads finish or are paused. Confirm once for
   the whole list, or select **Cancel** to keep every file. The app works from
   the bottom of the list up, clearing pending and failed files locally and deleting each completed
   file from the server. If a deletion fails, the app keeps that file and continues with the rest.
-- Leaving or refreshing the upload page clears the sender token, even when the browser caches
-  the page for back navigation. Closing the page doesn't delete files from the server.
+- Leaving the page clears the in-memory credentials and queued files. The latest private
+  sender address can reopen the transfer until it expires. Closing the page leaves
+  uploaded files on the server.
 
 #### Rejected and failed uploads
 
@@ -466,8 +523,8 @@ A failed deletion leaves the file and its preview available.
 
 ### Download
 
-Opening a download link loads the group's file list once. It shows filenames, sizes and
-available thumbnails in the order the API returns them. Reload the page to see later uploads.
+Opening a download link shows filenames, sizes and available thumbnails in API order.
+Sender-created links follow listing changes through the shared WebSocket.
 With Reverse Copy, keep the receiving page open. New files appear automatically when live
 updates are available. If updates stop, select **Refresh** in the file list. Your selections and
 download results stay in place for unchanged files.
@@ -475,8 +532,9 @@ download results stay in place for unchanged files.
 The download toolbar has no Share button. To get the [QR code](docs/screenshots/share.png),
 select **Standard share** or **Secure share** on the original upload page.
 
-If [no files appear](docs/screenshots/download-empty.png), check that the download URL is
-correct. The files may have expired or been removed. If the list fails to load, select
+If [no files appear](docs/screenshots/download-empty.png), a message appears at the top of
+the file list. Check the download URL. The files may have expired or been removed.
+If the list fails to load, select
 **Retry download** above the error. Once the server confirms the transfer has expired,
 **Retry download** is disabled. After Secure Share accepts the key, you can retry the listing
 without entering the key again until you relock the files or the transfer ends.
@@ -493,17 +551,12 @@ without entering the key again until you relock the files or the transfer ends.
 - Select **Sequential** to save one file at a time in list order. On
   [phones](docs/screenshots/download-mobile.png), use the down arrow above three stacked lines
   to the left of **Download**. This button appears for multi-file lists.
-- For sequential downloads of two or more files in a supported browser, choose a folder
-  and allow write access. Snap Copy requests the next file as soon as the previous file closes.
-  If a name is already taken, it adds a number before the extension, such as `photo (1).jpg`.
-  Cancelling the picker leaves the selection and previous results intact. Each batch asks for
-  its own folder.
-- To keep **Date modified** in list order, sequential saves use separate clock seconds. If the
-  next second starts while the file downloads or decrypts, Snap Copy can save it immediately.
-- Without a folder picker, Snap Copy allows 250 ms for the browser to write the file before
-  calculating the next clock second. Fetching starts immediately. The browser controls the
-  actual write time, so the order on disk can vary. Single files always use browser downloads.
-- Each file gets one automatic retry. If only the local save fails, Snap Copy reuses the bytes
+- All downloads use the browser’s download manager. The browser decides where files go and how
+  to handle duplicate names. Snap Copy never asks for folder access.
+- Sequential downloads start in separate clock seconds to help preserve **Date modified** order.
+  Snap Copy allows a 250 ms margin when calculating the next clock second. The next request and
+  decryption can start immediately. The browser controls the actual write time, so disk order can vary.
+- Each file gets at most one automatic retry. If dispatch fails, Snap Copy reuses the bytes
   already in memory. It does not fetch or decrypt them again. If both attempts fail, the row
   moves to the top and the batch continues in its original order. Select
   [**Retry download**](docs/screenshots/download-retry.png) to request only the failed files
@@ -518,13 +571,13 @@ without entering the key again until you relock the files or the transfer ends.
   or a video fallback otherwise. This isn't guaranteed to work, but downloads continue if the
   request is refused. The app releases sleep prevention when the batch ends or the page is destroyed.
 
-The [download provider selector](src/app/download/download-provider.ts) limits **Download** to
-three concurrent transfers to keep memory use down and leave connections available for other requests.
-[BrowserDownloadProvider](src/app/download/browser-download.ts) sends at most six save requests
-in any 1.1-second window. This keeps fast batches below Chromium's limit on rapid downloads.
-Normal browser downloads show **Saved** when Snap Copy sends the save request. The browser
-controls when each file finishes saving to disk.
-[FolderDownloadProvider](src/app/download/folder-download.ts) writes files to the chosen folder.
+The [download signal](src/app/download/download-signal.ts) runs up to three requests in parallel
+for **Download** and one at a time for **Sequential**. All batches, individual downloads and
+retries share one [browser download provider](src/app/download/browser-download.ts) per page.
+It sends at most six save requests in any 1.1-second window to avoid dropping rapid downloads.
+**Saved** means the app has requested the browser download. Check the browser’s download list
+to verify that it finished. Read about [receipts and burn](#sender-recovery-and-receipts) before
+downloading files marked with an orange flame.
 Standard Share uses the attachment name from `Content-Disposition` when available and falls
 back to the listed name. Secure Share uses the locally decrypted name. A file icon takes the
 place of a missing or unreadable preview.
@@ -659,23 +712,26 @@ The browser continues to use server deadlines for expiration.
 
 ### API client
 
-Web 2.1.2 requires the [file UUID contract](handoffs/file-uuids.md) for Standard, Secure and
-Reverse Copy. Configure `API_BASE_URL` for a compatible API before deploying.
+Web 2.2.0 uses the [file UUID contract](handoffs/file-uuids.md) for Standard, Secure and
+Reverse Copy. Configure `API_BASE_URL` for API 2.2.0 before deploying to support sender
+recovery, receipts and burn settings.
 
 [StandardApi](src/app/api/standard-api.ts) and [SecureApi](src/app/api/secure-api.ts) extend
 [TransferApi](src/app/api/transfer-api.ts). The shared methods follow the
 [API specification](https://github.com/ricardosaracino/snap-copy-api/blob/main/openapi.yaml).
 See [api.models.ts](src/app/api/api.models.ts) for the request and response types.
 
-| Shared method                                    | Observable result                                   |
-| ------------------------------------------------ | --------------------------------------------------- |
-| `createTransfer(uuid)`                           | Sender grant with a write token and expiration time |
-| `checkTransfer(uuid)`                            | Transfer deadline and server time                   |
-| `uploadFileEvents(uuid, payload, writeToken)`    | Upload progress and the saved file's metadata       |
-| `listFiles(uuid)`                                | Stored file metadata, including thumbnail paths     |
-| `downloadFileEvents(transferUuid, fileUuid)`     | Download progress and the final Blob response       |
-| `downloadThumbnail(transferUuid, fileUuid)`      | Thumbnail Blob                                      |
-| `deleteFile(transferUuid, fileUuid, writeToken)` | `undefined` after file deletion                     |
+| Shared method                                    | Observable result                                 |
+| ------------------------------------------------ | ------------------------------------------------- |
+| `createTransfer(uuid)`                           | Write, receipt and recovery tokens and deadline   |
+| `recover(uuid, recoveryToken)`                   | Replacement write, receipt and recovery tokens    |
+| `senderStatus(uuid, token)`                      | Files, receipts, deadline and any Secure manifest |
+| `checkTransfer(uuid)`                            | Transfer deadline and server time                 |
+| `uploadFileEvents(uuid, payload, writeToken)`    | Upload progress and the saved file's metadata     |
+| `listFiles(uuid)`                                | Stored file metadata, including thumbnail paths   |
+| `downloadFileEvents(transferUuid, fileUuid)`     | Download progress and the final Blob response     |
+| `downloadThumbnail(transferUuid, fileUuid)`      | Thumbnail Blob                                    |
+| `deleteFile(transferUuid, fileUuid, writeToken)` | `undefined` after file deletion                   |
 
 `StandardApi.thumbnailUrl(transferUuid, fileUuid, large)` builds the Standard preview URL.
 Omit `large` for a small thumbnail or pass `true` for a large preview.
@@ -685,7 +741,26 @@ saves it. [EmailApi](src/app/api/email-api.ts) handles `sendSupportEmail(request
 Requests start when you subscribe to their Observables. For ordinary shares the first upload
 calls `PUT /api/v2/transfer/:uuid` for Standard Share
 or `PUT /api/v2/secure/transfer/:uuid` for Secure Share.
-Both modes send an empty request body and receive `{ expiresAt, writeToken }` in the body.
+Both modes send an empty PUT request. Each response must include the `Transfer-Expires-At`
+header and the fields `expiresAt`, `writeToken`, `receiptToken` and `recoveryToken`.
+Web rejects incomplete grants. The file listing must include the boolean `receipts`.
+Sender-created transfers use `true` and Reverse Copy uses `false`.
+Use the receipt bearer for `GET /transfer/:uuid/status` and receipt tickets. On reload Web reads
+`uploadToken` from the URL fragment and sends the request body
+`{ "recoveryToken": "<token>" }` to `POST /transfer/:uuid/recover`. The server generates
+each token from 32 random bytes and returns the replacement tokens in the response body.
+Keep the write and receipt tokens in memory. Only the writer can change `PUT /transfer/:uuid/burn`.
+
+For sender-created transfers, a full `GET /download/:uuid/:fileUuid` returns the file and
+`X-Snap-Copy-Claim` together. Only protected downloads include `X-Snap-Copy-Burn: 1`.
+Web keeps the token in memory and requires a complete HTTP 200 response, the listed byte count
+and a matching burn setting. It checks the encrypted length and decrypts Secure Copy files locally.
+After dispatching the browser download, Web sends the token in the same header on
+`POST /transfer/:uuid/claim/:fileUuid/confirm`. Confirmation retries reuse the token without
+another download. A failed read, changed burn setting, failed decryption or cancellation before
+dispatch releases a known claim with `DELETE /transfer/:uuid/claim/:fileUuid` and the same header.
+Claims follow file and transfer availability.
+Previews and Reverse Copy have no claims. Secure Copy adds the `/secure` prefix.
 The [sender signal](src/app/upload/sender-signal.ts) keeps the token in memory for one transfer.
 The HTTP client adds `Authorization: Bearer <writeToken>` to file uploads, manifest publication
 and deletions. Reverse Copy creates the transfer with `POST /api/v2/receive` and uses the same
@@ -710,14 +785,17 @@ verify access due to an invalid response, network error or a 10-second timeout.
 A missing file or preview alone never ends a transfer.
 
 A successful upload returns one `FileResponse`. Recipients get a `ListFilesResponse` with
-the same objects in its `files` array. Each file has a `uuid`, a `filename`, its stored
-`size` in bytes, an `expiresAt` timestamp and nullable
-`thumbnailUrl` and `thumbnailLargeUrl` paths. Web rejects missing or malformed file UUIDs
-and listings with duplicate UUIDs. Preview paths indicate availability. Web builds each
+the same objects in its `files` array. Uploads, listings and sender status use the
+[same validation](src/app/api/api.models.ts). Each file needs a `uuid`, a nonempty `filename`,
+a `burn` boolean, a nonnegative integer `size` in bytes and both `thumbnailUrl` and
+`thumbnailLargeUrl`. Use `null` for an unavailable thumbnail. Web rejects duplicate file UUIDs
+within a listing, including case variants. A missing or invalid `expiresAt` timestamp makes
+that file unavailable without affecting other rows. Preview paths indicate availability. Web builds each
 request from the configured base URL and the two UUIDs. Standard Copy displays `filename`
 directly. Secure Copy keeps the encrypted `filename` for the worker.
 
-Standard uploads send the original `File` under the multipart field `file`. Secure uploads send
+Only protected uploads send `X-Snap-Copy-Burn: 1`. Standard uploads send the original `File`
+under the multipart field `file`. Secure uploads send
 an encrypted Blob under `file` and an optional encrypted `thumbnail`. Both modes support empty
 originals. Let the browser set the multipart boundary. The app configures `HttpClient` with
 `withXhr()` for upload progress. Sending the same stored filename to the same group replaces
@@ -792,7 +870,7 @@ into `privacy-policy/index.html`. All other routes, including private transfer l
 
 Search engines can index the homepage and privacy policy, which use `https://snapcopy.cc/` and
 `https://snapcopy.cc/privacy-policy` as their canonical URLs.
-Secure pages, download pages, and the client shell use `noindex, nofollow` and omit canonical
+Secure pages, sender management pages, download pages and the client shell use `noindex, nofollow` and omit canonical
 and Open Graph URLs even before JavaScript runs.
 [PageSeoStrategy](src/app/page-seo.ts) updates titles, descriptions, robots metadata, and
 canonical/Open Graph URLs from route data.
@@ -874,11 +952,11 @@ The build copies the guide to `dist/snap-copy-web/browser/llms.txt`.
 
 ## Build and deployment
 
-Before deploying Web 2.1.2, run the [project checks](#commands-and-checks) and verify the
+Before deploying Web 2.2.0, run the [project checks](#commands-and-checks) and verify the
 [file UUID contract](handoffs/file-uuids.md#rollout-and-acceptance) at the configured `API_BASE_URL`.
 Check the [production routing](https://github.com/ricardosaracino/snap-copy-ops#production-layout)
-and keep older clients on a compatible API. If you roll back, restore the Web build and API
-routing together. Transfer links, QR codes and the Secure Copy v2 format stay the same.
+and deploy Web with the API that implements the current contract. If you roll back, restore
+the Web build and API routing together. Transfer links, QR codes and the Secure Copy v2 format stay the same.
 
 `npm run build` writes the production static site to `dist/snap-copy-web/browser/`.
 The `postbuild` step runs [validate-csp.mjs](scripts/validate-csp.mjs). It checks all three HTML
@@ -930,7 +1008,7 @@ changes.
 ## Privacy Policy
 
 The [Snap Copy Privacy Policy](PRIVACY.md) explains link access, retention, local copies,
-folder permissions for sequential downloads, and support messages. The
+browser downloads, receipts, burn and support messages. The
 [standalone page](docs/screenshots/privacy-policy.png) and
 [in-app dialog](docs/screenshots/privacy-dialog.png) display the same text.
 

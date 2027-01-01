@@ -25,7 +25,7 @@ import {
 } from 'rxjs';
 import { webSocket, WebSocketSubject } from 'rxjs/webSocket';
 import { injectApiBaseUrl } from '../api/api-base-url';
-import { EventTicketApi, ReceiveScope } from '../api/event-ticket-api';
+import { EventScope, EventTicketApi, eventToken } from '../api/event-ticket-api';
 import { receiveAccessEnded } from './receive-access';
 
 export type TransferEvent =
@@ -35,7 +35,8 @@ export type TransferEvent =
 type Frame =
   | {
       v: 1;
-      type: 'subscribed' | 'receive.changed' | 'scope.ended';
+      type:
+        'subscribed' | 'receive.changed' | 'transfer.changed' | 'receipt.changed' | 'scope.ended';
       sub: string;
       epoch: string;
       rev: number;
@@ -62,7 +63,13 @@ function parseFrame(data: unknown): Frame {
     return { v: 1, type, sub, code: frame.code };
   }
 
-  if (type === 'subscribed' || type === 'receive.changed' || type === 'scope.ended') {
+  if (
+    type === 'subscribed' ||
+    type === 'receive.changed' ||
+    type === 'transfer.changed' ||
+    type === 'receipt.changed' ||
+    type === 'scope.ended'
+  ) {
     const { epoch, rev } = frame;
 
     if (
@@ -153,7 +160,18 @@ export class TransferEvents {
     });
   }).pipe(shareReplay({ bufferSize: 1, refCount: true }));
 
-  watch(scope: ReceiveScope): Observable<TransferEvent> {
+  refreshes(scope: EventScope) {
+
+    return this.watch(scope).pipe(
+      switchMap((event) =>
+        event.type === 'offline' || event.type === 'reconnecting'
+          ? timer(5_000, 15_000)
+          : of(event),
+      ),
+    );
+  }
+
+  watch(scope: EventScope): Observable<TransferEvent> {
 
     if (!this.browser) {
       return EMPTY;
@@ -165,7 +183,7 @@ export class TransferEvents {
 
     return new Observable<TransferEvent>((observer) => {
 
-      const key = JSON.stringify([scope.id, scope.mode, scope.writeToken]);
+      const key = JSON.stringify([scope.kind, scope.id, scope.mode, eventToken(scope)]);
 
       let events = this.channels.get(key);
 
@@ -187,7 +205,7 @@ export class TransferEvents {
     );
   }
 
-  private channel(scope: ReceiveScope): Observable<TransferEvent> {
+  private channel(scope: EventScope): Observable<TransferEvent> {
 
     return new Observable<TransferEvent>((observer) => {
 
@@ -300,7 +318,7 @@ export class TransferEvents {
           return { type: 'ended', revision: rev };
         }
 
-        if (type === 'receive.changed' && rev > state.revision) {
+        if (type.endsWith('.changed') && rev > state.revision) {
           state.revision = rev;
 
           return { type: 'changed', revision: rev, epoch };

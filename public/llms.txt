@@ -33,9 +33,19 @@ Select Download to save files in parallel or Sequential to save them in list ord
 Both skip files marked Saved while other checked files remain unfinished. Retry download
 retries failed files using the previous mode.
 
-Download links allow viewing and downloading files. On the upload page, confirm removal of one
-file or use Delete all to clear the list and delete completed uploads. Leaving or refreshing
-the upload page clears its credentials.
+Keep the sender address in your browser private. Use Standard share or Secure share to give
+others a download link. Refreshing the sender page restores uploaded files, previews and
+receipts. The address changes on refresh and older copies stop working. Pending uploads are
+lost. Secure Copy asks for the original key again.
+
+For files shared from the upload page, the sender can see which downloads started. Turn on
+burn for one file with its flame or use Burn all. An orange flame means Snap Copy removes the
+file after the recipient's browser starts the download, even if the recipient cancels the save.
+A receipt cannot confirm a disk save. Receiving files with a private upload QR code uses a
+separate flow without sender recovery, receipts or burn.
+
+On the upload page, confirm removal of one file or use Delete all to clear the list and delete
+completed uploads. You can add new files to the same transfer while it remains open.
 Each file is available for up to one hour after its upload finishes unless removed earlier.
 Adding files does not extend earlier deadlines. Expired files are skipped during downloads.
 

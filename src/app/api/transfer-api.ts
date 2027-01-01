@@ -2,18 +2,43 @@ import { HttpClient, HttpEvent, HttpEventType, HttpHeaders } from '@angular/comm
 import { inject } from '@angular/core';
 import { map, Observable } from 'rxjs';
 import {
+  DeliveryClaim,
   FileResponse,
   isGrant,
   ListFilesResponse,
   readFile,
   readFileList,
   readFileUuid,
+  readSenderGrant,
+  readSenderStatus,
+  SenderGrant,
+  SenderStatus,
   TransferGrant,
   UploadPayload,
 } from './api.models';
 import { activeTransferWindow, TransferWindow } from './transfer-expiry';
 
-/** Only attach credentials to requests that require the transfer's write token. */
+const claimHeader = 'X-Snap-Copy-Claim';
+
+export function readDownloadClaim(headers: HttpHeaders): DeliveryClaim {
+
+  const claimToken = headers.get(claimHeader);
+
+  const burn = headers.get('X-Snap-Copy-Burn');
+
+  if (!isGrant(claimToken) || (burn !== null && burn !== '1')) {
+    throw new Error('Invalid download claim.');
+  }
+
+  return { claimToken, burn: burn === '1' };
+}
+
+function claimHeaders(claimToken: string) {
+
+  return new HttpHeaders({ [claimHeader]: claimToken });
+}
+
+/** Bind each bearer to the operation it authorizes. */
 export function writeHeaders(writeToken: string): HttpHeaders {
 
   return new HttpHeaders({ Authorization: 'Bearer ' + writeToken });
@@ -29,21 +54,63 @@ export abstract class TransferApi {
   createTransfer(uuid: string): Observable<TransferGrant> {
 
     return this.http
-      .put<TransferGrant>(this.url('transfer', uuid), null, { observe: 'response' })
+      .put<TransferGrant>(this.url('transfer', uuid), null, {
+        observe: 'response',
+      })
       .pipe(
         map(({ body, headers }) => {
 
           if (
-            !isGrant(body?.writeToken) ||
+            !body ||
             !Number.isFinite(Date.parse(body.expiresAt)) ||
-            !activeTransferWindow(headers, body.expiresAt)
+            !activeTransferWindow(headers)
           ) {
             throw new Error('Invalid transfer credentials.');
           }
 
-          return body;
+          return { expiresAt: body.expiresAt, ...readSenderGrant(body) };
         }),
       );
+  }
+
+  recover(uuid: string, recoveryToken: string) {
+
+    return this.http
+      .post<SenderGrant>(this.url('transfer', uuid, 'recover'), { recoveryToken })
+      .pipe(map(readSenderGrant));
+  }
+
+  senderStatus(uuid: string, token: string) {
+
+    return this.http
+      .get<SenderStatus>(this.url('transfer', uuid, 'status'), { headers: writeHeaders(token) })
+      .pipe(map(readSenderStatus));
+  }
+
+  setBurn(uuid: string, token: string, fileUuids: string[], enabled: boolean) {
+
+    return this.http.put<void>(
+      this.url('transfer', uuid, 'burn'),
+      { fileUuids, enabled },
+      { headers: writeHeaders(token) },
+    );
+  }
+
+  private claimUrl(uuid: string, fileUuid: string) {
+
+    return this.url('transfer', uuid, 'claim', readFileUuid(fileUuid));
+  }
+
+  confirm(uuid: string, fileUuid: string, token: string) {
+
+    return this.http.post<{ burned: boolean }>(this.claimUrl(uuid, fileUuid) + '/confirm', null, {
+      headers: claimHeaders(token),
+    });
+  }
+
+  release(uuid: string, fileUuid: string, token: string) {
+
+    return this.http.delete<void>(this.claimUrl(uuid, fileUuid), { headers: claimHeaders(token) });
   }
 
   checkTransfer(uuid: string): Observable<TransferWindow> {
@@ -66,6 +133,7 @@ export abstract class TransferApi {
     uuid: string,
     { file, filename, thumbnail }: UploadPayload,
     writeToken: string,
+    burn = false,
   ): Observable<HttpEvent<FileResponse>> {
 
     const body = new FormData();
@@ -80,7 +148,9 @@ export abstract class TransferApi {
       .post<FileResponse>(this.url('upload', uuid), body, {
         observe: 'events',
         reportUploadProgress: true,
-        headers: writeHeaders(writeToken),
+        headers: burn
+          ? writeHeaders(writeToken).set('X-Snap-Copy-Burn', '1')
+          : writeHeaders(writeToken),
       })
       .pipe(
         map((event) => {

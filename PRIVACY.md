@@ -49,19 +49,23 @@ uploading. Adding or downloading files does not extend earlier deadlines. At exp
 Snap Copy stops new downloads and removes the file and its preview during periodic cleanup.
 A download already in progress can still finish.
 
-Download uses your browser’s download manager. If you select Sequential for multiple
-files, your browser may ask you to choose a folder and grant read and write access.
-Snap Copy uses that folder only for this batch. It checks for matching names and adds a
-number to the new filename to keep both copies. It does not send the folder path or
-existing files to the server. If you cancel the folder picker, the batch does not start.
+Snap Copy sends the files you request to your browser’s download manager. Your browser
+controls where files are saved. Snap Copy does not request access to a folder or read
+other files on your device.
+
+For shared files, Snap Copy sends a receipt to the sender after it receives the full file,
+decrypts it if needed and requests a browser download. The server keeps the file ID, time
+and burn result until the transfer expires. Receipts omit your identity. Snap Copy cannot
+verify that the file reached your device’s storage. For a file marked for burn, confirmation
+removes server access to the file and its previews even if your browser blocks the download
+or you cancel the save. Anyone with a copy can keep it.
 
 Your browser can keep a download history. Files you save stay on your device until you
 remove them. Relocking a Secure Share or deleting files from Snap Copy cannot erase these
 copies. Secure Share saves decrypted files, so anyone who can open the saved copies can
 read them without the transfer key.
 
-You can remove uploaded files individually or select Delete all on the original upload
-page. After you confirm, the app asks the server to delete each selected file and its
+You can remove uploaded files individually or select Delete all on the upload page. After you confirm, the app asks the server to delete each selected file and its
 preview. For pending or failed uploads, it only removes the entry from your list. If a
 deletion fails, the file may still be available. You can retry while the transfer is active.
 
@@ -73,8 +77,15 @@ write token with another device through the private upload link or QR code.
 
 Delete all leaves the transfer open. The same download link works for files you add later.
 For a new download link, start a new transfer. For a new private upload link, choose a
-receiving mode again. Leaving or refreshing the upload page clears its write token without
-deleting files. An active private upload link can still be used until write access ends.
+receiving mode again. Leaving the upload page clears its in-memory write token. An active
+Reverse Copy link can still be used until write access ends.
+
+Keep the sender address private. It includes the transfer ID and a private token after
+the # sign. Your browser may keep the address in history. Anyone with the address can
+manage the transfer, including deleting files. Use the share dialog to give recipients
+a download link. Reopening the sender address replaces all three sender tokens and
+invalidates older copies of that address. The server stores only hashes of the tokens.
+Secure Copy still requires the original key to read encrypted filenames and files.
 
 Use a strong, unique Secure Share key or have your browser generate a six-word
 passphrase. The key stays on your device. Your browser does not send it to Snap Copy or

@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { computed, DestroyRef, DOCUMENT, inject, signal } from '@angular/core';
+import { computed, DestroyRef, DOCUMENT, effect, inject, Injector, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import {
@@ -20,20 +20,27 @@ import {
   timer,
 } from 'rxjs';
 import { v4 as uuidv4 } from 'uuid';
-import { isGrant, isTransferId, readFileExpiry } from '../api/api.models';
+import { isGrant, isTransferId, readFileExpiry, SenderStatus } from '../api/api.models';
 import { ReceiveApi } from '../api/receive-api';
 import { TransferApi } from '../api/transfer-api';
 import { EnvironmentSettings } from '../environment/environment-settings';
+import { filePreviews, FileThumbnails, SecurePreview } from '../files/file-previews';
 import { encryptedSize } from '../secure/secure-types';
 import { canUseUploadLink, receiveAccessEnded } from '../transfer/receive-access';
+import { TransferEvents } from '../transfer/transfer-events';
 import { TransferExpirySignal } from '../transfer/transfer-expiry-signal';
 import { appendTransferBatch, Transfer, transferProgress } from '../transfer/transfer-progress';
 import { senderSignal } from './sender-signal';
 import { sizeLimitMessage, uploadError } from './upload-error';
 
-interface UploadSuccess {
+export const uploadTokenPrefix = 'uploadToken=';
+
+// A restored row has metadata only. Only a local File can enter the upload queue.
+export type UploadItem = Pick<File, 'name' | 'size' | 'type'> & Partial<FileThumbnails>;
+
+interface UploadSuccess<T extends UploadItem = UploadItem> {
   readonly status: 'uploaded';
-  readonly file: File;
+  readonly file: T;
   readonly uuid: string;
   readonly storedName: string;
   readonly expiresAt: string | undefined;
@@ -52,17 +59,17 @@ interface UploadRejection {
 }
 
 export type UploadOutcome =
-  (UploadSuccess & { readonly replaced?: File }) | UploadFailure | UploadRejection;
+  (UploadSuccess<File> & { readonly replaced?: UploadItem }) | UploadFailure | UploadRejection;
 
 type UploadLink = 'checking' | 'incomplete' | 'unavailable' | 'active' | null;
 
 interface DeleteOutcome {
-  readonly file: File;
+  readonly file: UploadItem;
   readonly deleted: boolean;
 }
 
 interface UploadState {
-  readonly deletingFile: File | null;
+  readonly deletingFile: UploadItem | null;
   readonly transfers: readonly Transfer<File>[];
   readonly results: readonly UploadSuccess[];
   readonly failures: readonly UploadFailure[];
@@ -79,11 +86,27 @@ export function uploadSignal(uuid?: string) {
 
   const link = signal<UploadLink>(null);
 
-  const currentUuid = signal(receive ? '' : (uuid ?? uuidv4()));
+  const route = inject(ActivatedRoute, { optional: true })?.snapshot;
+
+  const document = inject(DOCUMENT);
+
+  const resumeId = receive || uuid ? null : (route?.paramMap?.get('uuid') ?? null);
+
+  const currentUuid = signal(receive ? '' : (resumeId ?? uuid ?? uuidv4()));
+
+  const restoration = signal<'checking' | 'key' | 'retry' | 'unavailable' | null>(null);
+
+  const restored = new Subject<UploadItem[]>();
+
+  let encryptedSnapshot: SenderStatus | undefined;
 
   const sender = senderSignal(api, currentUuid, !!receive);
 
-  const { secure, unlocking, manifestStatus, retryManifest } = sender;
+  const { secure, manifestStatus, retryManifest } = sender;
+
+  const unlocking = computed(
+    () => sender.unlocking() || (restoration() === 'key' && !sender.locked()),
+  );
 
   const locked = computed(() => !!currentUuid() && sender.locked());
 
@@ -128,7 +151,7 @@ export function uploadSignal(uuid?: string) {
 
   const failures = computed(() => state().failures);
 
-  const failedFiles = computed<ReadonlySet<File>>(
+  const failedFiles = computed<ReadonlySet<UploadItem>>(
     () => new Set(failures().map(({ file }) => file)),
   );
 
@@ -142,9 +165,11 @@ export function uploadSignal(uuid?: string) {
     ),
   );
 
-  const completedFiles = computed<ReadonlyMap<File, string | undefined>>(() => {
+  const previews = filePreviews(currentUuid, expiry, cancel, queue, sender.decryptPreview);
 
-    const completed = new Map<File, string | undefined>();
+  const completedFiles = computed<ReadonlyMap<UploadItem, string | undefined>>(() => {
+
+    const completed = new Map<UploadItem, string | undefined>();
 
     for (const { file, expiresAt } of results()) {
       completed.set(file, expiresAt);
@@ -153,9 +178,9 @@ export function uploadSignal(uuid?: string) {
     return completed;
   });
 
-  const expiredFiles = computed<ReadonlySet<File>>(() => {
+  const expiredFiles = computed<ReadonlySet<UploadItem>>(() => {
 
-    const expired = new Set<File>();
+    const expired = new Set<UploadItem>();
 
     for (const [file, expiresAt] of completedFiles()) {
       if (expiry.isExpired(expiresAt)) {
@@ -166,21 +191,400 @@ export function uploadSignal(uuid?: string) {
     return expired;
   });
 
+  const injector = inject(Injector);
+
+  const transferred = signal<ReadonlySet<string>>(new Set());
+
+  const burned = signal(0);
+
+  const burnedFiles = new Subject<ReadonlySet<UploadItem>>();
+
+  const burn = signal<ReadonlySet<UploadItem>>(new Set());
+
+  const changingAllBurn = signal(false);
+
+  const pendingBurn = signal<ReadonlySet<UploadItem>>(new Set());
+
+  const deliveryError = signal<string | null>(null);
+
+  const statusUnavailable = signal(false);
+
+  const statusRevoked = signal(false);
+
+  const deliveredFiles = computed(() => {
+
+    const delivered = new Set<UploadItem>();
+
+    const ids = transferred();
+
+    for (const { file, uuid } of results()) {
+      if (ids.has(uuid)) {
+        delivered.add(file);
+      }
+    }
+
+    return delivered;
+  });
+
+  // The progress batch resets on the next selection. Published and failed rows outlive it.
+  const eligible = computed(() => {
+
+    const files = new Set<UploadItem>();
+
+    for (const { file } of results()) {
+      if (!expiredFiles().has(file) && !deliveredFiles().has(file)) {
+        files.add(file);
+      }
+    }
+
+    for (const { file } of failures()) {
+      files.add(file);
+    }
+
+    for (const entry of transfers()) {
+      if (entry.pending()) {
+        files.add(entry.file);
+      }
+    }
+
+    return files;
+  });
+
+  const allBurn = computed(() => {
+
+    const files = eligible();
+
+    for (const file of files) {
+      if (!burn().has(file)) {
+        return false;
+      }
+    }
+
+    return files.size > 0;
+  });
+
+  function canBurn(file?: UploadItem) {
+
+    return (
+      !!sender.delivery() &&
+      !uploading() &&
+      !deleting() &&
+      !changingAllBurn() &&
+      (file ? eligible().has(file) && !pendingBurn().has(file) : eligible().size > 0)
+    );
+  }
+
+  function discardChoices(files: Iterable<UploadItem>) {
+
+    const current = burn();
+
+    let next: Set<UploadItem> | undefined;
+
+    for (const file of files) {
+      if (current.has(file)) {
+        next ??= new Set(current);
+        next.delete(file);
+      }
+    }
+
+    if (next) {
+      burn.set(next);
+    }
+  }
+
+  function toggleBurn(file?: UploadItem) {
+
+    if (!canBurn(file)) {
+      return;
+    }
+
+    const selected = file ? new Set([file]) : eligible();
+
+    const enabled = file ? !burn().has(file) : !allBurn();
+
+    const ids = results()
+      .filter((item) => selected.has(item.file))
+      .map((item) => item.uuid);
+
+    if (file) {
+      pendingBurn.update((current) => new Set(current).add(file));
+    } else {
+      changingAllBurn.set(true);
+    }
+
+    deliveryError.set(null);
+
+    const update = ids.length ? sender.setBurn(ids, enabled) : of(undefined);
+
+    // Keep edits ordered with Burn all, replacements and deletions without locking other rows.
+    queueOperation<void>((subscriber) => {
+
+      enqueue(subscriber, update, () => {
+
+        if (file) {
+          pendingBurn.update((current) => {
+
+            const next = new Set(current);
+
+            next.delete(file);
+
+            return next;
+          });
+        } else {
+          changingAllBurn.set(false);
+        }
+      });
+    }).subscribe({
+      next: () => {
+
+        const next = new Set(burn());
+
+        for (const item of selected) {
+          if (enabled && eligible().has(item)) {
+            next.add(item);
+          } else {
+            next.delete(item);
+          }
+        }
+
+        burn.set(next);
+      },
+      error: () =>
+        deliveryError.set('Could not change burn settings. A download may already be in progress.'),
+    });
+  }
+
+  function removePublished(ids: ReadonlySet<string>) {
+
+    const files = new Set<UploadItem>();
+
+    for (const { uuid, file } of results()) {
+      if (ids.has(uuid)) {
+        files.add(file);
+      }
+    }
+
+    if (!files.size) {
+      return;
+    }
+
+    state.update((current) => ({
+      ...current,
+      results: current.results.filter((row) => !ids.has(row.uuid)),
+      transfers: current.transfers.filter(
+        (row) => !files.has(row.file) || row.status() !== 'complete',
+      ),
+    }));
+
+    discardChoices(files);
+
+    previews.update(ids);
+
+    expiry.watchFiles(results());
+
+    return files;
+  }
+
+  function applyReceipts(snapshot: SenderStatus) {
+
+    statusUnavailable.set(false);
+
+    statusRevoked.set(false);
+
+    const consumed = new Set<string>();
+
+    const delivered = new Set<string>();
+
+    for (const { uuid, burned } of snapshot.receipts) {
+      delivered.add(uuid);
+
+      if (burned) {
+        consumed.add(uuid);
+      }
+    }
+
+    transferred.set(delivered);
+
+    burned.set(consumed.size);
+
+    if (consumed.size) {
+      const files = removePublished(consumed);
+
+      if (files) {
+        burnedFiles.next(files);
+      }
+    }
+  }
+
+  function restoreRows(snapshot: SenderStatus, key?: string) {
+
+    return sender.restoreFiles(snapshot, key).pipe(
+      tap((files) => {
+
+        const selected = new Set<UploadItem>();
+
+        const pending: SecurePreview[] = [];
+
+        const rows = files.map((entry, index): UploadSuccess => {
+
+          const storedName = snapshot.files[index].filename;
+
+          const { expiresAt, ...thumbnails } = previews.prepare(entry, pending, storedName);
+
+          const file = { name: entry.filename, size: entry.size, type: '', ...thumbnails };
+
+          if (entry.burn) {
+            selected.add(file);
+          }
+
+          return {
+            status: 'uploaded',
+            file,
+            uuid: entry.uuid,
+            storedName,
+            expiresAt,
+          };
+        });
+
+        encryptedSnapshot = undefined;
+
+        state.set({ ...initialState, results: rows });
+
+        burn.set(selected);
+
+        expiry.watchFiles(rows);
+
+        previews.update([], pending);
+
+        applyReceipts(snapshot);
+
+        restored.next(results().map((row) => row.file));
+
+        restoration.set(null);
+      }),
+    );
+  }
+
+  function restore(): void {
+
+    const fragment = route?.fragment;
+
+    const token = fragment?.startsWith(uploadTokenPrefix)
+      ? fragment.slice(uploadTokenPrefix.length)
+      : null;
+
+    if (!isTransferId(resumeId) || !isGrant(token) || !canUseUploadLink(document)) {
+      restoration.set('unavailable');
+
+      return;
+    }
+
+    restoration.set('checking');
+
+    const current = sender.delivery();
+
+    // A failed snapshot request can be retried without spending the one-use token twice.
+    const access = current ? of(current) : sender.recover(token);
+
+    access
+      .pipe(
+        switchMap(({ receiptToken }) => api.senderStatus(resumeId, receiptToken)),
+        switchMap((snapshot) => {
+
+          if (!secure) {
+            return restoreRows(snapshot);
+          }
+
+          if (!snapshot.manifest) {
+            throw new Error('Missing encryption details.');
+          }
+
+          encryptedSnapshot = snapshot;
+
+          restoration.set('key');
+
+          return EMPTY;
+        }),
+        takeUntil(cancel),
+        takeUntilDestroyed(destroyRef),
+      )
+      .subscribe({
+        error: (failure: unknown) => {
+
+          if (receiveAccessEnded(failure)) {
+            statusRevoked.set(true);
+            restoration.set('unavailable');
+          } else {
+            restoration.set('retry');
+          }
+        },
+      });
+  }
+
+  effect((onCleanup) => {
+
+    const grant = sender.delivery();
+
+    if (!grant || restoration()) {
+      return;
+    }
+
+    const id = currentUuid();
+
+    const events = injector.get(TransferEvents);
+
+    const updates = events
+      .refreshes({
+        kind: 'receipt',
+        mode: secure ? 'secure' : 'standard',
+        id,
+        receiptToken: grant.receiptToken,
+      })
+      .pipe(
+        switchMap(() =>
+          api.senderStatus(id, grant.receiptToken).pipe(
+            catchError((failure: unknown) => {
+
+              if (receiveAccessEnded(failure)) {
+                statusRevoked.set(true);
+              }
+
+              statusUnavailable.set(true);
+
+              return EMPTY;
+            }),
+          ),
+        ),
+        takeUntil(cancel),
+      )
+      .subscribe((snapshot) => {
+
+        if (currentUuid() !== id) {
+          return;
+        }
+
+        applyReceipts(snapshot);
+      });
+
+    onCleanup(() => updates.unsubscribe());
+  });
+
   const canShare = computed(
     () =>
       !receive &&
       !uploading() &&
       !deletingAll() &&
+      !changingAllBurn() &&
       manifestStatus() === 'ready' &&
       results().some(({ file }) => file !== deletingFile() && !expiredFiles().has(file)),
   );
 
-  if (receive) {
-    const id = inject(ActivatedRoute).snapshot.paramMap.get('uuid') ?? '';
+  if (resumeId !== null) {
+    restore();
+  } else if (receive) {
+    const id = route?.paramMap.get('uuid') ?? '';
 
     const info = inject(Router).currentNavigation()?.extras.info;
-
-    const document = inject(DOCUMENT);
 
     let token: unknown;
 
@@ -227,11 +631,29 @@ export function uploadSignal(uuid?: string) {
     // Block the next queued operation while the active one is being cancelled.
     resetting = true;
 
+    previews.clear();
+
     cancel.next();
 
     sender.reset();
 
+    encryptedSnapshot = undefined;
+
+    restoration.set(null);
+
     state.set(initialState);
+
+    statusUnavailable.set(false);
+
+    statusRevoked.set(false);
+
+    deliveryError.set(null);
+
+    burn.set(new Set());
+
+    burned.set(0);
+
+    transferred.set(new Set());
 
     paused.set(false);
 
@@ -262,6 +684,17 @@ export function uploadSignal(uuid?: string) {
     }
 
     error.set(null);
+
+    if (encryptedSnapshot) {
+      restoreRows(encryptedSnapshot, userSecret)
+        .pipe(takeUntil(cancel), takeUntilDestroyed(destroyRef))
+        .subscribe({
+          error: () =>
+            error.set('Could not unlock the files. Check the original key and try again.'),
+        });
+
+      return;
+    }
 
     sender
       .initialize(userSecret)
@@ -377,53 +810,55 @@ export function uploadSignal(uuid?: string) {
 
   function requestUpload(transfer: Transfer<File>): Observable<UploadOutcome> {
 
-    return transfer.request(sender.upload).pipe(
-      map((response): UploadOutcome => {
+    return transfer
+      .request((file) => sender.upload(file, burn().has(file)))
+      .pipe(
+        map((response): UploadOutcome => {
 
-        if (!response.body?.uuid) {
-          throw new Error('Missing file UUID.');
-        }
-
-        return {
-          status: 'uploaded',
-          file: transfer.file,
-          uuid: response.body.uuid,
-          storedName: response.body.filename,
-          expiresAt: readFileExpiry(response.body.expiresAt),
-        };
-      }),
-      catchError((error: unknown) => {
-
-        if (
-          receive &&
-          (receiveAccessEnded(error) ||
-            (error instanceof HttpErrorResponse && error.status === 409))
-        ) {
-          reset();
-
-          return EMPTY;
-        }
-
-        throw error;
-      }),
-      retry({
-        count: 1,
-        delay: (error: unknown) => {
-
-          if (uploadError(error).status === 'rejected') {
-            throw error;
+          if (!response.body?.uuid) {
+            throw new Error('Missing file UUID.');
           }
 
-          return of(null);
-        },
-      }),
-      catchError((error: unknown) =>
-        of<UploadOutcome>({ file: transfer.file, ...uploadError(error, environment.current()) }),
-      ),
-    );
+          return {
+            status: 'uploaded',
+            file: transfer.file,
+            uuid: response.body.uuid,
+            storedName: response.body.filename,
+            expiresAt: readFileExpiry(response.body.expiresAt),
+          };
+        }),
+        catchError((error: unknown) => {
+
+          if (
+            receive &&
+            (receiveAccessEnded(error) ||
+              (error instanceof HttpErrorResponse && error.status === 409))
+          ) {
+            reset();
+
+            return EMPTY;
+          }
+
+          throw error;
+        }),
+        retry({
+          count: 1,
+          delay: (error: unknown) => {
+
+            if (uploadError(error).status === 'rejected') {
+              throw error;
+            }
+
+            return of(null);
+          },
+        }),
+        catchError((error: unknown) =>
+          of<UploadOutcome>({ file: transfer.file, ...uploadError(error, environment.current()) }),
+        ),
+      );
   }
 
-  function publish(transfer: Transfer<File>, saved: UploadSuccess): File | undefined {
+  function publish(transfer: Transfer<File>, saved: UploadSuccess): UploadItem | undefined {
 
     // A replacement retires only the previous publication of the same stored name.
     const previous = results().find((entry) => entry.storedName === saved.storedName);
@@ -439,7 +874,12 @@ export function uploadSignal(uuid?: string) {
     }));
 
     if (previous) {
+      previews.update([previous.uuid]);
       expiry.watchFiles(results());
+
+      if (previous.file !== saved.file) {
+        discardChoices([previous.file]);
+      }
 
       return previous.file;
     }
@@ -468,6 +908,7 @@ export function uploadSignal(uuid?: string) {
         }
 
         if (outcome.status === 'rejected') {
+          discardChoices([outcome.file]);
           state.update((current) => ({
             ...current,
             transfers: current.transfers.filter((item) => item !== transfer),
@@ -576,7 +1017,7 @@ export function uploadSignal(uuid?: string) {
 
     return queueOperation<UploadOutcome>((subscriber) => {
 
-      if (!currentUuid() || resetting || locked()) {
+      if (!currentUuid() || resetting || locked() || restoration()) {
         subscriber.complete();
 
         return;
@@ -629,18 +1070,7 @@ export function uploadSignal(uuid?: string) {
     state.update((current) => ({ ...current, deletingFile: result.file }));
 
     return defer(() => sender.deleteFile(result.uuid)).pipe(
-      tap(() => {
-
-        state.update((current) => ({
-          ...current,
-          results: current.results.filter((entry) => entry.uuid !== result.uuid),
-          transfers: current.transfers.filter(
-            (transfer) => transfer.status() !== 'complete' || transfer.file !== result.file,
-          ),
-        }));
-
-        expiry.watchFiles(results());
-      }),
+      tap(() => removePublished(new Set([result.uuid]))),
     );
   }
 
@@ -651,7 +1081,7 @@ export function uploadSignal(uuid?: string) {
     state.update((current) => ({ ...current, deletingFile: null }));
   }
 
-  function deleteUploadedFile(file: File): Observable<void> {
+  function deleteUploadedFile(file: UploadItem): Observable<void> {
 
     // A later subscription must never retarget a new upload of the same File.
     const result = results().find((uploaded) => uploaded.file === file);
@@ -670,7 +1100,7 @@ export function uploadSignal(uuid?: string) {
     });
   }
 
-  function deleteAll(files: readonly File[]): Observable<DeleteOutcome> {
+  function deleteAll(files: readonly UploadItem[]): Observable<DeleteOutcome> {
 
     const targets = new Map(results().map((entry) => [entry.file, entry]));
 
@@ -711,11 +1141,13 @@ export function uploadSignal(uuid?: string) {
     });
   }
 
-  function removePendingFile(file: File): void {
+  function removePendingFile(file: UploadItem): void {
 
     if (destroyRef.destroyed || uploading()) {
       return;
     }
+
+    discardChoices([file]);
 
     state.update((current) => ({
       ...current,
@@ -731,6 +1163,28 @@ export function uploadSignal(uuid?: string) {
   }
 
   return {
+    restoration: restoration.asReadonly(),
+    restored: restored.asObservable(),
+    retryRestore: () => {
+
+      if (restoration() === 'retry') {
+        restore();
+      }
+    },
+    delivery: sender.delivery,
+    statusRevoked: statusRevoked.asReadonly(),
+    transferred: computed(() => deliveredFiles().size + burned()),
+    burned: burned.asReadonly(),
+    deliveredFiles,
+    burnedFiles: burnedFiles.asObservable(),
+    burn: burn.asReadonly(),
+    changingAllBurn: changingAllBurn.asReadonly(),
+    deliveryError: computed(
+      () => deliveryError() ?? (statusUnavailable() ? 'Sender status is unavailable.' : null),
+    ),
+    canBurn,
+    toggleBurn,
+    allBurn,
     secure,
     uuid: currentUuid.asReadonly(),
     locked,

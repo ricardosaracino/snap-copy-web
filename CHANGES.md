@@ -2,11 +2,49 @@
 
 ## Unreleased
 
+## [2.2.0] - Draft
+
+### Added
+
+- Reopen the same editable transfer after a refresh. Restore uploaded files, burn settings and receipts with a rotating private sender link. Secure Copy asks for the original key.
+- Show live download receipts and transfer totals for Standard and Secure Copy. Confirm the original file only after checking its size, decrypting when required and requesting the browser download.
+- Enable burn per file or with Burn all. Show the flame beside each download status and remove burned files from both lists while preserving totals.
+
+### Improved
+
+- Restore available thumbnails when reopening a transfer, including Secure Copy previews after unlocking.
+- Keep the toolbar and other files available when changing one burn setting. Refresh live burn changes without displaying download progress.
+- Keep the flame visible and disabled on upload rows when burn settings cannot change.
+- Show Burned or Deleted in red on disabled rows for one second. Clear previews and update the active transfer immediately.
+- Show the empty download message at the top of the card and keep space above the summary when the toolbar disappears.
+
+### Fixed
+
+- Correct the refresh instructions in About and the public guide. Explain how to reopen a sender link and which uploads must be selected again.
+
+### Removed
+
+- Remove folder selection and direct disk writes. Individual, parallel and sequential downloads use the browser’s download manager. A canceled save or a blocked download can still consume a burn file after dispatch.
+
+### Security
+
+- Keep the sender token in the private `#uploadToken=` URL fragment and out of download links and QR codes. Replace all three sender tokens on redemption.
+- Refresh the locked ESLint dependencies for minimatch and its glob matching helpers.
+
+### Breaking Changes
+
+- Read the claim token from the original download GET and require `burn` on every file response. Use the same token for confirmation or release while the file and transfer remain available.
+- Require a transfer deadline on creation, distinct write, receipt and recovery tokens on creation and redemption, an explicit `receipts` flag on each listing and a subscription kind for event tickets. Deploy Web with the current API.
+
 ### Technical Changes
 
-- Document [sender recovery](handoffs/sender-recovery.md), per-file receipts and burn after a confirmed save.
 - Clarify Git permissions and track each handoff in the [status index](handoffs/README.md).
 - Align README navigation and privacy formatting. Add [agent instructions](AGENTS.md#start-here) for routing, transfer events and policy rendering.
+- Synchronize the application and lockfile versions at 2.2.0.
+- Validate file sizes and nullable preview paths consistently across upload responses, sender status and download listings.
+- Use one browser save queue for individual, parallel and sequential downloads. Remove the obsolete provider selector.
+- Process removals per snapshot and release preview references while preserving row order.
+- Consolidate transfer fixtures, test key entry through the upload form and refresh the screenshots and architecture diagram.
 
 ## [2.1.2] - Draft
 

@@ -1,17 +1,23 @@
+import { Location } from '@angular/common';
 import {
   Component,
   DestroyRef,
   effect,
   inject,
+  Injector,
   SecurityContext,
   signal,
   viewChild,
 } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { DomSanitizer, SafeUrl } from '@angular/platform-browser';
+import { Router, RouterLink } from '@angular/router';
 import { Button } from '@openng/optimus-ui/button';
 import { FileSelectEvent, FileUpload, FileUploadHandlerEvent } from '@openng/optimus-ui/fileupload';
 import { Observable } from 'rxjs';
 import { FileDetails } from '../files/file-details/file-details';
+import { PageSeoStrategy } from '../page-seo';
+import { FileRemoval, fileRemovalSignal } from '../transfer/file-removal-signal';
 import { ShareDialog } from '../transfer/share-dialog/share-dialog';
 import { TransferConfirmationDialog } from '../transfer/transfer-confirmation-dialog/transfer-confirmation-dialog';
 import { TransferIcon } from '../transfer/transfer-icon/transfer-icon';
@@ -21,9 +27,9 @@ import { syncTransferPage } from '../transfer/transfer-page';
 import { TransferProgressBar } from '../transfer/transfer-progress-bar/transfer-progress-bar';
 import { TransferStatus } from '../transfer/transfer-status/transfer-status';
 import { TransferSummary } from '../transfer/transfer-summary/transfer-summary';
-import { UploadOutcome, uploadSignal } from './upload-signal';
+import { UploadItem, UploadOutcome, uploadSignal, uploadTokenPrefix } from './upload-signal';
 
-interface PreviewFile extends File {
+interface PreviewFile extends UploadItem {
   readonly objectURL?: SafeUrl;
 }
 
@@ -67,6 +73,7 @@ function droppedFolders({ originalEvent, files }: FileSelectEvent): Set<File> {
     Button,
     FileDetails,
     FileUpload,
+    RouterLink,
     ShareDialog,
     TransferConfirmationDialog,
     TransferIcon,
@@ -84,6 +91,12 @@ export class Upload {
   // The queue finishes earlier batches first. The list shows the latest batch at the top.
   protected readonly displayFiles = signal<readonly PreviewFile[]>([]);
 
+  protected readonly removals = fileRemovalSignal(
+    this.displayFiles,
+    (file) => file.name,
+    ({ name, size, type }) => ({ name, size, type }),
+  );
+
   protected readonly foldersSkipped = signal(false);
 
   protected readonly rejections = signal<readonly { filename: string; message: string }[]>([]);
@@ -94,13 +107,55 @@ export class Upload {
 
   private readonly confirmation = viewChild(TransferConfirmationDialog);
 
-  private readonly previews = new Map<File, string>();
+  private readonly previews = new Map<UploadItem, string>();
 
   private readonly fileUpload = viewChild.required(FileUpload);
 
   constructor() {
 
     syncTransferPage(this.upload);
+
+    this.upload.restored
+      .pipe(takeUntilDestroyed())
+      .subscribe((files) => this.displayFiles.set(files));
+
+    this.upload.burnedFiles
+      .pipe(takeUntilDestroyed())
+      .subscribe((files) => this.removeFiles(files, 'burned'));
+
+    const injector = inject(Injector);
+
+    let address: string | undefined;
+
+    effect(() => {
+
+      const grant = this.upload.delivery();
+
+      const path = this.upload.secure ? '/secure' : '';
+
+      const fragment =
+        grant && !this.upload.statusRevoked() ? '#' + uploadTokenPrefix + grant.recoveryToken : '';
+
+      const next = grant ? path + '/upload/' + this.upload.uuid() + fragment : undefined;
+
+      if (next === address) {
+        return;
+      }
+
+      const location = injector.get(Location);
+
+      const seo = injector.get(PageSeoStrategy);
+
+      if (next) {
+        location.replaceState(next, '', location.getState());
+        seo.privateUpload();
+      } else {
+        location.replaceState(path || '/', '', location.getState());
+        seo.updateTitle(injector.get(Router).routerState.snapshot);
+      }
+
+      address = next;
+    });
 
     inject(DestroyRef).onDestroy(() => this.clearPreviews());
 
@@ -124,6 +179,8 @@ export class Upload {
       this.confirmation()?.close();
 
       this.clearFeedback();
+
+      this.removals.clear();
 
       this.displayFiles.set([]);
 
@@ -218,7 +275,7 @@ export class Upload {
     }
   }
 
-  protected confirmDelete(event: Event, file?: File): void {
+  protected confirmDelete(event: Event, file?: UploadItem): void {
 
     const files = this.displayFiles();
 
@@ -247,6 +304,8 @@ export class Upload {
 
     this.clearFeedback();
 
+    const uploaded = this.upload.completedFiles();
+
     this.upload.deleteAll(this.displayFiles()).subscribe(({ file, deleted }) => {
 
       if (!deleted) {
@@ -255,11 +314,11 @@ export class Upload {
         return;
       }
 
-      this.removeDeletedFile(file);
+      this.removeFiles(new Set([file]), uploaded.has(file) ? 'deleted' : undefined);
     });
   }
 
-  private remove(event: Event, file: File): void {
+  private remove(event: Event, file: UploadItem): void {
 
     const uploader = this.fileUpload();
 
@@ -267,14 +326,14 @@ export class Upload {
       this.deleteError.set(null);
 
       this.upload.deleteUploadedFile(file).subscribe({
-        next: () => this.removeDeletedFile(file),
+        next: () => this.removeFiles(new Set([file]), 'deleted'),
         error: () => this.deleteError.set('file'),
       });
 
       return;
     }
 
-    const index = uploader.files.indexOf(file);
+    const index = uploader.files.findIndex((entry) => entry === file);
 
     if (index >= 0) {
       uploader.remove(event, index);
@@ -288,7 +347,7 @@ export class Upload {
     this.removeRow(file);
   }
 
-  private removeRow(file: File): void {
+  private removeRow(file: UploadItem): void {
 
     this.displayFiles.update((files) => files.filter((item) => item !== file));
 
@@ -310,7 +369,7 @@ export class Upload {
     }
   }
 
-  private releasePreview(file: File): void {
+  private releasePreview(file: UploadItem): void {
 
     const url = this.previews.get(file);
 
@@ -329,22 +388,41 @@ export class Upload {
     this.previews.clear();
   }
 
-  private removeFromList(files: File[], file: File): void {
+  private removeFromList(files: File[], file: UploadItem): void {
 
-    const index = files.indexOf(file);
+    const index = files.findIndex((entry) => entry === file);
 
     if (index >= 0) {
       files.splice(index, 1);
     }
   }
 
-  private removeDeletedFile(file: File): void {
+  private removeFiles(removed: ReadonlySet<UploadItem>, removal?: FileRemoval): void {
+
+    if (removal) {
+      this.removals.show((file) => removed.has(file), removal);
+    }
 
     const uploader = this.fileUpload();
 
-    this.removeFromList(uploader.files, file);
-    this.removeFromList(uploader.uploadedFiles, file);
-    this.removeRow(file);
+    // Keep the widget's arrays in place so it does not recreate local previews.
+    for (const list of [uploader.files, uploader.uploadedFiles]) {
+      let count = 0;
+
+      for (const file of list) {
+        if (!removed.has(file)) {
+          list[count++] = file;
+        }
+      }
+
+      list.length = count;
+    }
+
+    this.displayFiles.update((files) => files.filter((item) => !removed.has(item)));
+
+    for (const file of removed) {
+      this.releasePreview(file);
+    }
 
     uploader.cd.markForCheck();
   }

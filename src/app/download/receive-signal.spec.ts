@@ -91,7 +91,7 @@ describe.each(['standard', 'secure'])('Reverse Copy in %s mode', (mode) => {
     expect(qr.qrdata).toBe(new URL(send + '#' + writeToken, document.baseURI).href);
     expect(element.querySelector('app-share-dialog a')).toBeNull();
     expect(element.innerHTML).not.toContain(writeToken);
-    expect(TestBed.inject(TransferEvents).watch).toHaveBeenCalledWith({ id: uuid, mode, writeToken });
+    expect(TestBed.inject(TransferEvents).watch).toHaveBeenCalledWith({ kind: 'receive', id: uuid, mode, writeToken });
     expect(element.textContent).not.toContain('Accept');
   }
 
@@ -342,9 +342,10 @@ describe.each(['standard', 'secure'])('Reverse Copy in %s mode', (mode) => {
       request().flush({ readable: true, ...timing });
       await fixture.whenStable();
       http.expectNone(() => true);
-      listing.flush({ files: [saved] });
+      listing.flush({ receipts: false, files: [saved] });
       await fixture.whenStable();
       http.expectOne(base + '/download/' + uuid).flush({
+        receipts: false,
         files: [saved, uploadResponse(new File(['two'], 'two.txt'))],
       });
       await fixture.whenStable();
@@ -353,7 +354,7 @@ describe.each(['standard', 'secure'])('Reverse Copy in %s mode', (mode) => {
       const header = element.querySelector('section[aria-label="Downloads"] header')!;
       const instructions = header.querySelector('h1 + p')!.textContent.replace(/\s+/g, ' ').trim();
       expect(instructions).toContain('Uncheck files to skip them.');
-      expect(instructions).toMatch(/Choose a folder if prompted\.$/);
+      expect(instructions).toMatch(/in list order\.$/);
     }
   });
 
@@ -435,7 +436,7 @@ describe.each(['standard', 'secure'])('Reverse Copy in %s mode', (mode) => {
       filename: storedName,
       size: secure ? encryptedSize(file.size) : file.size,
     };
-    http.expectOne(listing).flush({ files: [item] });
+    http.expectOne(listing).flush({ receipts: false, files: [item] });
     if (secure) {
       TestWorker.current.finish('names', [file.name]);
     }
@@ -462,7 +463,7 @@ describe.each(['standard', 'secure'])('Reverse Copy in %s mode', (mode) => {
 
     const replacement = { ...item, uuid: crypto.randomUUID() };
     const addition = { ...item, uuid: crypto.randomUUID(), filename: secure ? 'B'.repeat(72) : 'two.txt' };
-    http.expectOne(listing).flush({ files: [replacement, addition] });
+    http.expectOne(listing).flush({ receipts: false, files: [replacement, addition] });
     if (secure) {
       TestWorker.current.finish('names', [file.name, 'two.txt']);
     }
@@ -488,7 +489,7 @@ describe.each(['standard', 'secure'])('Reverse Copy in %s mode', (mode) => {
         : saved;
     });
     const listing = base + '/download/' + uuid;
-    http.expectOne(listing).flush({ files });
+    http.expectOne(listing).flush({ receipts: false, files });
     if (secure) {
       TestWorker.current.finish('names', received.map((item) => item.name));
     }
@@ -512,7 +513,7 @@ describe.each(['standard', 'secure'])('Reverse Copy in %s mode', (mode) => {
     await click('Refresh');
     request().flush({ readable: true, ...timing });
     await fixture.whenStable();
-    http.expectOne(listing).flush({ files });
+    http.expectOne(listing).flush({ receipts: false, files });
     await fixture.whenStable();
     if (secure) {
       expect(TestWorker.current.jobs).toHaveLength(0);
@@ -532,7 +533,7 @@ describe.each(['standard', 'secure'])('Reverse Copy in %s mode', (mode) => {
     request().flush({ readable: true, ...timing });
     await fixture.whenStable();
     if (!secure) {
-      http.expectOne(base + '/download/' + uuid).flush({ files: [uploadResponse(file)] });
+      http.expectOne(base + '/download/' + uuid).flush({ receipts: false, files: [uploadResponse(file)] });
     }
     events.next({ type: 'ended', revision: 2 });
     http.expectOne({ method: 'HEAD', url: base + '/transfer/' + uuid })
@@ -556,7 +557,7 @@ describe.each(['standard', 'secure'])('Reverse Copy in %s mode', (mode) => {
     if (secure) {
       expect(element.querySelector('app-transfer-key-prompt')).not.toBeNull();
     } else {
-      http.expectOne(base + '/download/' + uuid).flush({ files: [uploadResponse(file)] });
+      http.expectOne(base + '/download/' + uuid).flush({ receipts: false, files: [uploadResponse(file)] });
       await fixture.whenStable();
       expect(element.textContent).toContain(file.name);
     }
@@ -568,7 +569,7 @@ describe.each(['standard', 'secure'])('Reverse Copy in %s mode', (mode) => {
     request().flush({ readable: true, ...timing });
     await fixture.whenStable();
     if (!secure) {
-      http.expectOne(base + '/download/' + uuid).flush({ files: [uploadResponse(file)] });
+      http.expectOne(base + '/download/' + uuid).flush({ receipts: false, files: [uploadResponse(file)] });
     }
     events.next({ type: 'ended', revision: 1 });
     http.expectOne({ method: 'HEAD', url: base + '/transfer/' + uuid }).flush(null);
@@ -612,7 +613,7 @@ describe.each(['standard', 'secure'])('Reverse Copy in %s mode', (mode) => {
     if (secure) {
       expect(element.querySelector('app-transfer-key-prompt')).not.toBeNull();
     } else {
-      http.expectOne(base + '/download/' + uuid).flush({ files: [uploadResponse(file)] });
+      http.expectOne(base + '/download/' + uuid).flush({ receipts: false, files: [uploadResponse(file)] });
     }
     vi.advanceTimersByTime(10000);
     http.expectNone(() => true);

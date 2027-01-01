@@ -9,7 +9,7 @@ import { SecureApi } from '../api/secure-api';
 import { StandardApi } from '../api/standard-api';
 import { environmentFixture } from '../api/test/environment';
 import { manifestFixture } from '../api/test/manifest';
-import { flushUpload, mockSender, uploadedName, uploadResponse } from '../api/test/sender';
+import { flushSender, flushUpload, mockSender, senderGrant, uploadedName, uploadResponse } from '../api/test/sender';
 import { TransferApi } from '../api/transfer-api';
 import { EnvironmentSettings } from '../environment/environment-settings';
 import { TestWorker } from '../secure/test/worker';
@@ -172,7 +172,7 @@ describe('uploadSignal', () => {
     initial.unsubscribe();
     expect(creation.cancelled).toBe(false);
     const writeToken = 'a'.repeat(43);
-    creation.flush({ writeToken, expiresAt: new Date(Date.now() + 60_000).toISOString() });
+    flushSender(creation, senderGrant(writeToken));
     uploads.upload([first]).subscribe();
     const upload = http.expectOne(isUploadOf(first.name));
     expect(upload.request.headers.get('Authorization')).toBe('Bearer ' + writeToken);
@@ -1298,7 +1298,7 @@ describe('uploadSignal', () => {
     uploads.upload([first, second]).pipe(take(1)).subscribe();
 
     expect(uploadFile).toHaveBeenCalledExactlyOnceWith(
-      'group/one', { file: first, filename: first.name }, 'a'.repeat(43),
+      'group/one', { file: first, filename: first.name }, 'a'.repeat(43), false,
     );
     expect(uploads.uploading()).toBe(false);
     expect(uploads.uploadingFile()).toBeNull();

@@ -1,15 +1,15 @@
-import { HttpEventType, HttpResponse, provideHttpClient } from '@angular/common/http';
+import { HttpEventType, HttpHeaderResponse, HttpHeaders, HttpResponse, provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { of } from 'rxjs';
+import { NEVER, of } from 'rxjs';
 import { API_BASE_URL } from '../api/api-base-url';
 import { FileResponse } from '../api/api.models';
 import { StandardApi } from '../api/standard-api';
 import { fileUuid } from '../api/test/sender';
 import { TransferApi } from '../api/transfer-api';
+import { TransferEvents } from '../transfer/transfer-events';
 import { DownloadSignal, downloadSignal } from './download-signal';
 import { mockBrowserDownloads } from './test/browser-download';
-import { mockDownloadFolder } from './test/download-folder';
 
 describe('downloadSignal', () => {
   const uuid = 'group/one';
@@ -17,6 +17,7 @@ describe('downloadSignal', () => {
   const photo: FileResponse = {
     uuid: fileUuid(1),
     filename: 'photo.png',
+    burn: false,
     size: 100,
     expiresAt: new Date(Date.now() + 1_800_000).toISOString(),
     thumbnailUrl: '/thumbnail/group%2Fone/' + fileUuid(1),
@@ -25,6 +26,7 @@ describe('downloadSignal', () => {
   const report: FileResponse = {
     uuid: fileUuid(2),
     filename: 'résumé 北.pdf',
+    burn: false,
     size: 300,
     expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
     thumbnailUrl: null,
@@ -67,15 +69,181 @@ describe('downloadSignal', () => {
 
   function loadFiles(files: FileResponse[] = [photo, report]): void {
     createDownloads();
-    http.expectOne(listUrl).flush({ files });
+    http.expectOne(listUrl).flush({ receipts: false, files });
   }
+
+  const claimUrl = '/api/v2/transfer/group%2Fone/claim/' + photo.uuid;
+  const token = 'c'.repeat(43);
+  const claimHeader = 'X-Snap-Copy-Claim';
+
+  const originalUrl = listUrl + '/' + photo.uuid;
+  const bytes = new Blob([new Uint8Array(photo.size)]);
+  const headers = {
+    [claimHeader]: token,
+    'X-Snap-Copy-Burn': '1',
+  };
+
+  function loadDelivery(burn: boolean) {
+    TestBed.overrideProvider(TransferEvents, { useValue: { refreshes: () => NEVER } });
+    createDownloads();
+    http.expectOne(listUrl).flush({ files: [{ ...photo, burn }], receipts: true });
+  }
+
+  async function saveProtected() {
+    downloads.download(downloads.files()[0]);
+    await vi.advanceTimersByTimeAsync(0);
+    http.expectNone(claimUrl);
+    const read = http.expectOne({ method: 'GET', url: originalUrl });
+    expect(read.request.headers.has(claimHeader)).toBe(false);
+    read.flush(bytes, { headers });
+    await vi.advanceTimersByTimeAsync(0);
+  }
+
+  it('confirms after browser dispatch and retries confirmation without a second download', async () => {
+    vi.useFakeTimers();
+    loadDelivery(true);
+    browser.dispatch.mockImplementationOnce((event) => {
+      expect(event.type).toBe('click');
+      expect(event.cancelable).toBe(true);
+      http.expectNone(claimUrl + '/confirm');
+      expect(downloads.burning().size).toBe(0);
+      return true;
+    });
+    await saveProtected();
+    expect(downloads.burning().has(photo.uuid)).toBe(true);
+    http.expectOne(claimUrl + '/confirm').error(new ProgressEvent('error'));
+    await vi.advanceTimersByTimeAsync(250);
+    const retry = http.expectOne(claimUrl + '/confirm');
+    expect(retry.request.headers.get(claimHeader)).toBe(token);
+    retry.flush({ burned: true });
+    expect(browser.dispatch).toHaveBeenCalledOnce();
+    expect(downloads.files()).toEqual([]);
+    expect(downloads.burning().size).toBe(0);
+    expect(downloads.burned()).toBe(1);
+  });
+
+  it('releases a burn claim when the browser download is cancelled synchronously', async () => {
+    vi.useFakeTimers();
+    browser.dispatch.mockReturnValueOnce(false);
+    loadDelivery(true);
+    await saveProtected();
+    expect(browser.dispatch).toHaveBeenCalledOnce();
+    http.expectNone(claimUrl + '/confirm');
+    http.expectOne({ method: 'DELETE', url: claimUrl }).flush(null);
+    expect(downloads.failedCount()).toBe(1);
+    expect(downloads.burned()).toBe(0);
+    expect(downloads.files()).toHaveLength(1);
+  });
+
+  it('releases a claim on navigation after the headers but before the body', async () => {
+    vi.useFakeTimers();
+    loadDelivery(true);
+    downloads.downloadAll();
+    await vi.advanceTimersByTimeAsync(0);
+    const read = http.expectOne(originalUrl);
+    read.event(new HttpHeaderResponse({ headers: new HttpHeaders(headers) }));
+    downloads.changeUuid('another');
+    expect(read.cancelled).toBe(true);
+    const release = http.expectOne({ method: 'DELETE', url: claimUrl });
+    expect(release.request.headers.get(claimHeader)).toBe(token);
+    release.flush(null);
+    http.expectOne('/api/v2/download/another').flush({ receipts: false, files: [] });
+    expect(browser.dispatch).not.toHaveBeenCalled();
+    http.expectNone(claimUrl + '/confirm');
+  });
+
+  it('releases a short read before retrying with a new claim', async () => {
+    vi.useFakeTimers();
+    loadDelivery(true);
+    downloads.downloadAll();
+    await vi.advanceTimersByTimeAsync(0);
+    http.expectOne(originalUrl).flush(new Blob(['short']), { headers });
+    http.expectNone(originalUrl);
+    http.expectOne({ method: 'DELETE', url: claimUrl }).flush(null);
+    const replacement = 'd'.repeat(43);
+    http.expectOne(originalUrl).flush(bytes, { headers: { ...headers, [claimHeader]: replacement } });
+    await vi.advanceTimersByTimeAsync(0);
+    const confirmation = http.expectOne(claimUrl + '/confirm');
+    expect(confirmation.request.headers.get(claimHeader)).toBe(replacement);
+    confirmation.flush({ burned: true });
+    expect(browser.dispatch).toHaveBeenCalledOnce();
+    expect(downloads.burned()).toBe(1);
+  });
+
+  it.each([{}, { ...headers, [claimHeader]: 'bad' }, { ...headers, 'X-Snap-Copy-Burn': 'bad' },
+    { ...headers, 'X-Snap-Copy-Burn': '0' }])(
+    'rejects a download with missing or invalid claim metadata %#', async invalid => {
+      vi.useFakeTimers();
+      loadDelivery(true);
+      downloads.downloadAll();
+      await vi.advanceTimersByTimeAsync(0);
+      http.expectOne(originalUrl).flush(bytes, { headers: invalid });
+      expect(browser.dispatch).not.toHaveBeenCalled();
+      expect(downloads.failedCount()).toBe(1);
+      http.expectNone(claimUrl + '/confirm');
+    },
+  );
+
+  it('rejects an unexpected burn setting before saving and refreshes the listing', async () => {
+    vi.useFakeTimers();
+    loadDelivery(false);
+    await saveProtected();
+    expect(browser.dispatch).not.toHaveBeenCalled();
+    http.expectOne({ method: 'DELETE', url: claimUrl }).flush(null);
+    http.expectNone(claimUrl + '/confirm');
+    TestBed.tick();
+    http.expectOne(listUrl).flush({ receipts: true, files: [{ ...photo, burn: true }] });
+    expect(downloads.files()[0].burn).toBe(true);
+  });
+
+  it('releases a burn claim after both local download attempts fail', async () => {
+    vi.useFakeTimers();
+    loadDelivery(true);
+    failNextSave();
+    failNextSave();
+    await saveProtected();
+    http.expectOne({ method: 'DELETE', url: claimUrl }).flush(null);
+    http.expectNone(claimUrl + '/confirm');
+    expect(downloads.failedCount()).toBe(1);
+    expect(downloads.burned()).toBe(0);
+    expect(browser.revoke).toHaveBeenCalledTimes(2);
+  });
+
+  it('rejects a partial response even when its length matches the listing', () => {
+    loadDelivery(true);
+    downloads.downloadAll();
+    for (const key of ['a', 'b']) {
+      const claim = key.repeat(43);
+      http.expectOne(originalUrl).flush(bytes, {
+        headers: { ...headers, [claimHeader]: claim }, status: 206, statusText: 'Partial Content',
+      });
+      const release = http.expectOne({ method: 'DELETE', url: claimUrl });
+      expect(release.request.headers.get(claimHeader)).toBe(claim);
+      release.flush(null);
+    }
+    expect(browser.saved).toEqual([]);
+    http.expectNone(claimUrl + '/confirm');
+    expect(downloads.failedCount()).toBe(1);
+  });
+
+  it('confirms an ordinary browser download without burning the file', () => {
+    loadDelivery(false);
+    downloads.downloadAll();
+    http.expectOne(originalUrl).flush(bytes, { headers: { [claimHeader]: token } });
+    expect(browser.names).toEqual([photo.filename]);
+    const confirm = http.expectOne({ method: 'POST', url: claimUrl + '/confirm' });
+    expect(confirm.request.headers.get(claimHeader)).toBe(token);
+    confirm.flush({ burned: false });
+    expect(downloads.downloadedCount()).toBe(1);
+    expect(downloads.burned()).toBe(0);
+  });
 
   function statuses() {
     return downloads.files().map((file) => file.status());
   }
 
   function failNextSave(): void {
-    vi.mocked(HTMLAnchorElement.prototype.click).mockImplementationOnce(() => {
+    browser.dispatch.mockImplementationOnce(() => {
       throw new Error('Could not save the file.');
     });
   }
@@ -91,7 +259,7 @@ describe('downloadSignal', () => {
     http.expectOne(listUrl).flush(null, { status: 503, statusText: 'Unavailable' });
     expect(downloads.error()).toBeTruthy();
     downloads.refresh();
-    http.expectOne(listUrl).flush({ files: [photo, report, batchFiles[0]] });
+    http.expectOne(listUrl).flush({ receipts: false, files: [photo, report, batchFiles[0]] });
     expect(downloads.error()).toBeNull();
     expect(downloads.files().map((row) => [row.selected, row.status()])).toEqual([
       [false, 'idle'], [true, 'complete'], [true, 'idle'],
@@ -103,7 +271,7 @@ describe('downloadSignal', () => {
     downloads.setSelected(downloads.files()[1], false);
     const rows = downloads.files();
     downloads.refresh();
-    http.expectOne(listUrl).flush({ files: [{ ...photo }, { ...report }] });
+    http.expectOne(listUrl).flush({ receipts: false, files: [{ ...photo }, { ...report }] });
     expect(downloads.loading()).toBe(false);
     expect(downloads.files()).toBe(rows);
     expect(downloads.selectedCount()).toBe(1);
@@ -118,7 +286,7 @@ describe('downloadSignal', () => {
     downloads.setSelected(saved, false);
     downloads.refresh();
     const replacement = { ...photo, uuid: fileUuid(3) };
-    http.expectOne(listUrl).flush({ files: [replacement] });
+    http.expectOne(listUrl).flush({ receipts: false, files: [replacement] });
 
     const current = downloads.files()[0];
     expect(current.status()).toBe('idle');
@@ -158,7 +326,7 @@ describe('downloadSignal', () => {
     downloads.setSelected(downloads.files()[1], false);
     const [original, kept] = downloads.files();
     downloads.refresh();
-    http.expectOne(listUrl).flush({ files: [report, { ...photo, thumbnailUrl: null }] });
+    http.expectOne(listUrl).flush({ receipts: false, files: [report, { ...photo, thumbnailUrl: null }] });
     const [first, replaced] = downloads.files();
     expect(first).toBe(kept);
     expect(first.selected).toBe(false);
@@ -167,7 +335,6 @@ describe('downloadSignal', () => {
   });
 
   it('downloads three files at a time by default and saves in response order', () => {
-    const { picker } = mockDownloadFolder();
     loadFiles(batchFiles);
     const [first, second, third, fourth, fifth, ignored] = batchFiles;
     expect(downloads.activeAction()).toBeNull();
@@ -175,7 +342,6 @@ describe('downloadSignal', () => {
     downloads.downloadAll();
     downloads.downloadAll('sequential');
     expect(downloads.activeAction()).toBe('async');
-    expect(picker).not.toHaveBeenCalled();
     const active = http.match(() => true);
     expect(active.map((request) => request.request.url)).toEqual(
       [first, second, third].map((file) => `${listUrl}/${file.uuid}`),
@@ -242,7 +408,7 @@ describe('downloadSignal', () => {
     expect(downloads.queuing()).toBe(true);
     expect(browser.saved).toHaveLength(6);
     downloads.changeUuid('another');
-    http.expectOne('/api/v2/download/another').flush({ files: [] });
+    http.expectOne('/api/v2/download/another').flush({ receipts: false, files: [] });
     vi.advanceTimersByTime(2_000);
     expect(browser.saved).toHaveLength(6);
     expect(downloads.queuing()).toBe(false);
@@ -268,133 +434,13 @@ describe('downloadSignal', () => {
     http.expectNone(() => true);
   });
 
-  it('picks one folder per batch and waits for each file to close before requesting the next', async () => {
-    vi.useFakeTimers({ now: new Date().setMilliseconds(875) });
-    const { picker, files, close } = mockDownloadFolder();
-    const original = new Blob(['original']);
-    files.set('image.png', original);
-    let finish!: () => void;
-    close.mockReturnValueOnce(new Promise<void>((resolve) => {
-      finish = resolve;
-    }));
-    loadFiles();
-    downloads.downloadAll('sequential');
-    downloads.downloadAll();
-    expect(picker).toHaveBeenCalledExactlyOnceWith({ mode: 'readwrite' });
-    expect(downloads.queuing()).toBe(true);
-    http.expectNone(() => true);
-    await vi.advanceTimersByTimeAsync(0);
-    const first = new Blob(['photo']);
-    http.expectOne(`${listUrl}/${photo.uuid}`).flush(first, {
-      headers: { 'Content-Disposition': 'attachment; filename="image.png"' },
-    });
-    await vi.advanceTimersByTimeAsync(5_000);
-    expect(close).toHaveBeenCalledOnce();
-    expect(downloads.downloadedCount()).toBe(0);
-    expect(downloads.files()[0].status()).toBe('active');
-    http.expectNone(() => true);
-
-    finish();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(downloads.downloadedCount()).toBe(1);
-    expect(files.get('image.png')).toBe(original);
-    expect(files.get('image (1).png')).toBe(first);
-    const second = new Blob([]);
-    http.expectOne(`${listUrl}/${report.uuid}`).flush(second);
-    await vi.advanceTimersByTimeAsync(124);
-    expect(files.has(report.filename)).toBe(false);
-    expect(downloads.downloadedCount()).toBe(1);
-    await vi.advanceTimersByTimeAsync(1);
-    expect(files.get(report.filename)).toBe(second);
-    expect(downloads.downloadedCount()).toBe(2);
-    expect(downloads.queuing()).toBe(false);
-    expect(browser.saved).toEqual([]);
-    expect(browser.create).not.toHaveBeenCalled();
-
-    picker.mockRejectedValueOnce(new DOMException('Cancelled', 'AbortError'));
-    downloads.downloadAll('sequential', 'repeat');
-    await vi.advanceTimersByTimeAsync(0);
-    expect(picker).toHaveBeenCalledTimes(2);
-    expect(downloads.downloadedCount()).toBe(2);
-    expect(downloads.queuing()).toBe(false);
-    expect(downloads.folderError()).toBeNull();
-    http.expectNone(() => true);
-  });
-
-  it('keeps remote names inside the folder and avoids existing files and directories', async () => {
-    vi.useFakeTimers();
-    const { files, folder } = mockDownloadFolder();
-    const empty = new Blob([]);
-    files.set('photo (1).png', empty);
-    vi.spyOn(folder, 'getFileHandle').mockRejectedValueOnce(
-      new DOMException('Directory exists', 'TypeMismatchError'),
-    );
-    const entries = [photo, { ...report, filename: '../path\\name?.pdf' }, {
-      ...batchFiles[0], filename: 'CON.txt',
-    }];
-    loadFiles(entries);
-    downloads.downloadAll('sequential');
-    for (const file of entries) {
-      await vi.advanceTimersByTimeAsync(1_000);
-      http.expectOne(`${listUrl}/${file.uuid}`).flush(new Blob(['content']));
-    }
-    await vi.advanceTimersByTimeAsync(1_000);
-    expect(files.get('photo (1).png')).toBe(empty);
-    expect([...files.keys()]).toEqual([
-      'photo (1).png', 'photo (2).png', '.._path_name_.pdf', '_CON.txt',
-    ]);
-    expect(downloads.downloadedCount()).toBe(3);
-  });
-
-  it('uses a browser download for a single remaining file even if a picker is available', () => {
-    const { picker } = mockDownloadFolder();
+  it('dispatches the remaining file in a sequential batch without another prompt', () => {
     loadFiles();
     downloads.download(downloads.files()[0]);
-    http.expectOne(`${listUrl}/${photo.uuid}`).flush(new Blob(['image']));
+    http.expectOne(originalUrl).flush(new Blob(['image']));
     downloads.downloadAll('sequential');
-    http.expectOne(`${listUrl}/${report.uuid}`).flush(new Blob(['report']));
-    expect(picker).not.toHaveBeenCalled();
+    http.expectOne(listUrl + '/' + report.uuid).flush(new Blob(['report']));
     expect(browser.names).toEqual([photo.filename, report.filename]);
-  });
-
-  it('ignores the old folder picker if the user changes transfers', async () => {
-    vi.useFakeTimers();
-    const { picker, write } = mockDownloadFolder();
-    loadFiles();
-    downloads.downloadAll('sequential');
-    expect(picker).toHaveBeenCalledOnce();
-    downloads.changeUuid('another');
-    http.expectOne('/api/v2/download/another').flush({ files: [report] });
-    await vi.advanceTimersByTimeAsync(0);
-    expect(downloads.queuing()).toBe(false);
-    expect(downloads.files()).toHaveLength(1);
-    expect(write).not.toHaveBeenCalled();
-    http.expectNone(() => true);
-  });
-
-  it('cleans up failed folder writes, promotes the failure and continues in batch order', async () => {
-    vi.useFakeTimers();
-    const { files, close, abort } = mockDownloadFolder();
-    const [first, second, third] = batchFiles;
-    loadFiles([first, second, third]);
-    downloads.downloadAll('sequential');
-    await vi.advanceTimersByTimeAsync(0);
-    http.expectOne(`${listUrl}/${first.uuid}`).flush(new Blob(['first']));
-    await vi.advanceTimersByTimeAsync(1_000);
-    const full = new DOMException('Disk full', 'QuotaExceededError');
-    close.mockRejectedValueOnce(full).mockRejectedValueOnce(full);
-    http.expectOne(`${listUrl}/${second.uuid}`).flush(new Blob(['second']));
-    await vi.advanceTimersByTimeAsync(0);
-    http.expectNone(`${listUrl}/${second.uuid}`);
-    expect(abort).toHaveBeenCalledTimes(2);
-    expect(downloads.files()[0].uuid).toBe(second.uuid);
-    expect(downloads.files()[0].status()).toBe('failed');
-    http.expectOne(`${listUrl}/${third.uuid}`).flush(new Blob(['third']));
-    await vi.advanceTimersByTimeAsync(0);
-    expect([...files.keys()]).toEqual([first.filename, third.filename]);
-    expect(downloads.downloadedCount()).toBe(2);
-    expect(downloads.failedCount()).toBe(1);
-    expect(browser.saved).toEqual([]);
   });
 
   it('updates rows sharing a deadline together and preserves later selections', () => {
@@ -468,7 +514,7 @@ describe('downloadSignal', () => {
     expect(downloads.error()).toBeNull();
     const request = http.expectOne(listUrl);
     expect(request.request.method).toBe('GET');
-    request.flush({ files: [report, photo] });
+    request.flush({ receipts: false, files: [report, photo] });
 
     expect(downloads.files().map((file) => file.filename)).toEqual([
       report.filename,
@@ -496,7 +542,7 @@ describe('downloadSignal', () => {
     { baseUrl: 'https://files.example.test/api/', prefix: 'https://files.example.test/api' },
   ])('resolves thumbnails through the configured API mount: $baseUrl', ({ baseUrl, prefix }) => {
     createDownloads(baseUrl);
-    http.expectOne(`${prefix}/download/group%2Fone`).flush({ files: [photo, report] });
+    http.expectOne(`${prefix}/download/group%2Fone`).flush({ receipts: false, files: [photo, report] });
 
     expect(downloads.files()[0].thumbnailSrc()).toBe(`${prefix}${photo.thumbnailUrl}`);
     expect(downloads.files()[0].thumbnailLargeSrc).toBe(`${prefix}${photo.thumbnailLargeUrl}`);
@@ -707,7 +753,7 @@ describe('downloadSignal', () => {
     downloads.load();
     expect(downloads.loading()).toBe(true);
     expect(downloads.error()).toBeNull();
-    http.expectOne(listUrl).flush({ files: [photo] });
+    http.expectOne(listUrl).flush({ receipts: false, files: [photo] });
     expect(downloads.files()).toHaveLength(1);
     expect(downloads.loading()).toBe(false);
 
@@ -719,13 +765,13 @@ describe('downloadSignal', () => {
 
   it('recovers from an unusable response without leaving the list loading', () => {
     createDownloads();
-    http.expectOne(listUrl).flush({ files: [photo, photo] });
+    http.expectOne(listUrl).flush({ receipts: false, files: [photo, photo] });
     expect(downloads.loading()).toBe(false);
     expect(downloads.files()).toEqual([]);
     expect(downloads.error()).toBeTruthy();
 
     downloads.load();
-    http.expectOne(listUrl).flush({ files: [photo, report] });
+    http.expectOne(listUrl).flush({ receipts: false, files: [photo, report] });
     expect(downloads.error()).toBeNull();
     expect(downloads.selectedCount()).toBe(2);
   });
@@ -792,7 +838,7 @@ describe('downloadSignal', () => {
     downloads.changeUuid('another');
     expect(active.cancelled).toBe(true);
     const next = '/api/v2/download/another';
-    http.expectOne(next).flush({ files: [batchFiles[0]] });
+    http.expectOne(next).flush({ receipts: false, files: [batchFiles[0]] });
     downloads.downloadAll();
     http.expectOne(`${next}/${batchFiles[0].uuid}`).flush(new Blob(['new']));
     vi.advanceTimersByTime(2_000);
