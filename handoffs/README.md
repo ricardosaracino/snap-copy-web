@@ -23,6 +23,7 @@ Keep the current Angular components, signals and shared providers wherever possi
 | [Live gallery](live-gallery.md)               | Partial     | Refresh the visible download list without rebuilding the current batch.             | LG   |
 | [Snap Paste](snap-paste.md)                   | Planned     | Paste a screenshot, URL or text into the existing file review flow.                 | SP   |
 | [Strip metadata](strip-metadata.md)           | Planned     | Remove tested image metadata locally before uploading or encrypting.                | SM   |
+| [Sender recovery](sender-recovery.md)         | Planned     | Recover private sender status with a one-time code.                                 | RCV  |
 | [Transfer receipts](transfer-receipts.md)     | Planned     | Show useful per-file delivery status without claiming an unverified browser save.   | TR   |
 | [Burn after download](burn-after-download.md) | Planned     | Offer burn only for supported transfers with a confirmable destination.             | BA   |
 | [Snap Copy Live](snap-copy-live.md)           | Planned     | Pair two visible browser sessions and send several reviewed batches.                | PL   |

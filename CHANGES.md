@@ -4,6 +4,7 @@
 
 ### Technical Changes
 
+- Document [sender recovery](handoffs/sender-recovery.md), per-file receipts and burn after a confirmed save.
 - Clarify Git permissions and track each handoff in the [status index](handoffs/README.md).
 - Align README navigation and privacy formatting. Add [agent instructions](AGENTS.md#start-here) for routing, transfer events and policy rendering.
 
