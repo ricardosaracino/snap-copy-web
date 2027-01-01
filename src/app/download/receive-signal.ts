@@ -12,11 +12,11 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
-import { finalize, interval, Subscription, timer } from 'rxjs';
+import { finalize, Subscription, timer } from 'rxjs';
 import { ReceiveApi } from '../api/receive-api';
 import { TransferApi } from '../api/transfer-api';
 import { canUseUploadLink, receiveAccessEnded } from '../transfer/receive-access';
-import { TransferEvents } from '../transfer/transfer-events';
+import { isDisconnected, TransferEvents } from '../transfer/transfer-events';
 import type { DownloadSignal } from './download-signal';
 
 export function receiveSignal(downloads: DownloadSignal) {
@@ -251,9 +251,9 @@ function receiveFiles(api: ReceiveApi, downloads: DownloadSignal) {
       return;
     }
 
-    const fallback = interval(5000).subscribe(() => {
+    const fallback = events.pollWhileVisible('receive').subscribe(() => {
 
-      if (!document.hidden && canRefresh()) {
+      if (canRefresh()) {
         refresh();
       }
     });
@@ -266,9 +266,11 @@ function receiveFiles(api: ReceiveApi, downloads: DownloadSignal) {
     const changes = events.watch({ kind: 'receive', id: uuid, mode: api.mode, writeToken });
 
     lifetime.add(
-      changes.subscribe(({ type }) => {
+      changes.subscribe((event) => {
 
-        offline.set(type === 'offline' || type === 'reconnecting');
+        const { type } = event;
+
+        offline.set(isDisconnected(event));
 
         if (type === 'ended' && !stopping()) {
           remoteClose();

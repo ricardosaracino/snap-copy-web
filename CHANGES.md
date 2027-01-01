@@ -20,6 +20,8 @@
 
 ### Fixed
 
+- Finish each sender status request before checking for newer receipts. Stop pending checks when access ends.
+- Pause fallback checks in hidden tabs and keep their schedule through repeated reconnect attempts.
 - Correct the refresh instructions in About and the public guide. Explain how to reopen a sender link and which uploads must be selected again.
 
 ### Removed
@@ -38,6 +40,7 @@
 
 ### Technical Changes
 
+- Separate the shared WebSocket transport, event validation and subscription management. Ignore change events for a different subscription kind.
 - Clarify Git permissions and track each handoff in the [status index](handoffs/README.md).
 - Align README navigation and privacy formatting. Add [agent instructions](AGENTS.md#start-here) for routing, transfer events and policy rendering.
 - Synchronize the application and lockfile versions at 2.2.0.

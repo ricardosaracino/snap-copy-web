@@ -19,7 +19,7 @@ Keep the current Angular components, signals and shared providers wherever possi
 | Handoff                                       | Status      | Outcome                                                                             | Test |
 | --------------------------------------------- | ----------- | ----------------------------------------------------------------------------------- | ---- |
 | [File UUIDs](file-uuids.md)                   | Implemented | Use file UUIDs for requests, gallery rows and deletion.                             | DB   |
-| [Shared WebSockets](websockets.md)            | Partial     | Refresh listings and receipts in the background and retry HTTP when offline.        | WS   |
+| [Shared WebSockets](websockets.md)            | Partial     | Share one socket, group updates and pause fallback checks in hidden tabs.           | WS   |
 | [Reverse Copy](reverse-copy.md)               | Partial     | Let a PC receive files from a phone using the existing upload and download screens. | RC   |
 | [Live gallery](live-gallery.md)               | Partial     | Refresh shared and received files by UUID. Versioned snapshots remain proposed.     | LG   |
 | [Snap Paste](snap-paste.md)                   | Planned     | Paste a screenshot, URL or text into the existing file review flow.                 | SP   |

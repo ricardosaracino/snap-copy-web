@@ -4,7 +4,8 @@ import { PLATFORM_ID } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { API_BASE_URL } from '../api/api-base-url';
 import { EventScope } from '../api/event-ticket-api';
-import { TransferEvent, TransferEvents } from './transfer-events';
+import { TransferEvent } from './transfer-event-protocol';
+import { TransferEvents } from './transfer-events';
 
 class TestSocket {
   static readonly OPEN = 1;
@@ -139,6 +140,29 @@ describe('TransferEvents', () => {
     expect(socket.readyState).toBe(TestSocket.OPEN);
     other.unsubscribe();
     expect(socket.readyState).toBe(3);
+  });
+
+  it('keeps listing and receipt events isolated on the same transfer', () => {
+    const { id, mode } = scope;
+    watch({ kind: 'transfer', id, mode });
+    expect(issue().headers.has('Authorization')).toBe(false);
+    const receiptToken = 'b'.repeat(43);
+    watch({ kind: 'receipt', id, mode, receiptToken });
+    expect(issue('r'.repeat(43)).headers.get('Authorization')).toBe('Bearer ' + receiptToken);
+    const [socket] = TestSocket.instances;
+    socket.open();
+    const [listing, receipt] = socket.sent;
+    socket.receive('subscribed', 0, listing.sub);
+    socket.receive('subscribed', 0, receipt.sub);
+    socket.receive('receipt.changed', 20, listing.sub);
+    socket.receive('transfer.changed', 20, receipt.sub);
+    socket.receive('transfer.changed', 1, listing.sub);
+    socket.receive('receipt.changed', 2, receipt.sub);
+    vi.advanceTimersByTime(200);
+    expect(received.slice(2)).toEqual([
+      { type: 'changed', revision: 1, epoch: 'epoch' },
+      { type: 'changed', revision: 2, epoch: 'epoch' },
+    ]);
   });
 
   it('coalesces duplicate and out-of-order changes and stops on scope expiry', () => {
@@ -324,6 +348,62 @@ describe('TransferEvents', () => {
     expect(received.at(-1)?.type).toBe('snapshot');
     current.disconnect(false);
     expect(received.at(-1)?.type).toBe('reconnecting');
+  });
+
+  it('keeps a single polling schedule through retries and stops it on resubscription', () => {
+    http = TestBed.inject(HttpTestingController);
+    const refresh = vi.fn();
+    const { id, mode } = scope;
+    const changes = TestBed.inject(TransferEvents)
+      .refreshes({ kind: 'transfer', id, mode })
+      .subscribe(refresh);
+    issue();
+    TestSocket.instances[0].disconnect(false);
+    vi.advanceTimersByTime(1500);
+    issue();
+    TestSocket.instances[1].disconnect(false);
+    vi.advanceTimersByTime(3499);
+    expect(refresh).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    issue();
+    const socket = TestSocket.instances[2];
+    socket.open();
+    socket.receive('subscribed', 1);
+    vi.advanceTimersByTime(30000);
+    expect(refresh).toHaveBeenCalledTimes(2);
+    socket.receive('scope.ended', 2);
+    expect(refresh).toHaveBeenCalledTimes(3);
+    expect(changes.closed).toBe(true);
+  });
+
+  it('pauses fallback polling in hidden tabs and cancels it with the last watcher', () => {
+    http = TestBed.inject(HttpTestingController);
+    vi.stubGlobal('WebSocket', undefined);
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    const refresh = vi.fn();
+    const changes = TestBed.inject(TransferEvents)
+      .refreshes({ kind: 'receipt', id: scope.id, mode: 'standard', receiptToken: 'r'.repeat(43) })
+      .subscribe(refresh);
+    vi.advanceTimersByTime(30000);
+    expect(refresh).not.toHaveBeenCalled();
+    hidden.mockReturnValue(false);
+    document.dispatchEvent(new Event('visibilitychange'));
+    vi.advanceTimersByTime(19999);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(1);
+    expect(refresh).toHaveBeenCalledTimes(2);
+    hidden.mockReturnValue(true);
+    document.dispatchEvent(new Event('visibilitychange'));
+    vi.advanceTimersByTime(30000);
+    expect(refresh).toHaveBeenCalledTimes(2);
+    hidden.mockReturnValue(false);
+    document.dispatchEvent(new Event('visibilitychange'));
+    vi.advanceTimersByTime(5000);
+    expect(refresh).toHaveBeenCalledTimes(3);
+    changes.unsubscribe();
+    vi.advanceTimersByTime(30000);
+    expect(refresh).toHaveBeenCalledTimes(3);
   });
 
   it('discards expired tickets, observes Retry-After and stops on permission loss', () => {

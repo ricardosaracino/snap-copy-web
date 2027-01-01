@@ -182,7 +182,9 @@ flowchart TD
   receive -->|Listing updates| events
   events --> tickets[EventTicketApi]
   tickets -->|POST /api/v2/event-tickets| backend
-  backend -->|WebSocket /api/v2/events| events
+  events -->|Subscribe with ticket| socket[TransferSocket]
+  backend <-->|WebSocket /api/v2/events| socket
+  socket -->|Scoped events| events
   Download --> receive[downloadSignal]
   incoming -->|Open or refresh received files| receive
   Upload -->|Download link from transfer UUID and mode| share[ShareDialog]
@@ -309,11 +311,16 @@ private upload link and does not offer sender recovery or burn.
   recipient cancels a save prompt after the request, the server copy can already be gone.
   Burn cannot remove copies that recipients already have.
 
-The [event client](src/app/transfer/transfer-events.ts) subscribes to listing changes and
-private receipt changes using separate tickets. It refreshes from HTTP after reconnecting
-and when returning to a visible tab. If the socket is unavailable, Web requests an HTTP
-snapshot after five seconds and then every 15 seconds while reconnecting. File bytes and
-credentials stay out of change events.
+[TransferEvents](src/app/transfer/transfer-events.ts) uses separate tickets for public listings
+and private sender receipts. [TransferSocket](src/app/transfer/transfer-socket.ts) shares one
+connection per browser app. The [event protocol](src/app/transfer/transfer-event-protocol.ts)
+checks the subscription kind, epoch and revision and groups changes over 200 ms. Each change
+batch prompts an HTTP snapshot. If more changes arrive during a request, Web finishes it
+and checks once more. File bytes and credentials stay out of change events.
+
+Hidden tabs release their subscriptions and pause automatic checks. On return or reconnect,
+each subscription requests a fresh snapshot. While disconnected, a visible page checks after
+five seconds and then every 15 seconds. Connection retries keep the same polling schedule.
 
 ### Reverse Copy
 

@@ -126,13 +126,60 @@ describe('Upload', () => {
     expect(element.textContent).toContain('Could not change burn settings.');
   });
 
-  it('removes multiple burned files in one update without moving the remaining row', async () => {
-    const changes = new Subject<number>();
+  function receiptChanges() {
+    const changes = new Subject<void>();
     vi.spyOn(TestBed.inject(TransferEvents), 'refreshes').mockReturnValue(changes);
+    return changes;
+  }
+
+  it('finishes in-flight receipt checks and queues just one more for a burst of changes', async () => {
+    const changes = receiptChanges();
+    select(new File(['a'], 'first.txt'));
+    const file = flushUpload(http.expectOne('/api/v2/upload/' + uuid));
+    await fixture.whenStable();
+    const url = '/api/v2/transfer/' + uuid + '/status';
+    const { expiresAt } = senderGrant();
+    changes.next();
+    const first = http.expectOne(url);
+    changes.next();
+    changes.next();
+    changes.next();
+    http.expectNone(url);
+    expect(first.cancelled).toBe(false);
+    first.flush({ expiresAt, files: [file], receipts: [] });
+    const last = http.expectOne(url);
+    last.flush({
+      expiresAt,
+      files: [file],
+      receipts: [{ uuid: file.uuid, savedAt: expiresAt, burned: false }],
+    });
+    await fixture.whenStable();
+    expectFileStatus('first.txt', 'Transferred', 'text-green-400');
+    http.expectNone(url);
+  });
+
+  it('keeps queued changes on temporary failure and drops them when leaving the upload', async () => {
+    const changes = receiptChanges();
+    await uploadSelections('first.txt');
+    const url = '/api/v2/transfer/' + uuid + '/status';
+    changes.next();
+    const first = http.expectOne(url);
+    changes.next();
+    first.flush(null, { status: 503, statusText: 'Unavailable' });
+    const retry = http.expectOne(url);
+    changes.next();
+    fixture.destroy();
+    expect(retry.cancelled).toBe(true);
+    changes.next();
+    http.expectNone(url);
+  });
+
+  it('removes multiple burned files in one update without moving the remaining row', async () => {
+    const changes = receiptChanges();
     const [first, middle, last] = await uploadSelections('first.txt', 'middle.txt', 'last.txt');
     const { expiresAt } = senderGrant();
     vi.useFakeTimers();
-    changes.next(1);
+    changes.next();
     http.expectOne('/api/v2/transfer/' + uuid + '/status').flush({
       expiresAt,
       files: [{ uuid: middle, filename: 'middle.txt', burn: false, size: 1, expiresAt, thumbnailUrl: null, thumbnailLargeUrl: null }],
@@ -152,8 +199,7 @@ describe('Upload', () => {
   });
 
   it('puts only the rotating token in the sender fragment and removes consumed files once', async () => {
-    const changes = new Subject<number>();
-    vi.spyOn(TestBed.inject(TransferEvents), 'refreshes').mockReturnValue(changes);
+    const changes = receiptChanges();
     const { recoveryToken, expiresAt } = senderGrant();
     const file = new File(['a'], 'sample.txt');
     select(file);
@@ -167,8 +213,8 @@ describe('Upload', () => {
     expect(update.request.body).toEqual({ fileUuids: [row.uuid], enabled: true });
     update.flush(null);
     vi.useFakeTimers();
-    for (const index of [1, 2]) {
-      changes.next(index);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      changes.next();
       const status = http.expectOne('/api/v2/transfer/' + uuid + '/status');
       expect(status.request.headers.get('Authorization')).toBe('Bearer ' + 'b'.repeat(43));
       status.flush({ files: [], expiresAt, receipts: [{ uuid: row.uuid, burned: true, savedAt: expiresAt }] });
@@ -187,8 +233,12 @@ describe('Upload', () => {
     vi.useRealTimers();
     expect(element.textContent).not.toContain(uuid);
     expect(element.textContent).not.toContain('Recovery details');
-    changes.next(3);
-    http.expectOne('/api/v2/transfer/' + uuid + '/status').flush(null, { status: 401, statusText: 'Unauthorized' });
+    changes.next();
+    const revoked = http.expectOne('/api/v2/transfer/' + uuid + '/status');
+    changes.next();
+    revoked.flush(null, { status: 401, statusText: 'Unauthorized' });
+    changes.next();
+    http.expectNone('/api/v2/transfer/' + uuid + '/status');
     await fixture.whenStable();
     expect(document.body.textContent).not.toContain(recoveryToken);
     expect(element.textContent).toContain('Sender status is unavailable.');

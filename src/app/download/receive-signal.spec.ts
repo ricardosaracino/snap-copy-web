@@ -13,7 +13,8 @@ import { appConfig } from '../app.config';
 import { mockClipboard } from '../dialogs/test/dialog';
 import { encryptedSize } from '../secure/secure-types';
 import { TestWorker } from '../secure/test/worker';
-import { TransferEvent, TransferEvents } from '../transfer/transfer-events';
+import { TransferEvent } from '../transfer/transfer-event-protocol';
+import { TransferEvents } from '../transfer/transfer-events';
 import { mockBrowserDownloads } from './test/browser-download';
 
 describe.each(['standard', 'secure'])('Reverse Copy in %s mode', (mode) => {
@@ -603,6 +604,12 @@ describe.each(['standard', 'secure'])('Reverse Copy in %s mode', (mode) => {
     expect(card.textContent).not.toContain('Live updates are unavailable.');
     expect(Array.from(card.querySelectorAll('button'), (button) => button.textContent.trim()))
       .toEqual(['Cancel', 'Copy link']);
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    document.dispatchEvent(new Event('visibilitychange'));
+    vi.advanceTimersByTime(10000);
+    http.expectNone(() => true);
+    hidden.mockReturnValue(false);
+    document.dispatchEvent(new Event('visibilitychange'));
     vi.advanceTimersByTime(5000);
     const check = request();
     vi.advanceTimersByTime(5000);

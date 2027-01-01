@@ -5,7 +5,8 @@
 - Enter your original Secure Copy key to unlock your files again.
 - See available thumbnails again after refreshing the upload page.
 - Download files through your browser without granting Snap Copy folder access.
-- See which files the recipient’s browser has started downloading.
+- See which files the recipient’s browser has started downloading, even when several downloads start together.
+- Catch up on live changes when you return to the tab.
 - See Burned or Deleted in red for one second before a file leaves the list.
 - Keep the flame visible when burn settings are locked.
 - See the message at the top of the list when there are no files to download.

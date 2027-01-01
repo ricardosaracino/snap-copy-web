@@ -7,6 +7,7 @@ import {
   concatMap,
   defer,
   EMPTY,
+  filter,
   from,
   map,
   Observable,
@@ -533,6 +534,9 @@ export function uploadSignal(uuid?: string) {
 
     const events = injector.get(TransferEvents);
 
+    // Keep one request in flight and at most one follow-up for changes during that request.
+    let queued = false;
+
     const updates = events
       .refreshes({
         kind: 'receipt',
@@ -541,29 +545,38 @@ export function uploadSignal(uuid?: string) {
         receiptToken: grant.receiptToken,
       })
       .pipe(
-        switchMap(() =>
-          api.senderStatus(id, grant.receiptToken).pipe(
-            catchError((failure: unknown) => {
+        filter(() => !queued),
+        tap(() => {
 
-              if (receiveAccessEnded(failure)) {
-                statusRevoked.set(true);
-              }
+          queued = true;
+        }),
+        concatMap(() => {
+
+          queued = false;
+
+          return api.senderStatus(id, grant.receiptToken).pipe(
+            catchError((failure: unknown) => {
 
               statusUnavailable.set(true);
 
+              if (receiveAccessEnded(failure)) {
+                throw failure;
+              }
+
               return EMPTY;
             }),
-          ),
-        ),
+          );
+        }),
         takeUntil(cancel),
       )
-      .subscribe((snapshot) => {
+      .subscribe({
+        next: (snapshot) => {
 
-        if (currentUuid() !== id) {
-          return;
-        }
-
-        applyReceipts(snapshot);
+          if (currentUuid() === id) {
+            applyReceipts(snapshot);
+          }
+        },
+        error: () => statusRevoked.set(true),
       });
 
     onCleanup(() => updates.unsubscribe());

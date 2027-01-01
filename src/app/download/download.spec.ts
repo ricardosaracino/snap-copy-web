@@ -45,13 +45,13 @@ describe('Download', () => {
   let element: HTMLElement;
   let http: HttpTestingController;
   let browser: ReturnType<typeof mockBrowserDownloads>;
-  let updates: Subject<number>;
+  let updates: Subject<void>;
 
   beforeEach(async () => {
     const paramMap = convertToParamMap({ uuid: 'shared-group' });
     vi.mocked(NoSleepApp).mockClear();
     browser = mockBrowserDownloads();
-    updates = new Subject<number>();
+    updates = new Subject<void>();
     await TestBed.configureTestingModule({
       imports: [Download],
       providers: [
@@ -199,7 +199,7 @@ describe('Download', () => {
     expect(downloadButton(report.filename).disabled).toBe(false);
     expect(element.textContent).toContain('1 expired');
     expect(element.textContent).not.toContain('1 ignored');
-    updates.next(1);
+    updates.next();
     fixture.detectChanges();
     http.expectOne(listUrl).flush({ receipts: true, files: [report] });
     fixture.detectChanges();
@@ -905,7 +905,7 @@ describe('Download', () => {
     await showFiles();
     vi.useFakeTimers();
     selectionCheckbox(photo.filename).click();
-    updates.next(1);
+    updates.next();
     fixture.detectChanges();
     http.expectOne(listUrl).flush({ receipts: true, files: [report] });
     fixture.detectChanges();
@@ -918,7 +918,7 @@ describe('Download', () => {
     expect(element.textContent).not.toContain('ignored');
 
     vi.advanceTimersByTime(500);
-    updates.next(2);
+    updates.next();
     fixture.detectChanges();
     http.expectOne(listUrl).flush({ receipts: true, files: [] });
     fixture.detectChanges();
@@ -938,7 +938,7 @@ describe('Download', () => {
 
   it('updates the flame in the background without showing download progress or blocking selection', async () => {
     await showFiles();
-    updates.next(1);
+    updates.next();
     await fixture.whenStable();
     const refresh = http.expectOne(listUrl);
     expect(element.querySelector('[role="progressbar"]')).toBeNull();
@@ -953,7 +953,7 @@ describe('Download', () => {
 
   it('does not replace a running download with a stale live listing', async () => {
     await showFiles();
-    updates.next(1);
+    updates.next();
     await fixture.whenStable();
     const refresh = http.expectOne(listUrl);
     downloadButton(photo.filename).click();
