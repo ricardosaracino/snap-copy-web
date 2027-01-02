@@ -8,6 +8,9 @@
 
 ### Fixed
 
+- Load both header menus on first use. Keep their buttons immediately available and render dialogs and key prompts directly.
+- Reject invalid download addresses before opening a key prompt or contacting the API. Require UUID v4 file IDs.
+
 - Point the Android download at the current repository and refresh the desktop and mobile screenshots.
 - Scope the upload test UUID generator to its own Angular test fixture.
 - Render dialogs and Secure Copy prompts directly. Recheck expired event tickets, ignore stale end events and preserve cancellation for queued uploads and downloads.

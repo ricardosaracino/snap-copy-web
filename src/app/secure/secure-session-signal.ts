@@ -48,6 +48,13 @@ export function secureSessionSignal(api: SecureApi, uuid: () => string) {
 
       phase.set('unlocking');
 
+      subscriber.add(() => {
+
+        if (worker === current && phase() === 'unlocking') {
+          lock();
+        }
+      });
+
       return setup(current, secret)
         .pipe(
           tap(() => {

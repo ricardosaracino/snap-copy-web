@@ -155,6 +155,10 @@ To generate a component with the local CLI, run
 
 ## Architecture
 
+Only the two header popup menus share an Angular `@defer` block. The navigation buttons
+render immediately. The first activation opens the requested menu once it loads. Dialogs
+and key prompts render directly when needed. No transfer operation uses RxJS `defer()`.
+
 The upload and download components handle file selection, dialogs and other browser interactions.
 [ShareDialog](src/app/transfer/share-dialog/share-dialog.ts) builds a download link from the
 upload page's transfer ID and sharing mode. On **Receive Files** it uses the private upload
@@ -1035,7 +1039,7 @@ browser downloads, receipts, burn and support messages. The
 
 ## License
 
-[MIT License](LICENSE) · Copyright © 2026 Ricardo Saracino
+[MIT License](LICENSE) · Copyright © 2026–2027 Ricardo Saracino
 
 Third-party dependencies retain their own licenses and copyright notices. The application license
 does not change the ownership or licensing of files uploaded through Snap Copy.

@@ -5,6 +5,7 @@ import { ActivatedRoute } from '@angular/router';
 import { Button } from '@openng/optimus-ui/button';
 import { Card } from '@openng/optimus-ui/card';
 import NoSleepApp from 'no-sleep-app';
+import { isTransferId } from '../api/api.models';
 import { FileDetails } from '../files/file-details/file-details';
 import { ShareDialog } from '../transfer/share-dialog/share-dialog';
 import { TransferConfirmationDialog } from '../transfer/transfer-confirmation-dialog/transfer-confirmation-dialog';
@@ -17,6 +18,11 @@ import { TransferStatus } from '../transfer/transfer-status/transfer-status';
 import { TransferSummary } from '../transfer/transfer-summary/transfer-summary';
 import { DownloadAction, DownloadMode, downloadSignal } from './download-signal';
 import { receiveSignal } from './receive-signal';
+
+function downloadId(value: string | null): string {
+
+  return isTransferId(value) ? value.toLowerCase() : '';
+}
 
 @Component({
   host: {
@@ -47,7 +53,9 @@ export class Download {
 
   private readonly route = inject(ActivatedRoute);
 
-  protected readonly downloads = downloadSignal(this.route.snapshot.paramMap.get('uuid') ?? '');
+  protected readonly downloads = downloadSignal(
+    downloadId(this.route.snapshot.paramMap.get('uuid')),
+  );
 
   protected readonly uuid = this.downloads.uuid;
 
@@ -68,7 +76,7 @@ export class Download {
     if (!this.receive) {
       this.route.paramMap.pipe(takeUntilDestroyed()).subscribe((params) => {
 
-        const uuid = params.get('uuid')!;
+        const uuid = downloadId(params.get('uuid'));
 
         if (this.uuid() !== uuid) {
           this.resetBatch();

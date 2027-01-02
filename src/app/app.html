@@ -26,8 +26,8 @@
     routerLink: '/secure/receive',
   },
 };
-@let modes = secure() ? secureModes : standardModes;
-@let activeMode = receiving() ? modes.receive : modes.send;
+@let modeGroup = secure() ? secureModes : standardModes;
+@let activeMode = receiving() ? modeGroup.receive : modeGroup.send;
 
 <nav
   aria-label="Main navigation"
@@ -47,8 +47,9 @@
   <div class="hidden min-w-0 flex-1 text-2xl text-balance sm:block">Welcome to Snap Copy</div>
 
   <button
-    (click)="modeMenu.toggle($event)"
-    [attr.aria-expanded]="modeMenu.visible ?? false"
+    #modeButton
+    (click)="toggleMenu('modes', modeButton, $event)"
+    [attr.aria-expanded]="modes()?.visible ?? false"
     [attr.aria-label]="activeMode.label + ', transfer options'"
     [rounded]="true"
     [text]="true"
@@ -65,8 +66,8 @@
   </button>
   <button
     #optionsButton
-    (click)="optionsMenu.toggle($event)"
-    [attr.aria-expanded]="optionsMenu.visible ?? false"
+    (click)="toggleMenu('options', optionsButton, $event)"
+    [attr.aria-expanded]="options()?.visible ?? false"
     [rounded]="true"
     [text]="true"
     aria-controls="header-options_list"
@@ -80,53 +81,55 @@
   </button>
 </nav>
 
-<p-menu
-  #modeMenu
-  [id]="'header-modes'"
-  [model]="[standardModes.send, standardModes.receive, secureModes.send, secureModes.receive]"
-  [popup]="true"
-  appendTo="body"
-  ariaLabel="Transfer options"
-  styleClass="mt-4 max-h-[calc(100dvh-5rem)] w-96 max-w-[calc(100vw-1.5rem)] overflow-y-auto max-sm:ms-3"
->
-  <ng-template #item let-item>
-    <a
-      [attr.aria-current]="item === activeMode ? 'true' : null"
-      [routerLink]="item.routerLink"
-      class="p-menu-item-link gap-3"
-      tabindex="-1"
-    >
-      <app-transfer-icon [icon]="item.icon" class="size-8 text-primary"/>
-      <span class="min-w-0">
-        <span class="block text-base font-medium">{{ item.label }}</span>
-        <span class="block text-[13px]/4.5 text-pretty text-muted-color">{{ item.description }}</span>
-      </span>
-    </a>
-  </ng-template>
-</p-menu>
+@defer (when pendingMenu()) {
+  <p-menu
+    #modeMenu
+    [id]="'header-modes'"
+    [model]="[standardModes.send, standardModes.receive, secureModes.send, secureModes.receive]"
+    [popup]="true"
+    appendTo="body"
+    ariaLabel="Transfer options"
+    styleClass="mt-4 max-h-[calc(100dvh-5rem)] w-96 max-w-[calc(100vw-1.5rem)] overflow-y-auto max-sm:ms-3"
+  >
+    <ng-template #item let-item>
+      <a
+        [attr.aria-current]="item === activeMode ? 'true' : null"
+        [routerLink]="item.routerLink"
+        class="p-menu-item-link gap-3"
+        tabindex="-1"
+      >
+        <app-transfer-icon [icon]="item.icon" class="size-8 text-primary"/>
+        <span class="min-w-0">
+          <span class="block text-base font-medium">{{ item.label }}</span>
+          <span class="block text-[13px]/4.5 text-pretty text-muted-color">{{ item.description }}</span>
+        </span>
+      </a>
+    </ng-template>
+  </p-menu>
 
-<p-menu
-  #optionsMenu
-  [id]="'header-options'"
-  [model]="[
-    { label: 'About', icon: 'pi pi-info-circle', command: () => aboutVisible.set(true) },
-    {
-      label: 'Release Notes',
-      icon: 'pi pi-history',
-      command: () => releaseNotesVisible.set(true),
-    },
-    { label: 'Privacy Policy', icon: 'pi pi-shield', command: () => privacyVisible.set(true) },
-    {
-      label: 'Support',
-      icon: 'pi pi-question-circle',
-      command: () => supportVisible.set(true),
-    },
-  ]"
-  [popup]="true"
-  [pt]="{ itemIcon: { class: 'text-primary' } }"
-  appendTo="body"
-  ariaLabel="More options"
-/>
+  <p-menu
+    #optionsMenu
+    [id]="'header-options'"
+    [model]="[
+      { label: 'About', icon: 'pi pi-info-circle', command: () => aboutVisible.set(true) },
+      {
+        label: 'Release Notes',
+        icon: 'pi pi-history',
+        command: () => releaseNotesVisible.set(true),
+      },
+      { label: 'Privacy Policy', icon: 'pi pi-shield', command: () => privacyVisible.set(true) },
+      {
+        label: 'Support',
+        icon: 'pi pi-question-circle',
+        command: () => supportVisible.set(true),
+      },
+    ]"
+    [popup]="true"
+    [pt]="{ itemIcon: { class: 'text-primary' } }"
+    appendTo="body"
+    ariaLabel="More options"
+  />
+}
 
 <main class="min-h-0 flex-1 overflow-y-auto">
   <router-outlet/>

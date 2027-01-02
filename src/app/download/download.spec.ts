@@ -22,15 +22,15 @@ vi.mock('no-sleep-app', () => ({
 }));
 
 describe('Download', () => {
-  const listUrl = '/api/v2/download/shared-group';
+  const listUrl = '/api/v2/download/00000000-0000-4000-8000-000000000001';
   const photo: FileResponse = {
     uuid: fileUuid(1),
     filename: 'photo.png',
     burn: false,
     size: 16384,
     expiresAt: new Date(Date.now() + 1_800_000).toISOString(),
-    thumbnailUrl: '/thumbnail/shared-group/' + fileUuid(1),
-    thumbnailLargeUrl: '/thumbnail/large/shared-group/' + fileUuid(1),
+    thumbnailUrl: '/thumbnail/00000000-0000-4000-8000-000000000001/' + fileUuid(1),
+    thumbnailLargeUrl: '/thumbnail/large/00000000-0000-4000-8000-000000000001/' + fileUuid(1),
   };
   const report: FileResponse = {
     uuid: fileUuid(2),
@@ -48,7 +48,7 @@ describe('Download', () => {
   let updates: Subject<void>;
 
   beforeEach(async () => {
-    const paramMap = convertToParamMap({ uuid: 'shared-group' });
+    const paramMap = convertToParamMap({ uuid: '00000000-0000-4000-8000-000000000001' });
     vi.mocked(NoSleepApp).mockClear();
     browser = mockBrowserDownloads();
     updates = new Subject<void>();
@@ -100,7 +100,7 @@ describe('Download', () => {
 
   function confirmDownload(file: FileResponse, token: string) {
     const confirm = http.expectOne({
-      method: 'POST', url: '/api/v2/transfer/shared-group/claim/' + file.uuid + '/confirm',
+      method: 'POST', url: '/api/v2/transfer/00000000-0000-4000-8000-000000000001/claim/' + file.uuid + '/confirm',
     });
     expect(confirm.request.headers.get('X-Snap-Copy-Claim')).toBe(token);
     confirm.flush({ burned: file.burn });
@@ -151,7 +151,7 @@ describe('Download', () => {
     vi.setSystemTime(Date.now() + 6000);
     document.dispatchEvent(new Event('visibilitychange'));
     document.dispatchEvent(new Event('visibilitychange'));
-    const check = http.expectOne({ method: 'HEAD', url: '/api/v2/transfer/shared-group' });
+    const check = http.expectOne({ method: 'HEAD', url: '/api/v2/transfer/00000000-0000-4000-8000-000000000001' });
     expect(check.request.headers.has('Authorization')).toBe(false);
     check.flush(null, { status: 404, statusText: 'Expired' });
     fixture.detectChanges();
@@ -170,7 +170,7 @@ describe('Download', () => {
       headers: { 'Transfer-Expires-At': new Date(Date.now() + 5000).toISOString() },
     });
     vi.advanceTimersByTime(5000);
-    http.expectOne({ method: 'HEAD', url: '/api/v2/transfer/shared-group' })
+    http.expectOne({ method: 'HEAD', url: '/api/v2/transfer/00000000-0000-4000-8000-000000000001' })
       .flush(null, { status: 503, statusText: 'Unavailable' });
     fixture.detectChanges();
     expect(element.textContent).toContain('Could not verify access to this transfer.');

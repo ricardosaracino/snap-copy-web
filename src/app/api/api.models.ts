@@ -1,4 +1,4 @@
-import { MAX, NIL, validate } from 'uuid';
+import { validate } from 'uuid';
 import type { SecureManifest } from '../secure/secure-types';
 
 /** Write tokens and event tickets use the same unpadded Base64URL format. */
@@ -86,7 +86,7 @@ export function readFileUuid(value: unknown): string {
 
   const uuid = typeof value === 'string' ? value.toLowerCase() : '';
 
-  if (!validate(uuid) || uuid === NIL || uuid === MAX) {
+  if (!isTransferId(uuid)) {
     throw new Error('Invalid file UUID.');
   }
 

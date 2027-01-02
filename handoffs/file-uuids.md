@@ -1,6 +1,6 @@
 # File UUIDs for Snap Copy Web
 
-[Web handoffs](README.md) · [File contract](https://github.com/ricardosaracino/snap-copy-proposal/blob/main/HTTP.md#file-uuids) · [API storage](https://github.com/ricardosaracino/snap-copy-api/blob/main/handoffs/sqlite-wal.md#file-uuids) · [Migration tests](https://github.com/ricardosaracino/snap-copy-proposal/blob/main/TESTING.md#sqlite-wal-recovery)
+[Web handoffs](README.md) · [File contract](https://github.com/ricardosaracino/snap-copy-proposal/blob/main/HTTP.md#file-uuids) · [API storage](https://github.com/ricardosaracino/snap-copy-api/blob/main/handoffs/sqlite-wal.md#file-uuids) · [Deployment tests](https://github.com/ricardosaracino/snap-copy-proposal/blob/main/TESTING.md#sqlite-wal-recovery)
 
 **Implemented in Web 2.1.2 for Standard, Secure and Reverse Copy.**
 
@@ -61,7 +61,7 @@ Configure `API_BASE_URL` for the [current API contract](../README.md#api-client)
 Verify that uploads and listings return the same UUID for a file and that replacing it
 issues a new UUID.
 
-Run `npm run check` for the Web checks. The following suites cover the migration.
+Run `npm run check` for the Web checks. The following suites cover the UUID contract.
 
 - [API requests](../src/app/api/transfer-api.spec.ts) and [uploads](../src/app/upload/upload-signal.spec.ts)
   cover URL construction, authorization, UUID validation, retries, expiry and stale deletions.

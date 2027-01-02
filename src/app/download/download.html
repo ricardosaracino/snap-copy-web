@@ -361,4 +361,10 @@
     </p-card>
     <app-transfer-confirmation-dialog class="absolute"/>
   </section>
+} @else {
+  <section class="mx-auto w-96 max-w-[calc(100vw-2rem)] py-10">
+    <app-transfer-message severity="error">
+      This download link is invalid. Check the address or scan the QR code again.
+    </app-transfer-message>
+  </section>
 }

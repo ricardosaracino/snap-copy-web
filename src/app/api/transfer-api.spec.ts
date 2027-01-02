@@ -298,6 +298,14 @@ describe.each([
     },
   );
 
+  it('rejects non-v4 file identifiers even with complete metadata', async () => {
+    const result = firstValueFrom(TestBed.inject(TransferApi).listFiles(uuid));
+    TestBed.inject(HttpTestingController).expectOne(base + '/download/' + uuid).flush({
+      files: [{ ...uploadResponse(new File(['a'], 'a.txt')), uuid: '00000000-0000-1000-8000-000000000001' }],
+    });
+    await expect(result).rejects.toThrow('Invalid file UUID.');
+  });
+
   it('rejects a duplicate file UUID regardless of casing', async () => {
     const file = { ...uploadResponse(new File(['a'], 'first.txt')), uuid: fileUuid };
     const result = firstValueFrom(TestBed.inject(TransferApi).listFiles(uuid));

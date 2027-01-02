@@ -25,8 +25,10 @@ and the Angular guidance below when adding or changing application code.
   with empty transfer storage and the target schema. Follow the
   [Ops reset procedure](https://github.com/ricardosaracino/snap-copy-ops/blob/main/handoffs/sqlite-wal.md).
   Ordinary restarts reuse the current store. Never reset on startup or erase users’ saved copies.
-- Avoid Angular `@defer` and RxJS `defer()`. Keep cancellation, cleanup and retry behavior
-  covered by tests.
+- In Snap Copy Web, use Angular `@defer` only for the header's popup menus. Keep the
+  triggers available immediately and open the requested menu on the first click or keypress.
+  Render dialogs, key prompts and transfer views directly. Never use RxJS `defer()`.
+  Cover cancellation, cleanup and retries in tests.
 
 ## Git permissions
 

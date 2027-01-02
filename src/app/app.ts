@@ -1,5 +1,5 @@
 import { NgOptimizedImage, NgTemplateOutlet } from '@angular/common';
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { isActive, Router, RouterLink, RouterOutlet } from '@angular/router';
 import { ButtonDirective, ButtonIcon, ButtonLabel } from '@openng/optimus-ui/button';
 import { Menu } from '@openng/optimus-ui/menu';
@@ -56,11 +56,46 @@ export class App {
     return this.router.routerState.snapshot.root.firstChild?.data['receiving'] === true;
   });
 
+  protected readonly modes = viewChild<Menu>('modeMenu');
+
+  protected readonly options = viewChild<Menu>('optionsMenu');
+
+  protected readonly pendingMenu = signal<{
+    menu: 'modes' | 'options';
+    button: HTMLButtonElement;
+  } | null>(null);
+
   protected dialogOpener: HTMLButtonElement | undefined;
 
   constructor() {
 
     inject(EnvironmentSettings).load();
+
+    // The original event loses currentTarget while Angular loads the menu chunk.
+    effect(() => {
+
+      const pending = this.pendingMenu();
+
+      if (pending) {
+        const menu = this[pending.menu]();
+
+        if (menu) {
+          this.pendingMenu.set(null);
+          menu.show({ currentTarget: pending.button });
+        }
+      }
+    });
+  }
+
+  protected toggleMenu(name: 'modes' | 'options', button: HTMLButtonElement, event: Event): void {
+
+    const menu = this[name]();
+
+    if (menu) {
+      menu.toggle(event);
+    } else {
+      this.pendingMenu.set({ menu: name, button });
+    }
   }
 
   protected restoreDialogFocus(optionsButton: HTMLButtonElement): void {

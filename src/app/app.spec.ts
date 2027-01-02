@@ -182,6 +182,14 @@ describe('App', () => {
     return waitForSupport(fixture);
   }
 
+  it('loads only the popup menus on the first activation', async () => {
+    expect(element.querySelectorAll('p-menu')).toHaveLength(0);
+    const blocks = await fixture.getDeferBlocks();
+    expect(blocks).toHaveLength(1);
+    await openMenu();
+    expect(element.querySelectorAll('p-menu')).toHaveLength(2);
+  });
+
   it('renders labeled navigation with the welcome title and Home logo link', () => {
     const navigation = element.querySelector('nav');
     const homeLink = navigation?.querySelector<HTMLAnchorElement>('a[href="/"]');
@@ -279,19 +287,30 @@ describe('App', () => {
     },
   );
 
+  it.each(['/download/old-link', '/secure/download/00000000-0000-1000-8000-000000000001'])(
+    'rejects an invalid download link without requesting files or a key at %s',
+    async (path) => {
+      await TestBed.inject(Router).navigateByUrl(path);
+      await fixture.whenStable();
+      expect(element.textContent).toContain('This download link is invalid.');
+      expect(element.querySelector('app-transfer-key-prompt')).toBeNull();
+      http.expectNone(() => true);
+    },
+  );
+
   it('keeps canonical URLs on public pages and clears them on transfer links', async () => {
     const router = TestBed.inject(Router);
     for (const [path, canonical] of [
       ['/', 'https://snapcopy.cc/'],
-      ['/download/shared-group', null],
+      ['/download/00000000-0000-4000-8000-000000000001', null],
       ['/privacy-policy', 'https://snapcopy.cc/privacy-policy'],
       ['/secure', null],
       ['/secure/download/00000000-0000-4000-8000-000000000001', null],
       ['/', 'https://snapcopy.cc/'],
     ] as const) {
       await router.navigateByUrl(path);
-      if (path === '/download/shared-group') {
-        http.expectOne('/api/v2/download/shared-group').flush({ files: [] });
+      if (path === '/download/00000000-0000-4000-8000-000000000001') {
+        http.expectOne('/api/v2/download/00000000-0000-4000-8000-000000000001').flush({ files: [] });
       }
       await fixture.whenStable();
       const links = document.head.querySelectorAll<HTMLLinkElement>('link[rel="canonical"]');
@@ -964,14 +983,14 @@ describe('App', () => {
     expect(document.activeElement).toBe(optionsButton());
   });
 
-  it.each(['/', '/download/shared-group', '/privacy-policy'])(
+  it.each(['/', '/download/00000000-0000-4000-8000-000000000001', '/privacy-policy'])(
     'opens and closes the app dialogs without leaving %s',
     async (route) => {
       const router = TestBed.inject(Router);
       await router.navigateByUrl(route);
       if (route.startsWith('/download/')) {
         TestBed.inject(HttpTestingController)
-          .expectOne('/api/v2/download/shared-group')
+          .expectOne('/api/v2/download/00000000-0000-4000-8000-000000000001')
           .flush({ files: [] });
       }
       await fixture.whenStable();
