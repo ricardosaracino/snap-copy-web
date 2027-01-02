@@ -163,7 +163,7 @@ The [upload](src/app/upload/upload-signal.ts) and [download](src/app/download/do
 signals manage queues, retries, cancellation and which actions are available. Both use the
 [`TransferApi`](src/app/api/transfer-api.ts) HTTP contract. The
 [browser download provider](src/app/download/browser-download.ts) sends each file to the browser’s
-download manager. For sender-created transfers, the original GET returns a claim with the file.
+download manager. Every original GET returns a claim with the file.
 Web checks the response, decrypts Secure Copy files and requests the download before confirming
 the claim. Both modes use the same pacing and retry rules. The dashed arrows show the paths
 specific to Secure Share. The API paths assume the default [base URL](#api-configuration).
@@ -172,14 +172,14 @@ specific to Secure Share. The API paths assume the default [base URL](#api-confi
 flowchart TD
   App --> settings[EnvironmentSettings]
   Upload -->|Select files or open sender link| send[uploadSignal]
-  send -->|Check upload link| intake[ReceiveApi]
+  send -->|Check upload link and obtain receipt access| intake[ReceiveApi]
   Download --> incoming[receiveSignal]
   incoming --> intake
   intake -->|POST /api/v2/receive| backend[Snap Copy API]
   intake -->|GET or DELETE /api/v2/receive/:uuid| backend
   incoming --> events[TransferEvents]
-  send -->|Receipt updates| events
-  receive -->|Listing updates| events
+  send -->|Private receipt updates in either direction| events
+  receive -->|Download link updates| events
   events --> tickets[EventTicketApi]
   tickets -->|POST /api/v2/event-tickets| backend
   events -->|Subscribe with ticket| socket[TransferSocket]
@@ -233,7 +233,9 @@ The API is the source of truth for upload limits, retention and transfer availab
 The Reverse Copy routes also provide [ReceiveApi](src/app/api/receive-api.ts).
 The [receive signal](src/app/download/receive-signal.ts) creates a transfer and builds
 a private upload link from its UUID and write token. The phone checks the token before
-enabling the upload queue. Both devices keep the token in memory.
+enabling the upload queue. This check returns a separate receipt token. The phone uses it
+for private status and receipt events. Both devices keep credentials in memory. The receiving
+page already has a receive subscription, so it skips the public listing subscription.
 The receiver waits for a readable transfer, including a published Secure manifest,
 before opening the download gallery.
 
@@ -291,7 +293,8 @@ additional files. You can retry the key without spending another token. Refreshi
 available thumbnails from the server. Pending uploads and encryption keys stay in memory
 and are lost on refresh. The browser may retain the private address in history.
 Reopening the link never extends the file or transfer deadlines. Reverse Copy uses its own
-private upload link and does not offer sender recovery or burn.
+private upload link. Its sender can manage burn and see receipts until receiving ends.
+Reloading that page requires scanning the active QR code again.
 
 - **Burn all** toggles all eligible files across batches. Use the flame beside a file to change
   just that file. Burn starts off. Pause an active batch or wait for it to finish to make changes.
@@ -301,7 +304,7 @@ private upload link and does not offer sender recovery or burn.
   A change to one file leaves the other controls available. Live updates refresh these indicators
   in the background without showing a download progress bar.
 - **Transferred** means the recipient’s app received the whole file, decrypted it if needed and
-  requested a browser download. A receipt records the file UUID, confirmation time and burn result.
+  requested a browser download or saved the file in a native app. A receipt records the file UUID, confirmation time and burn result.
   It cannot establish whether the browser finished saving the file or who opened it.
 - A protected file allows one active download. The recipient sees **Burning** while the server
   confirms removal. Both lists then clear the preview and show **Burned** in red for one second
@@ -337,14 +340,16 @@ five seconds and then every 15 seconds. Connection retries keep the same polling
    [key prompt](docs/screenshots/secure-receive.png) once the encrypted transfer is ready.
    Enter the key and select **Continue** to see the files, or **Cancel** to clear the key
    and return home. If live updates stop, the QR screen keeps checking for files automatically.
-4. While the QR code is visible, select **Cancel** to close the code and return to Standard Copy.
+4. Use **Burn all** or a file’s flame to remove files after a confirmed download. Watch for
+   **Transferred** or **Burned** on the sending device. A browser can confirm before saving to disk.
+5. While the QR code is visible, select **Cancel** to close the code and return to Standard Copy.
    If a file arrives during cancellation, it stays available for download.
-5. Above the [received files](docs/screenshots/received-files.png), a separate line shows when
+6. Above the [received files](docs/screenshots/received-files.png), a separate line shows when
    the sender must finish adding files. Each file stays available until the time shown beside it.
    To get a new QR code, choose a receiving mode again from the transfer menu.
 
-Keep the upload link and QR code private. Anyone with either can upload or delete files
-and stop receiving until the API closes write access. You can reuse both while active. Keep the
+Keep the upload link and QR code private. Anyone with either can upload or delete files,
+change burn, view receipts and stop receiving while the code is active. You can reuse both while active. Keep the
 same phone page open for Secure Copy because a new encryption session cannot replace the
 existing manifest. The API sets a fixed deadline even if the browser closes unexpectedly.
 
@@ -750,15 +755,15 @@ calls `PUT /api/v2/transfer/:uuid` for Standard Share
 or `PUT /api/v2/secure/transfer/:uuid` for Secure Share.
 Both modes send an empty PUT request. Each response must include the `Transfer-Expires-At`
 header and the fields `expiresAt`, `writeToken`, `receiptToken` and `recoveryToken`.
-Web rejects incomplete grants. The file listing must include the boolean `receipts`.
-Sender-created transfers use `true` and Reverse Copy uses `false`.
+Web rejects incomplete grants. The public listing returns `{ files }` in both directions.
+Only the private sender snapshot includes a `receipts` array.
 Use the receipt bearer for `GET /transfer/:uuid/status` and receipt tickets. On reload Web reads
 `uploadToken` from the URL fragment and sends the request body
 `{ "recoveryToken": "<token>" }` to `POST /transfer/:uuid/recover`. The server generates
 each token from 32 random bytes and returns the replacement tokens in the response body.
 Keep the write and receipt tokens in memory. Only the writer can change `PUT /transfer/:uuid/burn`.
 
-For sender-created transfers, a full `GET /download/:uuid/:fileUuid` returns the file and
+In both directions a full `GET /download/:uuid/:fileUuid` returns the file and
 `X-Snap-Copy-Claim` together. Only protected downloads include `X-Snap-Copy-Burn: 1`.
 Web keeps the token in memory and requires a complete HTTP 200 response, the listed byte count
 and a matching burn setting. It checks the encrypted length and decrypts Secure Copy files locally.
@@ -767,12 +772,13 @@ After dispatching the browser download, Web sends the token in the same header o
 another download. A failed read, changed burn setting, failed decryption or cancellation before
 dispatch releases a known claim with `DELETE /transfer/:uuid/claim/:fileUuid` and the same header.
 Claims follow file and transfer availability.
-Previews and Reverse Copy have no claims. Secure Copy adds the `/secure` prefix.
+Previews have no claims. Secure Copy adds the `/secure` prefix.
 The [sender signal](src/app/upload/sender-signal.ts) keeps the token in memory for one transfer.
 The HTTP client adds `Authorization: Bearer <writeToken>` to file uploads, manifest publication
 and deletions. Reverse Copy creates the transfer with `POST /api/v2/receive` and uses the same
-token for receive status, event tickets and stopping writes. Download requests, download
-links and their QR codes omit the token.
+token for receive status, receive event tickets and stopping writes. The authenticated
+`GET /receive/:uuid?mode=standard` or `mode=secure` returns the separate `receiptToken`.
+Download requests, download links and their QR codes omit both tokens.
 
 The API returns the file UUID in `uuid`. Use the transfer UUID and file UUID together for
 `GET /download/:transferUuid/:fileUuid`, `GET /thumbnail/:transferUuid/:fileUuid` and

@@ -123,7 +123,7 @@ describe('Upload', () => {
     expect(second.disabled).toBe(false);
     expect(first.getAttribute('aria-pressed')).toBe('true');
     expect(second.getAttribute('aria-pressed')).toBe('false');
-    expect(element.textContent).toContain('Could not change burn settings.');
+    expectUploadErrors('Could not change burn settings. A download may already be in progress.');
   });
 
   function receiptChanges() {
@@ -241,7 +241,7 @@ describe('Upload', () => {
     http.expectNone('/api/v2/transfer/' + uuid + '/status');
     await fixture.whenStable();
     expect(document.body.textContent).not.toContain(recoveryToken);
-    expect(element.textContent).toContain('Sender status is unavailable.');
+    expectUploadErrors('Sender status is unavailable.');
     expect(TestBed.inject(Location).path(true)).toBe('/upload/' + uuid);
   });
 
@@ -908,6 +908,24 @@ describe('Upload', () => {
     succeedRequest(http.expectOne({ method: 'POST', url: '/api/v2/upload/' + nextUuid }));
     fixture.detectChanges();
     expect(shareButton().disabled).toBe(false);
+  });
+
+  it('keeps the access warning inside the upload card after clearing an unverified transfer', () => {
+    vi.useFakeTimers();
+    uuidv4.mockReturnValue(nextUuid);
+    const file = new File(['test'], 'one.txt');
+    const deadline = new Date(Date.now() + 1000).toISOString();
+    select(file);
+    uploadRequest(file.name).flush(uploadResponse(file), {
+      headers: { 'Transfer-Expires-At': deadline },
+    });
+    vi.advanceTimersByTime(1000);
+    http.expectOne({ method: 'HEAD', url: '/api/v2/transfer/' + uuid }).flush(null, {
+      status: 503, statusText: 'Unavailable',
+    });
+    fixture.detectChanges();
+    expect(displayedFileGroups()).toEqual([]);
+    expectUploadErrors('Could not verify access to the previous transfer. Start a new transfer.');
   });
 
   it('uses the upload deadline for the time and enables sharing without any further request', async () => {

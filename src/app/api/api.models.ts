@@ -73,7 +73,6 @@ export interface FileResponse {
 }
 
 export interface ListFilesResponse {
-  receipts: boolean;
   files: FileResponse[];
 }
 
@@ -120,11 +119,7 @@ export function readFile(response: FileResponse | null): FileResponse {
 
 export function readFileList(response: ListFilesResponse): ListFilesResponse {
 
-  if (typeof response?.receipts !== 'boolean') {
-    throw new Error('Invalid file listing.');
-  }
-
-  return { files: readFiles(response.files), receipts: response.receipts };
+  return { files: readFiles(response?.files) };
 }
 
 function readFiles(entries: FileResponse[]): FileResponse[] {

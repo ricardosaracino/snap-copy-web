@@ -8,6 +8,11 @@ import { TransferApi, writeHeaders } from './transfer-api';
 
 const timeout = 15_000;
 
+interface ReceiveStatus {
+  receiptToken: string;
+  readable: boolean;
+}
+
 interface ReceiveWindow {
   expiresAt: string;
   serverTime: string;
@@ -62,14 +67,27 @@ export class ReceiveApi {
       );
   }
 
-  check(uuid: string, writeToken: string): Observable<{ readable: boolean; deadline: number }> {
+  check(uuid: string, writeToken: string): Observable<ReceiveStatus & { deadline: number }> {
 
     return this.http
-      .get<ReceiveWindow & { readable: boolean }>(
+      .get<ReceiveWindow & ReceiveStatus>(
         this.url + '/' + encodeURIComponent(uuid),
         this.options(writeToken),
       )
-      .pipe(map((body) => ({ readable: readable(body), deadline: deadline(body) })));
+      .pipe(
+        map((body) => {
+
+          if (!isGrant(body?.receiptToken) || body.receiptToken === writeToken) {
+            throw new Error('Invalid receipt token.');
+          }
+
+          return {
+            readable: readable(body),
+            deadline: deadline(body),
+            receiptToken: body.receiptToken,
+          };
+        }),
+      );
   }
 
   stop(uuid: string, writeToken: string): Observable<boolean> {

@@ -4,7 +4,7 @@
 
 Status describes this checkout. Delivery features are unreleased. Confirm deployment separately.
 
-The shared connection covers Reverse Copy, file listings and private sender receipts. Every sender-created transfer includes recovery and receipts.
+The shared connection covers Reverse Copy, file listings and private sender receipts. Both directions support receipts. Only sender-created transfers support recovery.
 
 [Shared proposal](https://github.com/ricardosaracino/snap-copy-proposal) · [Roadmap](https://github.com/ricardosaracino/snap-copy-proposal/blob/main/ROADMAP.md) · [All projects](https://github.com/ricardosaracino/snap-copy-proposal/blob/main/handoffs/README.md) · [Acceptance tests](https://github.com/ricardosaracino/snap-copy-proposal/blob/main/TESTING.md)
 
@@ -16,19 +16,19 @@ proposed extensions and cross-client acceptance tests.
 
 Keep the current Angular components, signals and shared providers wherever possible. The browser serves as the first receiver and fallback sender for phones without an app.
 
-| Handoff                                       | Status      | Outcome                                                                             | Test |
-| --------------------------------------------- | ----------- | ----------------------------------------------------------------------------------- | ---- |
-| [File UUIDs](file-uuids.md)                   | Implemented | Use file UUIDs for requests, gallery rows and deletion.                             | DB   |
-| [Shared WebSockets](websockets.md)            | Partial     | Share one socket, group updates and pause fallback checks in hidden tabs.           | WS   |
-| [Reverse Copy](reverse-copy.md)               | Partial     | Let a PC receive files from a phone using the existing upload and download screens. | RC   |
-| [Live gallery](live-gallery.md)               | Partial     | Refresh shared and received files by UUID. Versioned snapshots remain proposed.     | LG   |
-| [Snap Paste](snap-paste.md)                   | Planned     | Paste a screenshot, URL or text into the existing file review flow.                 | SP   |
-| [Strip metadata](strip-metadata.md)           | Planned     | Remove tested image metadata locally before uploading or encrypting.                | SM   |
-| [Sender recovery](sender-recovery.md)         | Implemented | Restore uploaded files and receipts. Unlock Secure Copy previews with the key.      | RCV  |
-| [Transfer receipts](transfer-receipts.md)     | Implemented | Confirm a checked original after the browser download request in either mode.       | TR   |
-| [Burn after download](burn-after-download.md) | Implemented | Show Burned or Deleted for one second, including when several files leave at once.  | BA   |
-| [Snap Copy Live](snap-copy-live.md)           | Planned     | Pair two visible browser sessions and send several reviewed batches.                | PL   |
-| [Snap Request](snap-request.md)               | Planned     | Create an upload-only collection and an accessible guest submission page.           | SR   |
+| Handoff                                       | Status      | Outcome                                                                                | Test |
+| --------------------------------------------- | ----------- | -------------------------------------------------------------------------------------- | ---- |
+| [File UUIDs](file-uuids.md)                   | Implemented | Use file UUIDs for requests, gallery rows and deletion.                                | DB   |
+| [Shared WebSockets](websockets.md)            | Partial     | Share one socket, group updates and pause fallback checks in hidden tabs.              | WS   |
+| [Reverse Copy](reverse-copy.md)               | Partial     | Show burn, receipts and warnings in the cards. Separate receiver approval is proposed. | RC   |
+| [Live gallery](live-gallery.md)               | Partial     | Refresh shared and received files by UUID. Versioned snapshots remain proposed.        | LG   |
+| [Snap Paste](snap-paste.md)                   | Planned     | Paste a screenshot, URL or text into the existing file review flow.                    | SP   |
+| [Strip metadata](strip-metadata.md)           | Planned     | Remove tested image metadata locally before uploading or encrypting.                   | SM   |
+| [Sender recovery](sender-recovery.md)         | Implemented | Restore uploaded files and receipts. Unlock Secure Copy previews with the key.         | RCV  |
+| [Transfer receipts](transfer-receipts.md)     | Implemented | Confirm a checked original after the browser download request in either mode.          | TR   |
+| [Burn after download](burn-after-download.md) | Implemented | Show Burned or Deleted for one second, including when several files leave at once.     | BA   |
+| [Snap Copy Live](snap-copy-live.md)           | Planned     | Pair two visible browser sessions and send several reviewed batches.                   | PL   |
+| [Snap Request](snap-request.md)               | Planned     | Create an upload-only collection and an accessible guest submission page.              | SR   |
 
 ## Verification
 

@@ -10,7 +10,7 @@ import { fileUuid, flushSender, senderGrant } from '../api/test/sender';
 import { TransferApi } from '../api/transfer-api';
 import { transferExpiryInterceptor } from '../api/transfer-expiry';
 import { downloadSignal } from '../download/download-signal';
-import { mockBrowserDownloads } from '../download/test/browser-download';
+import { mockBrowserDownloads, mockDownloadClaims, originalHeaders } from '../download/test/browser-download';
 import { EnvironmentSettings } from '../environment/environment-settings';
 import { mockObjectUrls } from '../files/test/object-urls';
 import { TransferEvents } from '../transfer/transfer-events';
@@ -41,7 +41,7 @@ const upload = base + '/upload/' + uuid;
 const thumb = base + '/thumbnail/' + uuid + '/';
 const writeToken = 's'.repeat(43);
 const download = base + '/download/' + uuid + '/';
-const original = new Blob(['encrypted'], { type: 'application/octet-stream' });
+const original = new Blob([new Uint8Array(encryptedSize(entry.size))], { type: 'application/octet-stream' });
 const preview = new Blob(['thumbnail'], { type: 'application/octet-stream' });
 
 describe('Secure Share signals', () => {
@@ -144,10 +144,11 @@ describe('Secure Share signals', () => {
   }
 
   function list(entries: ListedFile[]) {
+    mockDownloadClaims();
     TestWorker.current.finish('unlock', null);
     const listing = http.expectOne({ method: 'GET', url: base + '/download/' + uuid });
     expect(listing.request.headers.has('Authorization')).toBe(false);
-    listing.flush({ receipts: false, files: entries.map(storedFile) });
+    listing.flush({ files: entries.map(storedFile) });
     if (entries.length) {
       expect(TestWorker.current.jobs[0].data).toEqual({ encryptedNames: entries.map(e => e.encryptedName) });
       TestWorker.current.finish('names', entries.map(e => e.name));
@@ -165,7 +166,7 @@ describe('Secure Share signals', () => {
     expect(worker.terminate).toHaveBeenCalledOnce();
     expect(recipient.terminate).not.toHaveBeenCalled();
     recipient.finish('unlock', null);
-    http.expectOne(base + '/download/' + other).flush({ receipts: false, files: [] });
+    http.expectOne(base + '/download/' + other).flush({ files: [] });
     expect(receiver.locked()).toBe(false);
     expect(receiver.error()).toBeNull();
     receiver.lock();
@@ -519,7 +520,6 @@ describe('Secure Share signals', () => {
     const receiver = startDownload();
     TestWorker.current.finish('unlock', null);
     http.expectOne(base + '/download/' + uuid).flush({
-      receipts: false,
       files: [undefined, 'invalid', expiresAt].map((deadline, i) => ({
         ...storedFile({ ...entry, uuid: fileUuid(i), encryptedName: String(i).repeat(72), preview: i !== 2 }),
         expiresAt: deadline,
@@ -537,7 +537,7 @@ describe('Secure Share signals', () => {
     http.expectNone(base + '/download/' + uuid);
     TestWorker.current.finish('unlock', null);
     const item = storedFile(entry);
-    http.expectOne(base + '/download/' + uuid).flush({ receipts: false, files: [item, item] });
+    http.expectOne(base + '/download/' + uuid).flush({ files: [item, item] });
     expect(receiver.locked()).toBe(false);
     expect(receiver.error()).toBe('Could not load the file list.');
     expect(TestWorker.current.jobs).toHaveLength(0);
@@ -556,7 +556,6 @@ describe('Secure Share signals', () => {
 
     receiver.refresh();
     http.expectOne(base + '/download/' + uuid).flush({
-      receipts: false,
       files: [{ ...storedFile(entry), thumbnailUrl: {} }],
     });
     expect(receiver.error()).toBe('Could not load the file list.');
@@ -567,7 +566,6 @@ describe('Secure Share signals', () => {
       uuid: fileUuid(i), encryptedName: String(i).padStart(72, '0'), name: String(i), size: 100_000_001, preview: false,
     }));
     http.expectOne(base + '/download/' + uuid).flush({
-      receipts: false,
       files: entries.map(storedFile),
     });
     worker.finish('names', entries.map(({ name }) => name));
@@ -619,10 +617,10 @@ describe('Secure Share signals', () => {
     });
     const worker = TestWorker.current;
     worker.finish('unlock', null);
+    mockDownloadClaims();
     const second = { ...entry, name: 'new.txt', uuid: fileUuid(2), encryptedName: 'B'.repeat(72) };
     const firstExpires = new Date(Date.now() + 1000).toISOString();
     http.expectOne(base + '/download/' + uuid).flush({
-      receipts: false,
       files: [entry, second].map((file, index) => ({
         ...storedFile({ ...file, preview: false }),
         expiresAt: index ? expiresAt : firstExpires,
@@ -645,7 +643,7 @@ describe('Secure Share signals', () => {
     expect(receiver.locked()).toBe(false);
     expect(receiver.files()[0].expired).toBe(true);
     receiver.downloadAll();
-    http.expectOne(download + second.uuid).flush(original);
+    http.expectOne(download + second.uuid).flush(original, { headers: originalHeaders });
     expect(worker.jobs[0].op).toBe('decrypt');
     receiver.lock();
     expect(worker.terminate).toHaveBeenCalledOnce();
@@ -809,7 +807,7 @@ describe('Secure Share signals', () => {
     const kept = receiver.files()[0];
 
     receiver.refresh();
-    http.expectOne(base + '/download/' + uuid).flush({ receipts: false, files: [added, entry].map(storedFile) });
+    http.expectOne(base + '/download/' + uuid).flush({ files: [added, entry].map(storedFile) });
     expect(worker.jobs[0].data).toEqual({ encryptedNames: [added.encryptedName] });
     worker.finish('names', [added.name]);
     expect(active.cancelled).toBe(true);
@@ -821,7 +819,7 @@ describe('Secure Share signals', () => {
     expect(revoke).not.toHaveBeenCalled();
 
     receiver.refresh();
-    http.expectOne(base + '/download/' + uuid).flush({ receipts: false, files: [storedFile(added)] });
+    http.expectOne(base + '/download/' + uuid).flush({ files: [storedFile(added)] });
     expect(worker.jobs).toHaveLength(0);
     expect(kept.thumbnailSrc()).toBeNull();
     expect(revoke).toHaveBeenCalledExactlyOnceWith('blob:kept');
@@ -840,7 +838,6 @@ describe('Secure Share signals', () => {
     function replace(index: number) {
       receiver.refresh();
       http.expectOne(base + '/download/' + uuid).flush({
-        receipts: false,
         files: [storedFile({ ...entry, uuid: fileUuid(index) })],
       });
       expect(worker.jobs[0].data).toEqual({ encryptedNames: [entry.encryptedName] });
@@ -938,7 +935,6 @@ describe('Secure Share signals', () => {
     const early = new Date(Date.now() + 1000).toISOString();
     const encryptedNames = ['A', 'B', 'C', 'D', 'E'].map((letter) => letter.repeat(72));
     http.expectOne(base + '/download/' + uuid).flush({
-      receipts: false,
       files: encryptedNames.map((filename, i) => ({
         ...storedFile({ ...entry, uuid: fileUuid(i), encryptedName: filename }),
         expiresAt: [early, first, early, early, expiresAt][i],
@@ -975,7 +971,7 @@ describe('Secure Share signals', () => {
     const item = { ...entry, preview: false };
     TestWorker.current.finish('unlock', null);
     http.expectOne(base + '/download/' + uuid).flush({
-      receipts: true, files: [{ ...storedFile(item), burn: true }],
+      files: [{ ...storedFile(item), burn: true }],
     });
     TestWorker.current.finish('names', [item.name]);
     receiver.downloadAll();
@@ -1025,8 +1021,8 @@ describe('Secure Share signals', () => {
     list([first, second, third]);
     receiver.downloadAll();
     const pending = http.expectOne(download + first.uuid);
-    http.expectOne(download + second.uuid).flush(original);
-    http.expectOne(download + third.uuid).flush(original);
+    http.expectOne(download + second.uuid).flush(original, { headers: originalHeaders });
+    http.expectOne(download + third.uuid).flush(original, { headers: originalHeaders });
     expect(browser.names).toEqual([]);
     const decoded = new Blob(['second']);
     TestWorker.current.finish('decrypt', decoded);
@@ -1053,13 +1049,13 @@ describe('Secure Share signals', () => {
     http.expectNone(() => true);
     worker.finish('decrypt', preview);
 
-    http.expectOne(download + entry.uuid).flush(original);
+    http.expectOne(download + entry.uuid).flush(original, { headers: originalHeaders });
     vi.advanceTimersByTime(5_000);
     http.expectNone(() => true);
     expect(browser.names).toEqual([]);
     worker.finish('decrypt', new Blob(['first']));
     expect(browser.names).toEqual([entry.name]);
-    http.expectOne(download + second.uuid).flush(original);
+    http.expectOne(download + second.uuid).flush(original, { headers: originalHeaders });
     http.expectNone(() => true);
     vi.advanceTimersByTime(500);
     worker.finish('decrypt', new Blob(['second']));
@@ -1085,7 +1081,7 @@ describe('Secure Share signals', () => {
     http.expectNone(() => true);
     image.flush(null, { status: 404, statusText: 'Missing preview' });
     http.expectOne(download + entry.uuid).flush(original, {
-      headers: { 'Content-Disposition': 'attachment; filename=encrypted.bin' },
+      headers: { ...originalHeaders, 'Content-Disposition': 'attachment; filename=encrypted.bin' },
     });
     expect(browser.dispatch).not.toHaveBeenCalled();
     const decoded = new Blob(['decrypted']);
@@ -1093,7 +1089,7 @@ describe('Secure Share signals', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(browser.create).toHaveBeenCalledExactlyOnceWith(decoded);
     expect(browser.names).toEqual([entry.name]);
-    http.expectOne(download + next.uuid).flush(original);
+    http.expectOne(download + next.uuid).flush(original, { headers: originalHeaders });
     TestWorker.current.finish('decrypt', decoded);
     receiver.lock();
     await vi.advanceTimersByTimeAsync(2_000);
@@ -1110,7 +1106,7 @@ describe('Secure Share signals', () => {
     list([{ ...entry, preview: false }]);
     receiver.downloadAll();
     http.expectOne(download + entry.uuid).flush(original, {
-      headers: { 'Content-Disposition': 'attachment; filename=encrypted.bin' },
+      headers: { ...originalHeaders, 'Content-Disposition': 'attachment; filename=encrypted.bin' },
     });
     expect(browser.create).not.toHaveBeenCalled();
     expect(receiver.downloadedCount()).toBe(0);
@@ -1135,7 +1131,7 @@ describe('Secure Share signals', () => {
     browser.dispatch.mockImplementationOnce(() => { throw new Error('Download failed'); });
     receiver.downloadAll('sequential');
     await vi.advanceTimersByTimeAsync(0);
-    http.expectOne(download + first.uuid).flush(original);
+    http.expectOne(download + first.uuid).flush(original, { headers: originalHeaders });
     const decoded = new Blob(['decoded']);
     TestWorker.current.finish('decrypt', decoded);
     await vi.advanceTimersByTimeAsync(0);
@@ -1157,7 +1153,7 @@ describe('Secure Share signals', () => {
     const second = { ...first, uuid: fileUuid(2), encryptedName: 'B'.repeat(72), name: 'report.pdf' };
     list([first, second]);
     receiver.download(receiver.files()[0]);
-    http.expectOne(download + first.uuid).flush(original);
+    http.expectOne(download + first.uuid).flush(original, { headers: originalHeaders });
     TestWorker.current.finish('decrypt', new Blob(['decoded']));
 
     receiver.downloadAll();
@@ -1175,8 +1171,8 @@ describe('Secure Share signals', () => {
     const worker = TestWorker.current;
     list([{ ...entry, preview: false }]);
     receiver.downloadAll();
-    http.expectOne(download + entry.uuid).flush(null);
-    http.expectOne(download + entry.uuid).flush(null);
+    http.expectOne(download + entry.uuid).flush(null, { headers: originalHeaders });
+    http.expectOne(download + entry.uuid).flush(null, { headers: originalHeaders });
     expect(worker.jobs).toHaveLength(0);
     expect(receiver.failedCount()).toBe(1);
     receiver.retryFailed();
@@ -1194,7 +1190,7 @@ describe('Secure Share signals', () => {
     expect(receiver.files()[0].thumbnailSrc()).toBeNull();
     receiver.downloadAll();
     for (let attempt = 0; attempt < 2; attempt++) {
-      http.expectOne(download + entry.uuid).flush(original);
+      http.expectOne(download + entry.uuid).flush(original, { headers: originalHeaders });
       worker.finish('decrypt', null, true);
     }
     expect(browser.dispatch).not.toHaveBeenCalled();

@@ -5,7 +5,11 @@
 > [Reverse Copy in Web 2.1.0](../README.md#reverse-copy) uses a private upload link with
 > a fixed deadline. The comparison code and approval steps below belong to the original proposal.
 
-Let a PC receive files from a phone using the existing upload and download screens.
+[QR uploads](../src/app/upload/upload-signal.ts) use the scanned writer for burn and a separate
+receipt token from [receive status](../src/app/api/receive-api.ts) for private events and snapshots.
+The [receiver](../src/app/download/receive-signal.ts) uses one receive subscription. [Tests](../src/app/download/receive-signal.spec.ts)
+cover both modes. A local Edge check confirmed two files, one protected, with matching bytes,
+two transfers and one burn in each mode.
 
 Depends on authorized receive scopes and the shared event channel.
 

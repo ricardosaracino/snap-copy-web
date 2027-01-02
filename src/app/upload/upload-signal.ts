@@ -138,6 +138,8 @@ export function uploadSignal(uuid?: string) {
 
   const results = computed(() => state().results);
 
+  const hasPublishedFiles = computed(() => results().length > 0);
+
   const hasPending = computed(() => transfers().some((transfer) => transfer.pending()));
 
   const uploading = computed(() => !paused() && hasPending());
@@ -526,7 +528,8 @@ export function uploadSignal(uuid?: string) {
 
     const grant = sender.delivery();
 
-    if (!grant || restoration()) {
+    // A QR sender has a grant before the first upload. A managed link also needs revocation events.
+    if (!grant || restoration() || (receive && !hasPublishedFiles())) {
       return;
     }
 
@@ -616,11 +619,11 @@ export function uploadSignal(uuid?: string) {
       receive
         .check(id, token)
         .pipe(
-          switchMap(({ deadline }) => {
+          switchMap(({ deadline, receiptToken }) => {
 
             currentUuid.set(id);
 
-            sender.useWriteToken(token);
+            sender.useReceiveGrant(token, receiptToken);
 
             link.set('active');
 

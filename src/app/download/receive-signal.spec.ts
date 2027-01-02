@@ -25,6 +25,7 @@ describe.each(['standard', 'secure'])('Reverse Copy in %s mode', (mode) => {
   const uuid = '00000000-0000-4000-8000-000000000002';
   const send = prefix + '/send/' + uuid;
   const writeToken = 'd'.repeat(43);
+  const receiptToken = 'r'.repeat(43);
   const target = url + '/' + uuid + '?mode=' + mode;
   const timing = { serverTime: '2026-01-01T00:00:00Z', expiresAt: '2026-01-01T00:10:00Z' };
   const file = new File(['one'], 'one.txt');
@@ -160,7 +161,7 @@ describe.each(['standard', 'secure'])('Reverse Copy in %s mode', (mode) => {
   });
 
   async function startScannedUpload() {
-    (await scan()).flush({ readable: false, ...timing });
+    (await scan()).flush({ readable: false, receiptToken, ...timing });
     await fixture.whenStable();
     if (secure) {
       for (const field of element.querySelectorAll<HTMLInputElement>('app-key-field input')) {
@@ -194,9 +195,58 @@ describe.each(['standard', 'secure'])('Reverse Copy in %s mode', (mode) => {
     upload.flush({ ...uploadResponse(file), filename: storedName });
     await fixture.whenStable();
     expect(element.textContent).toContain(file.name);
-    expect(TestBed.inject(TransferEvents).watch).not.toHaveBeenCalled();
+    expect(TestBed.inject(TransferEvents).watch).toHaveBeenCalledWith({ kind: 'receipt', mode, id: uuid, receiptToken });
+    expect(TestBed.inject(Location).path(true)).toBe(send);
+    expect(element.innerHTML).not.toContain(receiptToken);
     await router.navigateByUrl('/');
     http.expectNone(() => true);
+  });
+
+  it('keeps a sender status warning inside the upload card alongside the uploaded file', async () => {
+    const upload = await startScannedUpload();
+    upload.flush({ ...uploadResponse(file), filename: storedName });
+    await fixture.whenStable();
+    events.next({ type: 'changed', epoch: 'reverse', revision: 1 });
+    http.expectOne(base + '/transfer/' + uuid + '/status').flush(null, {
+      status: 401, statusText: 'Unauthorized',
+    });
+    await fixture.whenStable();
+    const card = element.querySelector('p-fileupload')!;
+    expect(card.querySelector('[role="alert"]')?.textContent.trim()).toBe('Sender status is unavailable.');
+    expect(card.textContent).toContain(file.name);
+  });
+
+  it.each([true, false])('applies a reverse receipt once after a burn edit (burn %s)', async burned => {
+    const upload = await startScannedUpload();
+    const item = { ...uploadResponse(file), filename: storedName };
+    upload.flush(item);
+    await fixture.whenStable();
+    const route = base + '/transfer/' + uuid;
+    const flame = element.querySelector<HTMLButtonElement>('button[aria-label="Burn after download one.txt"]')!;
+    expect(flame.disabled).toBe(false);
+    if (burned) {
+      await click('Burn all');
+      const policy = http.expectOne({ method: 'PUT', url: route + '/burn' });
+      expect(policy.request.headers.get('Authorization')).toBe('Bearer ' + writeToken);
+      expect(policy.request.body).toEqual({ fileUuids: [item.uuid], enabled: true });
+      policy.flush(null);
+    }
+    for (const revision of [1, 2]) {
+      events.next({ type: 'changed', epoch: 'reverse', revision });
+      const read = http.expectOne(route + '/status');
+      expect(read.request.headers.get('Authorization')).toBe('Bearer ' + receiptToken);
+      read.flush({
+        files: burned ? [] : [item],
+        expiresAt: item.expiresAt,
+        receipts: [{ uuid: item.uuid, burned, savedAt: item.expiresAt }],
+      });
+    }
+    await fixture.whenStable();
+    expect(element.textContent).toContain('1 transferred');
+    expect(element.textContent).toContain(burned ? '1 burned' : 'Transferred');
+    if (!burned) {
+      expect(flame.disabled).toBe(true);
+    }
   });
 
   it('shows Retry upload only while a scanned upload has failed', async () => {
@@ -298,7 +348,7 @@ describe.each(['standard', 'secure'])('Reverse Copy in %s mode', (mode) => {
     await receive();
     await click('Cancel');
     request('DELETE').flush(null, { status: 503, statusText: 'Unavailable' });
-    request().flush({ readable: false, ...timing });
+    request().flush({ readable: false, receiptToken, ...timing });
     await fixture.whenStable();
     expect(element.textContent).toContain('Could not confirm');
     expect(router.url).toBe(prefix + '/receive');
@@ -319,14 +369,14 @@ describe.each(['standard', 'secure'])('Reverse Copy in %s mode', (mode) => {
     events.next({ type: 'changed', epoch: 'test', revision: 2 });
     http.expectNone(() => true);
     first.flush(null, { status: 503, statusText: 'Unavailable' });
-    request().flush({ readable: false, ...timing });
+    request().flush({ readable: false, receiptToken, ...timing });
     await fixture.whenStable();
     expect(element.querySelector('app-transfer-key-prompt')).toBeNull();
     expect(element.querySelector('qrcode')).not.toBeNull();
     http.expectNone(() => true);
 
     events.next({ type: 'changed', epoch: 'test', revision: 3 });
-    request().flush({ readable: true, ...timing });
+    request().flush({ readable: true, receiptToken, ...timing });
     await fixture.whenStable();
     expect(element.querySelector('qrcode')).toBeNull();
     expect(element.innerHTML).not.toContain(writeToken);
@@ -340,13 +390,12 @@ describe.each(['standard', 'secure'])('Reverse Copy in %s mode', (mode) => {
       const saved = uploadResponse(file);
       const listing = http.expectOne(base + '/download/' + uuid);
       events.next({ type: 'changed', epoch: 'test', revision: 4 });
-      request().flush({ readable: true, ...timing });
+      request().flush({ readable: true, receiptToken, ...timing });
       await fixture.whenStable();
       http.expectNone(() => true);
-      listing.flush({ receipts: false, files: [saved] });
+      listing.flush({ files: [saved] });
       await fixture.whenStable();
       http.expectOne(base + '/download/' + uuid).flush({
-        receipts: false,
         files: [saved, uploadResponse(new File(['two'], 'two.txt'))],
       });
       await fixture.whenStable();
@@ -355,7 +404,7 @@ describe.each(['standard', 'secure'])('Reverse Copy in %s mode', (mode) => {
       const header = element.querySelector('section[aria-label="Downloads"] header')!;
       const instructions = header.querySelector('h1 + p')!.textContent.replace(/\s+/g, ' ').trim();
       expect(instructions).toContain('Uncheck files to skip them.');
-      expect(instructions).toMatch(/in list order\.$/);
+      expect(instructions).toContain('in list order. The sender can see which files you download.');
     }
   });
 
@@ -368,7 +417,7 @@ describe.each(['standard', 'secure'])('Reverse Copy in %s mode', (mode) => {
         await receive();
         const until = formatDate(now + 10 * 60_000, 'mediumTime', 'en-US');
         events.next({ type: 'snapshot', epoch: 'test', revision: 0 });
-        request().flush({ readable: true, ...timing });
+        request().flush({ readable: true, receiptToken, ...timing });
         await fixture.whenStable();
 
         const card = element.querySelector('app-transfer-key-prompt section')!;
@@ -413,7 +462,7 @@ describe.each(['standard', 'secure'])('Reverse Copy in %s mode', (mode) => {
 
   async function openListing() {
     events.next({ type: 'snapshot', epoch: 'test', revision: 0 });
-    request().flush({ readable: true, ...timing });
+    request().flush({ readable: true, receiptToken, ...timing });
     await fixture.whenStable();
     if (secure) {
       const key = element.querySelector<HTMLInputElement>('#transfer-key')!;
@@ -437,7 +486,7 @@ describe.each(['standard', 'secure'])('Reverse Copy in %s mode', (mode) => {
       filename: storedName,
       size: secure ? encryptedSize(file.size) : file.size,
     };
-    http.expectOne(listing).flush({ receipts: false, files: [item] });
+    http.expectOne(listing).flush({ files: [item] });
     if (secure) {
       TestWorker.current.finish('names', [file.name]);
     }
@@ -449,10 +498,11 @@ describe.each(['standard', 'secure'])('Reverse Copy in %s mode', (mode) => {
 
     events.next({ type: 'reconnecting', revision: 0 });
     events.next({ type: 'snapshot', epoch: 'new', revision: 1 });
-    request().flush({ readable: true, ...timing });
+    request().flush({ readable: true, receiptToken, ...timing });
     await fixture.whenStable();
     http.expectNone(listing);
-    saving.flush(new Blob(['original']));
+    const claim = 's'.repeat(43);
+    saving.flush(new Blob([new Uint8Array(item.size)]), { headers: { 'X-Snap-Copy-Claim': claim } });
     if (secure) {
       expect(TestWorker.current.jobs[0].data).toMatchObject({
         entry: { encryptedName: storedName, size: file.size },
@@ -461,10 +511,14 @@ describe.each(['standard', 'secure'])('Reverse Copy in %s mode', (mode) => {
     }
     await fixture.whenStable();
     expect(browser.names).toEqual([file.name]);
+    const confirm = http.expectOne({ method: 'POST', url: base + '/transfer/' + uuid + '/claim/' + item.uuid + '/confirm' });
+    expect(confirm.request.headers.get('X-Snap-Copy-Claim')).toBe(claim);
+    confirm.flush({ burned: false });
+    await fixture.whenStable();
 
     const replacement = { ...item, uuid: crypto.randomUUID() };
     const addition = { ...item, uuid: crypto.randomUUID(), filename: secure ? 'B'.repeat(72) : 'two.txt' };
-    http.expectOne(listing).flush({ receipts: false, files: [replacement, addition] });
+    http.expectOne(listing).flush({ files: [replacement, addition] });
     if (secure) {
       TestWorker.current.finish('names', [file.name, 'two.txt']);
     }
@@ -490,7 +544,7 @@ describe.each(['standard', 'secure'])('Reverse Copy in %s mode', (mode) => {
         : saved;
     });
     const listing = base + '/download/' + uuid;
-    http.expectOne(listing).flush({ receipts: false, files });
+    http.expectOne(listing).flush({ files });
     if (secure) {
       TestWorker.current.finish('names', received.map((item) => item.name));
     }
@@ -512,10 +566,17 @@ describe.each(['standard', 'secure'])('Reverse Copy in %s mode', (mode) => {
     expect(gallery.textContent).not.toContain('Live updates are unavailable.');
     expect(toolbar()).toEqual([...left, 'Refresh', ...right]);
     await click('Refresh');
-    request().flush({ readable: true, ...timing });
+    request().flush(null, { status: 503, statusText: 'Unavailable' });
     await fixture.whenStable();
-    http.expectOne(listing).flush({ receipts: false, files });
+    expect(gallery.querySelector('p-card [role="alert"]')?.textContent.trim()).toBe(
+      'Could not check for new files. Select Refresh to try again.',
+    );
+    await click('Refresh');
+    request().flush({ readable: true, receiptToken, ...timing });
     await fixture.whenStable();
+    http.expectOne(listing).flush({ files });
+    await fixture.whenStable();
+    expect(gallery.querySelector('[role="alert"]')).toBeNull();
     if (secure) {
       expect(TestWorker.current.jobs).toHaveLength(0);
     }
@@ -531,10 +592,10 @@ describe.each(['standard', 'secure'])('Reverse Copy in %s mode', (mode) => {
   it('clears the gallery if another device deletes the whole transfer', async () => {
     await receive();
     events.next({ type: 'changed', epoch: 'test', revision: 1 });
-    request().flush({ readable: true, ...timing });
+    request().flush({ readable: true, receiptToken, ...timing });
     await fixture.whenStable();
     if (!secure) {
-      http.expectOne(base + '/download/' + uuid).flush({ receipts: false, files: [uploadResponse(file)] });
+      http.expectOne(base + '/download/' + uuid).flush({ files: [uploadResponse(file)] });
     }
     events.next({ type: 'ended', revision: 2 });
     http.expectOne({ method: 'HEAD', url: base + '/transfer/' + uuid })
@@ -558,7 +619,7 @@ describe.each(['standard', 'secure'])('Reverse Copy in %s mode', (mode) => {
     if (secure) {
       expect(element.querySelector('app-transfer-key-prompt')).not.toBeNull();
     } else {
-      http.expectOne(base + '/download/' + uuid).flush({ receipts: false, files: [uploadResponse(file)] });
+      http.expectOne(base + '/download/' + uuid).flush({ files: [uploadResponse(file)] });
       await fixture.whenStable();
       expect(element.textContent).toContain(file.name);
     }
@@ -567,10 +628,10 @@ describe.each(['standard', 'secure'])('Reverse Copy in %s mode', (mode) => {
   it('keeps received files available when another device stops receiving', async () => {
     await receive();
     events.next({ type: 'snapshot', epoch: 'test', revision: 0 });
-    request().flush({ readable: true, ...timing });
+    request().flush({ readable: true, receiptToken, ...timing });
     await fixture.whenStable();
     if (!secure) {
-      http.expectOne(base + '/download/' + uuid).flush({ receipts: false, files: [uploadResponse(file)] });
+      http.expectOne(base + '/download/' + uuid).flush({ files: [uploadResponse(file)] });
     }
     events.next({ type: 'ended', revision: 1 });
     http.expectOne({ method: 'HEAD', url: base + '/transfer/' + uuid }).flush(null);
@@ -614,13 +675,13 @@ describe.each(['standard', 'secure'])('Reverse Copy in %s mode', (mode) => {
     const check = request();
     vi.advanceTimersByTime(5000);
     http.expectNone(() => true);
-    check.flush({ readable: true, ...timing });
+    check.flush({ readable: true, receiptToken, ...timing });
     await fixture.whenStable();
     expect(element.querySelector('qrcode')).toBeNull();
     if (secure) {
       expect(element.querySelector('app-transfer-key-prompt')).not.toBeNull();
     } else {
-      http.expectOne(base + '/download/' + uuid).flush({ receipts: false, files: [uploadResponse(file)] });
+      http.expectOne(base + '/download/' + uuid).flush({ files: [uploadResponse(file)] });
     }
     vi.advanceTimersByTime(10000);
     http.expectNone(() => true);
@@ -638,7 +699,7 @@ describe.each(['standard', 'secure'])('Reverse Copy in %s mode', (mode) => {
     await fixture.whenStable();
     expect(element.textContent).not.toContain('Select Refresh');
     vi.advanceTimersByTime(5000);
-    request().flush({ readable: false, ...timing });
+    request().flush({ readable: false, receiptToken, ...timing });
     await fixture.whenStable();
     vi.advanceTimersByTime(10000);
     http.expectNone(() => true);

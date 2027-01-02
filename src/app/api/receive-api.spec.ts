@@ -51,8 +51,9 @@ describe.each([
     const checked = firstValueFrom(api.check(uuid, writeToken));
     const check = http.expectOne({ method: 'GET', url: target });
     expect(check.request.headers.get('Authorization')).toBe('Bearer ' + writeToken);
-    check.flush({ readable: false, ...timing });
-    await expect(checked).resolves.toEqual({ readable: false, deadline: 61234 });
+    const receiptToken = 'r'.repeat(43);
+    check.flush({ readable: false, receiptToken, ...timing });
+    await expect(checked).resolves.toEqual({ readable: false, receiptToken, deadline: 61234 });
 
     const stopped = firstValueFrom(api.stop(uuid, writeToken));
     const stop = http.expectOne({ method: 'DELETE', url: target });
@@ -76,9 +77,15 @@ describe.each([
     },
   );
 
+  it.each([undefined, 'invalid', writeToken])('rejects missing or invalid receipt access %#', async receiptToken => {
+    const checked = firstValueFrom(api.check(uuid, writeToken));
+    http.expectOne(target).flush({ readable: true, receiptToken, ...timing });
+    await expect(checked).rejects.toThrow('Invalid receipt token');
+  });
+
   it('rejects malformed readiness responses and propagates authorization errors', async () => {
     const checked = firstValueFrom(api.check(uuid, writeToken));
-    http.expectOne(target).flush({ readable: 'false', ...timing });
+    http.expectOne(target).flush({ readable: 'false', receiptToken: 'r'.repeat(43), ...timing });
     await expect(checked).rejects.toThrow();
     const stopped = firstValueFrom(api.stop(uuid, writeToken));
     http.expectOne(target).flush(null, { status: 401, statusText: 'Unauthorized' });

@@ -1,14 +1,5 @@
 import { HttpErrorResponse, HttpEventType } from '@angular/common/http';
-import {
-  computed,
-  DestroyRef,
-  DOCUMENT,
-  effect,
-  inject,
-  Injector,
-  Signal,
-  signal,
-} from '@angular/core';
+import { computed, DestroyRef, DOCUMENT, effect, inject, Signal, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
   catchError,
@@ -28,6 +19,7 @@ import {
   timer,
 } from 'rxjs';
 import { DeliveryClaim, FileResponse } from '../api/api.models';
+import { ReceiveApi } from '../api/receive-api';
 import { SecureApi } from '../api/secure-api';
 import { readDownloadClaim, TransferApi } from '../api/transfer-api';
 import { filePreviews, FileThumbnails, SecurePreview } from '../files/file-previews';
@@ -99,9 +91,9 @@ export function downloadSignal(initialUuid: string) {
 
   const browser = new BrowserDownloadProvider(inject(DOCUMENT));
 
-  const injector = inject(Injector);
+  const receive = inject(ReceiveApi, { optional: true });
 
-  const receipts = signal(false);
+  const events = receive ? null : inject(TransferEvents);
 
   const refreshPending = signal(false);
 
@@ -204,17 +196,20 @@ export function downloadSignal(initialUuid: string) {
 
   const canRetry = computed(() => canDownloadAll() && listing().failed > 0);
 
+  const activeTransfer = computed(() => (locked() || state().error === 'expired' ? '' : uuid()));
+
   // Reconcile the newest listing once the active batch is idle.
   effect((onCleanup) => {
 
-    if (!receipts()) {
+    // The receiving page already follows this transfer through its private receive channel.
+    const id = activeTransfer();
+
+    if (!events || !id) {
       return;
     }
 
-    const events = injector.get(TransferEvents);
-
     const watch = events
-      .refreshes({ kind: 'transfer', id: uuid(), mode: secure ? 'secure' : 'standard' })
+      .refreshes({ kind: 'transfer', id, mode: secure ? 'secure' : 'standard' })
       .subscribe(() => refreshPending.set(true));
 
     onCleanup(() => watch.unsubscribe());
@@ -229,8 +224,6 @@ export function downloadSignal(initialUuid: string) {
   });
 
   function reset(error: DownloadState['error'] = null): void {
-
-    receipts.set(false);
 
     refreshPending.set(false);
 
@@ -426,12 +419,7 @@ export function downloadSignal(initialUuid: string) {
 
     const request = access.pipe(
       concatMap(() => api.listFiles(uuid())),
-      concatMap((response) => {
-
-        receipts.set(response.receipts);
-
-        return reconcile(response.files);
-      }),
+      concatMap(({ files }) => reconcile(files)),
     );
 
     request
@@ -747,8 +735,6 @@ export function downloadSignal(initialUuid: string) {
 
     const fileUuid = transfer.file.uuid;
 
-    const claimRequired = receipts();
-
     let claim: DeliveryClaim | undefined;
 
     function release() {
@@ -772,17 +758,7 @@ export function downloadSignal(initialUuid: string) {
 
         attempts++;
 
-        if (file.burn && !claimRequired) {
-          throw new Error('Burn requires a delivery claim.');
-        }
-
-        const download = api.downloadFileEvents(id, file.uuid);
-
-        if (!claimRequired) {
-          return download;
-        }
-
-        return download.pipe(
+        return api.downloadFileEvents(id, file.uuid).pipe(
           tap((event) => {
 
             // Capture the token as soon as headers arrive so cancellation can release it.
@@ -805,13 +781,13 @@ export function downloadSignal(initialUuid: string) {
       .pipe(
         concatMap(({ body, headers, status }) => {
 
-          if (status !== 200 || !body) {
+          if (status !== 200 || !body || !claim) {
             throw new Error('Expected a complete download response.');
           }
 
           const file = transfer.file;
 
-          if (claim && body.size !== (secure ? encryptedSize(file.size) : file.size)) {
+          if (body.size !== (secure ? encryptedSize(file.size) : file.size)) {
             throw new Error('Incomplete file.');
           }
 
@@ -824,7 +800,9 @@ export function downloadSignal(initialUuid: string) {
             ? secure.decrypt({ entry: secureEntry(file), preview: false, bytes: body })
             : of(body);
 
-          return bytes.pipe(map((blob) => ({ blob, filename })));
+          const saved = claim;
+
+          return bytes.pipe(map((blob) => ({ blob, filename, saved })));
         }),
         retry({
           count: 1,
@@ -832,9 +810,8 @@ export function downloadSignal(initialUuid: string) {
 
             if (!claim) {
               if (
-                claimRequired &&
-                (!(error instanceof HttpErrorResponse) ||
-                  (error.status > 0 && error.status < 500 && ![408, 429].includes(error.status)))
+                !(error instanceof HttpErrorResponse) ||
+                (error.status > 0 && error.status < 500 && ![408, 429].includes(error.status))
               ) {
                 throw error;
               }
@@ -854,14 +831,10 @@ export function downloadSignal(initialUuid: string) {
           },
         }),
         // Keep one automatic retry per file across transfer, decryption and saving.
-        concatMap(({ blob, filename }) => saveFile(mode, blob, filename, attempts === 1 ? 1 : 0)),
-        concatMap(() => {
-
-          if (!claim) {
-            return of(undefined);
-          }
-
-          const saved = claim;
+        concatMap(({ blob, filename, saved }) =>
+          saveFile(mode, blob, filename, attempts === 1 ? 1 : 0).pipe(map(() => saved)),
+        ),
+        concatMap((saved) => {
 
           claim = undefined;
 
@@ -942,8 +915,6 @@ export function downloadSignal(initialUuid: string) {
     downloadedCount: computed(() => listing().downloaded),
     burned: burned.asReadonly(),
     burning: burning.asReadonly(),
-    receipts: receipts.asReadonly(),
-    protectedFiles: computed(() => files().some((file) => file.burn)),
     confirmationError: confirmationError.asReadonly(),
     failedCount: computed(() => listing().failed),
     expiredCount: computed(() => listing().expired),

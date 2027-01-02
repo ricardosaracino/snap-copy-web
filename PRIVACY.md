@@ -34,8 +34,8 @@ not send this timestamp as a separate field. Files may contain their own dates a
 metadata.
 
 With Reverse Copy, the private upload link and QR code contain the transfer's write token.
-Anyone with either can upload or delete files and stop receiving until write access
-ends. The app removes the token from the address bar when the link opens. Choosing files
+Anyone with either can upload or delete files, change burn settings, view download receipts
+and stop receiving until write access ends. The app removes the token from the address bar when the link opens. Choosing files
 starts uploading them immediately. Secure Copy also requires a transfer key.
 
 A live connection tells the receiving device when to check for changes. These updates

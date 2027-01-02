@@ -10,7 +10,7 @@ Related handoffs — [Transfer receipts](transfer-receipts.md)
 
 ## Delivery requirements
 
-Burn starts off. **Burn all** changes every eligible file. Each flame changes only its own file.
+Burn starts off in both directions, including [Reverse Copy](reverse-copy.md). **Burn all** changes every eligible file. Each flame changes only its own file.
 Queue changes in order and leave other controls available while one flame updates. Downloads show
 a read-only flame beside the status. Warn before download that a blocked or canceled browser save
 can still consume the file.

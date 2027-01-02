@@ -47,6 +47,7 @@ describe.each(['standard', 'secure'])('QR uploads in %s mode', (mode) => {
     uploads.upload([first]).subscribe();
     http.expectOne('/api/v2/receive/' + uuid + '?mode=' + mode).flush({
       readable: false,
+      receiptToken: 'r'.repeat(43),
       serverTime: new Date().toISOString(),
       expiresAt: new Date(Date.now() + 5000).toISOString(),
     });

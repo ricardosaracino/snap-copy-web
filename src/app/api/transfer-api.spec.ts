@@ -202,7 +202,7 @@ describe.each([
     http.expectOne(base + '/upload/' + uuid).flush(row);
     await expect(upload).rejects.toThrow(message);
     const listing = firstValueFrom(api.listFiles(uuid));
-    http.expectOne(base + '/download/' + uuid).flush({ receipts: true, files: [row] });
+    http.expectOne(base + '/download/' + uuid).flush({ files: [row] });
     await expect(listing).rejects.toThrow(message);
     const status = firstValueFrom(api.senderStatus(uuid, 'b'.repeat(43)));
     http.expectOne(base + '/transfer/' + uuid + '/status').flush({
@@ -251,7 +251,6 @@ describe.each([
 
   it.each([
     {
-      receipts: true,
       files: [
         {
           uuid: fixtureUuid(44),
@@ -282,7 +281,7 @@ describe.each([
         },
       ],
     },
-    { receipts: false, files: [] },
+    { files: [] },
   ] satisfies ListFilesResponse[])(
     'returns the server file list unchanged: $files',
     async (response) => {
@@ -303,7 +302,6 @@ describe.each([
     const file = { ...uploadResponse(new File(['a'], 'first.txt')), uuid: fileUuid };
     const result = firstValueFrom(TestBed.inject(TransferApi).listFiles(uuid));
     TestBed.inject(HttpTestingController).expectOne(base + '/download/' + uuid).flush({
-      receipts: true,
       files: [file, { ...file, uuid: file.uuid.toUpperCase(), filename: 'second.txt' }],
     });
     await expect(result).rejects.toThrow('Duplicate file UUID.');
@@ -312,14 +310,12 @@ describe.each([
   it.each([
     null,
     {},
-    { files: [] },
-    { receipts: 'invalid', files: [] },
-    { receipts: true, files: 'invalid' },
-    { receipts: true, files: [null] },
-    { receipts: true, files: [{ filename: 'missing-uuid', size: 5 }] },
-    { receipts: true, files: [{ uuid: '  ', filename: 'empty-uuid', size: 5 }] },
-    { receipts: true, files: [{ uuid: '../other', filename: 'invalid-uuid', size: 5 }] },
-    { receipts: true, files: [{ uuid: '00000000-0000-0000-0000-000000000000', filename: 'nil', size: 1 }] },
+    { files: 'invalid' },
+    { files: [null] },
+    { files: [{ filename: 'missing-uuid', size: 5 }] },
+    { files: [{ uuid: '  ', filename: 'empty-uuid', size: 5 }] },
+    { files: [{ uuid: '../other', filename: 'invalid-uuid', size: 5 }] },
+    { files: [{ uuid: '00000000-0000-0000-0000-000000000000', filename: 'nil', size: 1 }] },
   ])('rejects invalid listings before rendering them (%j)', async (response) => {
     const result = firstValueFrom(TestBed.inject(TransferApi).listFiles(uuid));
     const request = TestBed.inject(HttpTestingController).expectOne(`${base}/download/${uuid}`);
@@ -365,9 +361,9 @@ describe.each([
     const api = TestBed.inject(TransferApi);
     const http = TestBed.inject(HttpTestingController);
     const result = firstValueFrom(api.listFiles('group%2Fname'));
-    http.expectOne(base + '/download/group%252Fname').flush({ receipts: true, files: [] });
+    http.expectOne(base + '/download/group%252Fname').flush({ files: [] });
 
-    await expect(result).resolves.toEqual({ receipts: true, files: [] });
+    await expect(result).resolves.toEqual({ files: [] });
 
     const download = lastValueFrom(api.downloadFileEvents('group%2Fname', fileUuid));
     http.expectOne(`${base}/download/group%252Fname/${fileUuid}`).flush(new Blob([]));
@@ -566,9 +562,9 @@ describe.each([
     const api = TestBed.inject(TransferApi);
     const http = TestBed.inject(HttpTestingController);
     const result = firstValueFrom(api.listFiles('group'));
-    http.expectOne(`${expected}/download/group`).flush({ receipts: true, files: [] });
+    http.expectOne(`${expected}/download/group`).flush({ files: [] });
 
-    await expect(result).resolves.toEqual({ receipts: true, files: [] });
+    await expect(result).resolves.toEqual({ files: [] });
 
     const download = lastValueFrom(api.downloadFileEvents('group', fileUuid));
     http.expectOne(`${expected}/download/group/${fileUuid}`).flush(new Blob([]));

@@ -31,7 +31,9 @@ export function senderSignal(api: TransferApi, uuid: () => string, linked = fals
 
   const secure = api instanceof SecureApi ? secureSessionSignal(api, uuid) : null;
 
-  const delivery = signal<DeliveryGrant | null>(null);
+  const delivery = signal<DeliveryGrant | { receiptToken: string; recoveryToken: null } | null>(
+    null,
+  );
 
   const end = new Subject<void>();
 
@@ -98,13 +100,15 @@ export function senderSignal(api: TransferApi, uuid: () => string, linked = fals
       });
   }
 
-  function useWriteToken(token: string): void {
+  function useReceiveGrant(token: string, receiptToken: string): void {
 
     if (!linked || writeToken || !uuid()) {
       throw new Error('Unexpected write token.');
     }
 
     writeToken = token;
+
+    delivery.set({ receiptToken, recoveryToken: null });
   }
 
   function remember({ receiptToken, recoveryToken }: SenderGrant): void {
@@ -222,10 +226,6 @@ export function senderSignal(api: TransferApi, uuid: () => string, linked = fals
               publishManifest();
             }
 
-            if (burn && !delivery()) {
-              throw new Error('Burn protection is unavailable.');
-            }
-
             return api.uploadFileEvents(uuid(), payload, writeToken, burn);
           }),
           tap((event) => {
@@ -266,7 +266,7 @@ export function senderSignal(api: TransferApi, uuid: () => string, linked = fals
     secure: !!secure,
     locked: computed(() => secure?.locked() ?? false),
     unlocking: computed(() => secure?.unlocking() ?? false),
-    useWriteToken,
+    useReceiveGrant,
     recover,
     restoreFiles,
     decryptPreview: secure?.decrypt,
@@ -277,7 +277,7 @@ export function senderSignal(api: TransferApi, uuid: () => string, linked = fals
     delivery: delivery.asReadonly(),
     setBurn: (ids: string[], enabled: boolean) => {
 
-      if (!writeToken || !delivery()) {
+      if (!writeToken) {
         throw new Error('Read-only transfer.');
       }
 

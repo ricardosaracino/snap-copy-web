@@ -21,6 +21,7 @@ import { FileRemoval, fileRemovalSignal } from '../transfer/file-removal-signal'
 import { ShareDialog } from '../transfer/share-dialog/share-dialog';
 import { TransferConfirmationDialog } from '../transfer/transfer-confirmation-dialog/transfer-confirmation-dialog';
 import { TransferIcon } from '../transfer/transfer-icon/transfer-icon';
+import { TransferKeyNotice } from '../transfer/transfer-key-prompt/transfer-key-notice/transfer-key-notice';
 import { TransferKeyPrompt } from '../transfer/transfer-key-prompt/transfer-key-prompt';
 import { TransferMessage } from '../transfer/transfer-message/transfer-message';
 import { syncTransferPage } from '../transfer/transfer-page';
@@ -77,6 +78,7 @@ function droppedFolders({ originalEvent, files }: FileSelectEvent): Set<File> {
     ShareDialog,
     TransferConfirmationDialog,
     TransferIcon,
+    TransferKeyNotice,
     TransferKeyPrompt,
     TransferMessage,
     TransferProgressBar,
@@ -129,14 +131,13 @@ export class Upload {
 
     effect(() => {
 
-      const grant = this.upload.delivery();
+      const token = this.upload.delivery()?.recoveryToken;
 
       const path = this.upload.secure ? '/secure' : '';
 
-      const fragment =
-        grant && !this.upload.statusRevoked() ? '#' + uploadTokenPrefix + grant.recoveryToken : '';
+      const fragment = token && !this.upload.statusRevoked() ? '#' + uploadTokenPrefix + token : '';
 
-      const next = grant ? path + '/upload/' + this.upload.uuid() + fragment : undefined;
+      const next = token ? path + '/upload/' + this.upload.uuid() + fragment : undefined;
 
       if (next === address) {
         return;

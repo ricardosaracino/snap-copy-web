@@ -100,11 +100,9 @@
       }
     </app-transfer-key-prompt>
   } @placeholder {
-    <p class="p-5 text-center text-muted-color" role="status">Loading Secure Copy…</p>
+    <app-transfer-key-notice state="loading"/>
   } @error {
-    <app-transfer-message severity="error">
-      Couldn’t load Secure Copy. Reload the page to try again.
-    </app-transfer-message>
+    <app-transfer-key-notice state="error"/>
   }
 } @else if (uuid()) {
   @let busy = downloads.loading() || downloads.queuing();
@@ -125,36 +123,16 @@
       <h1 class="m-0 text-2xl font-semibold text-balance sm:text-3xl">
         Files stay available for up to one hour.
       </h1>
-      @let empty = rows.length === 0 && !downloads.loading();
-      @let showReceipts = downloads.receipts() && files.length > 0;
-      @let showInstructions = files.length > 1 || (empty && !downloads.burned()) || showReceipts;
-      @if (showInstructions) {
-        <p class="mt-3 mb-0 text-muted-color">
-          @if (files.length > 1) {
-            Uncheck files to skip them. Select Download to save in parallel or Sequential to save
-            in list order.
-          } @else if (empty && receive) {
-            No files are available. They may have expired or been removed.
-          } @else if (empty) {
-            Check that the download URL is correct. The files may have expired or been removed.
-          }
-          @if (showReceipts) {
-            The sender can see which files you download.
-            @if (downloads.protectedFiles()) {
-              Files with an orange flame are removed from Snap Copy when your browser starts the download,
-              even if you cancel the save.
-            }
-          }
-        </p>
-      }
+      <p class="mt-3 mb-0 text-muted-color">
+        Uncheck files to skip them. For multiple files, select Download to save in parallel or
+        Sequential to save in list order. The sender can see which files you download.
+        Files with an orange flame are removed from Snap Copy when your browser starts the download,
+        even if you cancel the save.
+      </p>
       @if (uploadDeadline) {
-        <p [class.mt-3]="!showInstructions" class="mb-0 text-muted-color">{{ uploadDeadline }}</p>
+        <p class="m-0 text-muted-color">{{ uploadDeadline }}</p>
       }
     </header>
-
-    @if (receiveError) {
-      <app-transfer-message severity="warn">{{ receiveError }}</app-transfer-message>
-    }
 
     <p-card
       [pt]="{
@@ -162,6 +140,7 @@
           class: 'peer flex flex-wrap items-center gap-2 px-3 pt-4 pb-4.5 empty:hidden max-toolbar:[&_button]:size-10.5 max-toolbar:[&_button]:p-0 max-toolbar:[&_.p-button-label]:sr-only sm:px-8 sm:pt-8',
         },
         body: { class: 'pt-0 peer-empty:pt-5' },
+        content: { class: 'flex flex-col gap-4' },
       }"
       class="flex grow flex-col rounded-lg border border-surface-700"
     >
@@ -260,49 +239,58 @@
         }
       </ng-template>
 
+      @let completedLabel = 'Saved';
+      @if (files.length > 0 || downloads.burned()) {
+        @let total = downloads.selectedCount();
+        @let expired = downloads.expiredCount();
+        <app-transfer-summary
+          [completed]="downloads.downloadedCount() + downloads.burned() + downloads.burning().size"
+          [burned]="downloads.burned()"
+          [burning]="downloads.burning().size"
+          [completedLabel]="completedLabel"
+          [expired]="expired"
+          [failed]="failed"
+          [ignored]="files.length - total - expired"
+          [total]="total + downloads.burned()"
+        />
+        @if (listError) {
+          <app-transfer-message severity="error">{{ listError }} Select {{ retryLabel }}.</app-transfer-message>
+        } @else if (!downloads.queuing() && failed > 0) {
+          <app-transfer-message severity="error">
+            Some files could not be downloaded. Select {{ retryLabel }}.
+          </app-transfer-message>
+        }
+      }
+      @if (receiveError) {
+        <app-transfer-message severity="warn">{{ receiveError }}</app-transfer-message>
+      }
       @if (downloads.confirmationError()) {
         <app-transfer-message severity="warn">
           The server did not confirm a download. Check your browser’s downloads before trying again.
         </app-transfer-message>
       }
       @if (rows.length === 0 && !downloads.burned()) {
-        <div class="p-4">
+        <div class="p-4 text-left text-muted-color">
           @if (downloads.loading()) {
-            <p class="m-0 text-muted-color" role="status">Loading files…</p>
-          } @else if (listError) {
-            <app-transfer-message severity="error">{{ listError }}</app-transfer-message>
+            <p class="m-0" role="status">Loading files…</p>
           } @else {
-            <p class="m-0 text-center text-muted-color" role="status">
-              No files to download. Ask the sender to upload them again and share a new link.
+            @if (listError) {
+              <app-transfer-message severity="error">{{ listError }}</app-transfer-message>
+            } @else {
+              <p class="m-0" role="status">No files to download.</p>
+            }
+            <p class="mt-2 mb-0">
+              @if (!receive) {
+                Check that the download URL is correct.
+              }
+              The files may have expired or been removed.
+              @if (!listError) {
+                Ask the sender to share the files again.
+              }
             </p>
           }
         </div>
       } @else {
-        @let completedLabel = 'Saved';
-        @if (files.length > 0 || downloads.burned()) {
-          <div class="flex flex-col gap-4 pb-4">
-            @let total = downloads.selectedCount();
-            @let expired = downloads.expiredCount();
-            <app-transfer-summary
-              [completed]="downloads.downloadedCount() + downloads.burned() + downloads.burning().size"
-              [burned]="downloads.burned()"
-              [burning]="downloads.burning().size"
-              [completedLabel]="completedLabel"
-              [expired]="expired"
-              [failed]="failed"
-              [ignored]="files.length - total - expired"
-              [total]="total + downloads.burned()"
-            />
-            @if (listError) {
-              <app-transfer-message severity="error">{{ listError }} Select {{ retryLabel }}.</app-transfer-message>
-            } @else if (!downloads.queuing() && failed > 0) {
-              <app-transfer-message severity="error">
-                Some files could not be downloaded. Select {{ retryLabel }}.
-              </app-transfer-message>
-            }
-          </div>
-        }
-
         <ul
           aria-label="Downloadable files"
           class="@container m-0 list-none divide-y divide-surface-700 p-0"

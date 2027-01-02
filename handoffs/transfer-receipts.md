@@ -4,7 +4,7 @@
 
 Show useful per-file delivery status without claiming an unverified browser save.
 
-The original GET returns `X-Snap-Copy-Claim` for sender-created transfers. Keep the token in memory. The claim follows file and transfer availability.
+The original GET returns `X-Snap-Copy-Claim` in either direction. Keep the token in memory. The claim follows file and transfer availability.
 
 Related handoffs — [Shared WebSockets](websockets.md)
 
@@ -27,7 +27,7 @@ The upload view uses a receipt token to refresh results, including after a reloa
 ## Implementation
 
 1. Require HTTP 200, a matching burn setting, a valid claim and the expected number of bytes. Confirm after successful decryption when required and an uncanceled browser download request. Retry uncertain confirmations with the same token.
-2. Release a known claim on pre-dispatch failure or cancellation. Exclude previews and Reverse Copy. Refresh the sender snapshot on receipt events. Clear the receipt grant on session teardown.
+2. Release a known claim on pre-dispatch failure or cancellation. Exclude previews. Refresh the sender snapshot on receipt events. Clear the receipt grant on session teardown.
 
 ## Acceptance
 
@@ -38,7 +38,7 @@ that an uncertain confirmation never starts another browser download.
 
 ## Verification
 
-[API client tests](../src/app/api/transfer-api.spec.ts) reject listings without an explicit `receipts` flag. Sender-created transfers use `true` and Reverse Copy uses `false`.
+[API client tests](../src/app/api/transfer-api.spec.ts) check a files-only listing. [Reverse Copy tests](../src/app/download/receive-signal.spec.ts) verify private status and receipt updates for QR senders.
 
 [Secure Copy tests](../src/app/secure/secure-session-signal.spec.ts) cover decryption before confirmation.
 [Upload tests](../src/app/upload/upload.spec.ts) and [download tests](../src/app/download/download-signal.spec.ts)

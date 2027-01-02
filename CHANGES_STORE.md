@@ -1,5 +1,6 @@
 ## Release 2.2.0
 
+- Turn on burn and see which files transferred when sending from a phone to a computer.
 - Refresh the sender page to keep managing uploaded files. Keep the address private. Earlier copies stop working after a refresh.
 - Check About for help with sender links, pending uploads and burn.
 - Enter your original Secure Copy key to unlock your files again.
@@ -9,7 +10,7 @@
 - Catch up on live changes when you return to the tab.
 - See Burned or Deleted in red for one second before a file leaves the list.
 - Keep the flame visible when burn settings are locked.
-- See the message at the top of the list when there are no files to download.
+- Find instructions under the heading and transfer messages inside the card.
 - Turn on burn for one file or all files. An orange flame means Snap Copy removes the file when the download starts, even if the recipient cancels the save.
 
 ## Release 2.1.2

@@ -98,7 +98,8 @@ function receiveFiles(api: ReceiveApi, downloads: DownloadSignal) {
 
     untracked(() => {
 
-      if (available && downloads.uuid() === uuid) {
+      // Preserve the final burn receipt when its removal makes the inbox empty.
+      if ((available || downloads.burned()) && downloads.uuid() === uuid) {
         downloads.refresh();
       } else {
         downloads.changeUuid(available ? uuid : '');

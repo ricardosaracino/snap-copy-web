@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Added
+
+- Support **Burn all**, individual flame controls and live sender receipts on Standard and Secure Reverse Copy transfers.
+
+### Fixed
+
+- Keep sender status, burn, access and refresh warnings inside the upload and download cards. Show Secure Copy loading and error messages in the key card.
+
+### Breaking Changes
+
+- Use a files-only listing and require a claim on all original downloads. QR senders obtain a separate receipt token from receive status. Deploy with the matching API.
+
 ## [2.2.0] - Draft
 
 ### Added
@@ -16,7 +28,7 @@
 - Keep the toolbar and other files available when changing one burn setting. Refresh live burn changes without displaying download progress.
 - Keep the flame visible and disabled on upload rows when burn settings cannot change.
 - Show Burned or Deleted in red on disabled rows for one second. Clear previews and update the active transfer immediately.
-- Show the empty download message at the top of the card and keep space above the summary when the toolbar disappears.
+- Keep transfer instructions below the heading as files change. Show empty-list guidance at the top left of the download card and keep space above the summary when the toolbar disappears.
 
 ### Fixed
 
@@ -36,7 +48,7 @@
 ### Breaking Changes
 
 - Read the claim token from the original download GET and require `burn` on every file response. Use the same token for confirmation or release while the file and transfer remain available.
-- Require a transfer deadline on creation, distinct write, receipt and recovery tokens on creation and redemption, an explicit `receipts` flag on each listing and a subscription kind for event tickets. Deploy Web with the current API.
+- Require a transfer deadline on creation, distinct write, receipt and recovery tokens on creation and redemption and a subscription kind for event tickets. Deploy Web with the current API.
 
 ### Technical Changes
 
