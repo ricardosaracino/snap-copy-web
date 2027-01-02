@@ -152,7 +152,7 @@
     label: 'Downloads',
     links: [
       {
-        href: 'https://github.com/ricardosaracino/snapcopy-android/raw/refs/heads/main/releases/latest/download/snapcopy.apk',
+        href: 'https://github.com/ricardosaracino/snap-copy-android/raw/refs/heads/main/releases/latest/download/snapcopy.apk',
         label: 'Download the Android app',
         shortLabel: 'Android App',
         icon: 'pi pi-android',
@@ -261,17 +261,17 @@
   }
 </footer>
 
-@defer (when aboutVisible()) {
-  <app-about-dialog (hidden)="optionsButton.focus()" [(visible)]="aboutVisible" [year]="year">
+@if (aboutVisible()) {
+  <app-about-dialog (hidden)="aboutVisible.set(false); optionsButton.focus()" [visible]="true" [year]="year">
     <ng-container [ngTemplateOutlet]="privacyAction"/>
   </app-about-dialog>
 }
-@defer (when releaseNotesVisible()) {
-  <app-release-notes-dialog (hidden)="optionsButton.focus()" [(visible)]="releaseNotesVisible"/>
+@if (releaseNotesVisible()) {
+  <app-release-notes-dialog (hidden)="releaseNotesVisible.set(false); optionsButton.focus()" [visible]="true"/>
 }
-@defer (when privacyVisible()) {
-  <app-privacy-policy-dialog (hidden)="restoreDialogFocus(optionsButton)" [(visible)]="privacyVisible"/>
+@if (privacyVisible()) {
+  <app-privacy-policy-dialog (hidden)="privacyVisible.set(false); restoreDialogFocus(optionsButton)" [visible]="true"/>
 }
-@defer (when supportVisible()) {
-  <app-support-dialog (hidden)="restoreDialogFocus(optionsButton)" [(visible)]="supportVisible"/>
+@if (supportVisible()) {
+  <app-support-dialog (hidden)="supportVisible.set(false); restoreDialogFocus(optionsButton)" [visible]="true"/>
 }

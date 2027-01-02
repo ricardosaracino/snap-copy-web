@@ -1,6 +1,6 @@
 # Privacy Policy
 
-Last updated: 2026-12-28
+Last updated: 2027-01-02
 
 You can share files by link or QR code without an account.
 
@@ -38,13 +38,15 @@ Anyone with either can upload or delete files, change burn settings, view downlo
 and stop receiving until write access ends. The app removes the token from the address bar when the link opens. Choosing files
 starts uploading them immediately. Secure Copy also requires a transfer key.
 
-A live connection tells the receiving device when to check for changes. These updates
-omit filenames and file contents. Leaving the receiving page asks the server to close
+A live connection tells your browser when to refresh a file list, invitation or private
+receipt status. It uses a short-lived, single-use ticket. Change messages omit filenames,
+file contents, keys and receipt details. Leaving the receiving page asks the server to close
 write access. Files already shared stay available until they expire or are deleted.
 
 ## Storage and deletion <!-- #retention -->
 
-Files and generated previews are available for up to one hour after each file finishes
+A service deployment can end active shares early. Files and generated previews are
+available for up to one hour after each file finishes
 uploading. Adding or downloading files does not extend earlier deadlines. At expiration,
 Snap Copy stops new downloads and removes the file and its preview during periodic cleanup.
 A download already in progress can still finish.

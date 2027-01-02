@@ -34,20 +34,14 @@
     </div>
   </section>
 } @else if (restoration === 'key' || upload.locked()) {
-  @defer (on immediate) {
-    <app-transfer-key-prompt
-      [creating]="restoration !== 'key'"
-      [receiving]="restoration === 'key'"
-      [transferId]="upload.uuid()"
-      [busy]="upload.unlocking()"
-      [error]="upload.error()"
-      (submitted)="upload.initialize($event)"
-    />
-  } @placeholder {
-    <app-transfer-key-notice state="loading"/>
-  } @error {
-    <app-transfer-key-notice state="error"/>
-  }
+  <app-transfer-key-prompt
+    [creating]="restoration !== 'key'"
+    [receiving]="restoration === 'key'"
+    [transferId]="upload.uuid()"
+    [busy]="upload.unlocking()"
+    [error]="upload.error()"
+    (submitted)="upload.initialize($event)"
+  />
 } @else {
   @if (upload.uploading()) {
     <app-transfer-progress-bar [progress]="upload.progress" label="Overall upload progress"/>

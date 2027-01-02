@@ -33,21 +33,24 @@ The footer links to the [Android APK](https://raw.githubusercontent.com/ricardos
 
 ## Screenshots
 
-Select an image to see it at full size. These screenshots show the Web 2.2.0 draft production
-build in Edge, using sample files and a simulated API. The QR codes point to a local test
-server. They cannot open a live transfer.
+Select an image to see it at full size. These desktop and mobile views show the Web 2.2.0
+production build in Chromium connected to a local API through Nginx. The files are samples
+and the QR codes point to the test server. For the pause and retry examples, the browser
+delayed an upload and simulated a failed download.
 
-| Choose a transfer mode                                                                                                          | Upload files                                                                                                                    |
-| ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| [![Transfer menu with four send and receive options](docs/screenshots/transfer-menu.png)](docs/screenshots/transfer-menu.png)   | [![Three files marked Uploaded and ready to share](docs/screenshots/upload.png)](docs/screenshots/upload.png)                   |
-| **Share a download link**                                                                                                       | **Download selected files**                                                                                                     |
-| [![Share Files with a QR code and Copy link](docs/screenshots/share.png)](docs/screenshots/share.png)                           | [![Two files marked Saved and one unchecked file marked Ignored](docs/screenshots/download.png)](docs/screenshots/download.png) |
-| **Resume a paused upload**                                                                                                      | **Retry a failed download**                                                                                                     |
-| [![Paused upload queue with Resume and Standard share](docs/screenshots/upload-paused.png)](docs/screenshots/upload-paused.png) | [![Retry download with the failed file at the top](docs/screenshots/download-retry.png)](docs/screenshots/download-retry.png)   |
-| **Receive from a phone**                                                                                                        | **Review incoming files**                                                                                                       |
-| [![Receive Files with a private upload QR code](docs/screenshots/receive.png)](docs/screenshots/receive.png)                    | [![The upload deadline above three received files](docs/screenshots/received-files.png)](docs/screenshots/received-files.png)   |
-| **Set a key on the sending device**                                                                                             | **Unlock files on the receiving device**                                                                                        |
-| [![Secure Copy key and confirmation fields](docs/screenshots/secure-copy.png)](docs/screenshots/secure-copy.png)                | [![Secure Copy unlock prompt and upload deadline](docs/screenshots/secure-receive.png)](docs/screenshots/secure-receive.png)    |
+| Choose a transfer mode                                                                                                               | Upload files                                                                                                                    |
+| ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| [![Transfer menu with four send and receive options](docs/screenshots/transfer-menu.png)](docs/screenshots/transfer-menu.png)        | [![Three files marked Uploaded and ready to share](docs/screenshots/upload.png)](docs/screenshots/upload.png)                   |
+| **Share a download link**                                                                                                            | **Download selected files**                                                                                                     |
+| [![Share Files with a QR code and Copy link](docs/screenshots/share.png)](docs/screenshots/share.png)                                | [![Two files marked Saved and one unchecked file marked Ignored](docs/screenshots/download.png)](docs/screenshots/download.png) |
+| **Check burn before downloading**                                                                                                    | **Review transfer receipts**                                                                                                    |
+| [![An orange flame marks a file for removal after download](docs/screenshots/download-burn.png)](docs/screenshots/download-burn.png) | [![Sender status shows three files transferred and one burned](docs/screenshots/receipts.png)](docs/screenshots/receipts.png)   |
+| **Resume a paused upload**                                                                                                           | **Retry a failed download**                                                                                                     |
+| [![Paused upload queue with Resume and Standard share](docs/screenshots/upload-paused.png)](docs/screenshots/upload-paused.png)      | [![Retry download with the failed file at the top](docs/screenshots/download-retry.png)](docs/screenshots/download-retry.png)   |
+| **Receive from a phone**                                                                                                             | **Review incoming files**                                                                                                       |
+| [![Receive Files with a private upload QR code](docs/screenshots/receive.png)](docs/screenshots/receive.png)                         | [![The upload deadline above three received files](docs/screenshots/received-files.png)](docs/screenshots/received-files.png)   |
+| **Set a key on the sending device**                                                                                                  | **Unlock files on the receiving device**                                                                                        |
+| [![Secure Copy key and confirmation fields](docs/screenshots/secure-copy.png)](docs/screenshots/secure-copy.png)                     | [![Secure Copy unlock prompt and upload deadline](docs/screenshots/secure-receive.png)](docs/screenshots/secure-receive.png)    |
 
 See also [sending from a phone](docs/screenshots/send-mobile.png),
 [saving on a phone](docs/screenshots/download-mobile.png),
@@ -964,6 +967,11 @@ Check its Markdown formatting with
 The build copies the guide to `dist/snap-copy-web/browser/llms.txt`.
 
 ## Build and deployment
+
+Use the [matching Ops configuration](https://github.com/ricardosaracino/snap-copy-ops#delivery-checks)
+for API 2.2.0. Verify an HTTP 101 upgrade at `/api/v2/events` and a fresh ticket after
+reconnection. A rejected ticket alone does not establish that the transfer has ended.
+The Web app renders dialogs and the shared Secure Copy key form directly.
 
 Before deploying Web 2.2.0, run the [project checks](#commands-and-checks) and verify the
 [file UUID contract](handoffs/file-uuids.md#rollout-and-acceptance) at the configured `API_BASE_URL`.

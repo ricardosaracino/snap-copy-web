@@ -8,6 +8,9 @@
 
 ### Fixed
 
+- Point the Android download at the current repository and refresh the desktop and mobile screenshots.
+- Scope the upload test UUID generator to its own Angular test fixture.
+- Render dialogs and Secure Copy prompts directly. Recheck expired event tickets, ignore stale end events and preserve cancellation for queued uploads and downloads.
 - Keep sender status, burn, access and refresh warnings inside the upload and download cards. Show Secure Copy loading and error messages in the key card.
 
 ### Breaking Changes

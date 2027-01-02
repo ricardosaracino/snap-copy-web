@@ -1,5 +1,5 @@
 import { computed, signal } from '@angular/core';
-import { concatMap, defer, finalize, map, Observable, of, tap } from 'rxjs';
+import { concatMap, map, Observable, of, tap } from 'rxjs';
 import { FileResponse } from '../api/api.models';
 import { SecureApi } from '../api/secure-api';
 import { CryptoJobs, encodeUserSecret, originalSize, SecureManifest } from './secure-types';
@@ -26,37 +26,40 @@ export function secureSessionSignal(api: SecureApi, uuid: () => string) {
     setup: (worker: SecureWorker, secret: Uint8Array<ArrayBuffer>) => Observable<T>,
   ): Observable<T> {
 
-    return defer(() => {
+    return new Observable<T>((subscriber) => {
 
       if (globalThis.isSecureContext === false || worker) {
         throw new Error('Invalid transfer.');
       }
 
+      const secret = encodeUserSecret(userSecret);
+
+      subscriber.add(() => {
+
+        // The buffer may already have been transferred to the worker.
+        if (secret.byteLength) {
+          secret.fill(0);
+        }
+      });
+
       const current = new SecureWorker(uuid());
 
       worker = current;
 
-      const secret = encodeUserSecret(userSecret);
-
       phase.set('unlocking');
 
-      return defer(() => setup(current, secret)).pipe(
-        tap(() => {
+      return setup(current, secret)
+        .pipe(
+          tap(() => {
 
-          if (worker !== current) {
-            throw new Error('Locked transfer.');
-          }
+            if (worker !== current) {
+              throw new Error('Locked transfer.');
+            }
 
-          phase.set('ready');
-        }),
-        finalize(() => {
-
-          // The buffer may already have been transferred to the worker.
-          if (secret.byteLength) {
-            secret.fill(0);
-          }
-        }),
-      );
+            phase.set('ready');
+          }),
+        )
+        .subscribe(subscriber);
     });
   }
 

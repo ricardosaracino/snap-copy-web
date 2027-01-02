@@ -72,38 +72,32 @@
     </div>
   </section>
 } @else if (downloads.locked()) {
-  @defer (on immediate) {
-    <app-transfer-key-prompt
-      [transferId]="uuid()"
-      [receiving]="!!receive"
-      [busy]="downloads.unlocking()"
-      [error]="downloads.error()"
-      (submitted)="downloads.load($event)"
-    >
-      @if (uploadDeadline) {
-        <p>{{ uploadDeadline }}</p>
-      }
-      @if (receiving && receiving.needsRefresh()) {
-        <div class="mt-4 flex flex-col gap-2">
-          @if (receiveError) {
-            <app-transfer-message severity="warn">{{ receiveError }}</app-transfer-message>
-          }
-          <p-button
-            (onClick)="receiving.refresh()"
-            [disabled]="!receiving.canRefresh()"
-            icon="pi pi-refresh"
-            label="Refresh"
-            styleClass="w-full"
-            type="button"
-          />
-        </div>
-      }
-    </app-transfer-key-prompt>
-  } @placeholder {
-    <app-transfer-key-notice state="loading"/>
-  } @error {
-    <app-transfer-key-notice state="error"/>
-  }
+  <app-transfer-key-prompt
+    [transferId]="uuid()"
+    [receiving]="!!receive"
+    [busy]="downloads.unlocking()"
+    [error]="downloads.error()"
+    (submitted)="downloads.load($event)"
+  >
+    @if (uploadDeadline) {
+      <p>{{ uploadDeadline }}</p>
+    }
+    @if (receiving && receiving.needsRefresh()) {
+      <div class="mt-4 flex flex-col gap-2">
+        @if (receiveError) {
+          <app-transfer-message severity="warn">{{ receiveError }}</app-transfer-message>
+        }
+        <p-button
+          (onClick)="receiving.refresh()"
+          [disabled]="!receiving.canRefresh()"
+          icon="pi pi-refresh"
+          label="Refresh"
+          styleClass="w-full"
+          type="button"
+        />
+      </div>
+    }
+  </app-transfer-key-prompt>
 } @else if (uuid()) {
   @let busy = downloads.loading() || downloads.queuing();
   @if (downloads.loading()) {

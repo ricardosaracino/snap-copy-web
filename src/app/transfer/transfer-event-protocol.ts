@@ -74,10 +74,7 @@ export function subscriptionEvents(
     map((frame): TransferEvent | null => {
 
       if (frame.type === 'error') {
-        if (frame.code === 'DENIED') {
-          return { type: 'ended', revision: state.revision };
-        }
-
+        // Only a fresh HTTP authorization check can distinguish a stale ticket from lost access.
         throw new Error('Event subscription failed.');
       }
 
@@ -95,7 +92,7 @@ export function subscriptionEvents(
       }
 
       if (type === 'scope.ended') {
-        return { type: 'ended', revision: rev };
+        return rev < state.revision ? null : { type: 'ended', revision: rev };
       }
 
       if (type === changeType && rev > state.revision) {

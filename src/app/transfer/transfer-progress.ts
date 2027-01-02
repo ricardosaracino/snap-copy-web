@@ -1,6 +1,6 @@
 import { HttpEvent, HttpEventType, HttpResponse } from '@angular/common/http';
 import { computed, Signal, signal } from '@angular/core';
-import { defer, first, Observable, tap } from 'rxjs';
+import { first, Observable, tap } from 'rxjs';
 
 interface SizedFile {
   readonly size: number;
@@ -34,13 +34,13 @@ export class Transfer<T extends SizedFile> {
 
   request<R>(send: (file: T) => Observable<HttpEvent<R>>): Observable<HttpResponse<R>> {
 
-    return defer(() => {
+    return new Observable<HttpEvent<R>>((subscriber) => {
 
       this.fraction.set(0);
 
       this.status.set('active');
 
-      return send(this.file);
+      return send(this.file).subscribe(subscriber);
     }).pipe(
       tap((event) => {
 

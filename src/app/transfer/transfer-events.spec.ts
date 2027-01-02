@@ -424,6 +424,18 @@ describe('TransferEvents', () => {
     expect(subscription.closed).toBe(true);
   });
 
+  it('ignores a stale end but accepts an end at the current revision', () => {
+    const subscription = watch();
+    issue();
+    const [socket] = TestSocket.instances;
+    socket.open();
+    socket.receive('subscribed', 4);
+    socket.receive('scope.ended', 3);
+    expect(subscription.closed).toBe(false);
+    socket.receive('scope.ended', 4);
+    expect(subscription.closed).toBe(true);
+  });
+
   it('does not send a ticket if the upgrade outlives the ticket', () => {
     watch();
     issue(ticket, 5000);
@@ -435,15 +447,17 @@ describe('TransferEvents', () => {
     expect(received.at(-1)?.type).toBe('reconnecting');
   });
 
-  it('stops immediately if the server rejects the subscription', () => {
+  it('rechecks access with a fresh ticket after a denied handshake', () => {
     const subscription = watch();
     issue();
     const [socket] = TestSocket.instances;
     socket.open();
     const { sub } = socket.sent[0];
     socket.onmessage?.({ data: JSON.stringify({ v: 1, type: 'error', sub, code: 'DENIED' }) });
-    vi.advanceTimersByTime(60000);
-    expect(received).toEqual([{ type: 'ended', revision: 0 }]);
+    vi.advanceTimersByTime(1250);
+    expect(received).toEqual([{ type: 'reconnecting', revision: 0 }]);
+    http.expectOne(url).flush(null, { status: 410, statusText: 'Gone' });
+    expect(received.at(-1)?.type).toBe('ended');
     expect(subscription.closed).toBe(true);
   });
 

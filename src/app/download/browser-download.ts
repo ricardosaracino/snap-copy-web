@@ -1,4 +1,4 @@
-import { concatMap, defer, Observable, of, timer } from 'rxjs';
+import { Observable, timer } from 'rxjs';
 
 // Chromium silently drops download clicks after ten in a second, even for local Blob URLs.
 // Leave headroom and share the window across batches, retries and individual downloads.
@@ -17,14 +17,18 @@ export class BrowserDownloadProvider {
 
   save(blob: Blob, filename: string): Observable<void> {
 
-    return defer(() => {
+    return new Observable<void>((subscriber) => {
 
       if (this.saveTimes.length === SAVE_LIMIT) {
         const wait = Math.ceil(this.saveTimes[0] + SAVE_WINDOW_MS - performance.now());
 
         if (wait > 0) {
           // Recheck on wake-up because other files can finish at the same time.
-          return timer(wait).pipe(concatMap(() => this.save(blob, filename)));
+          subscriber.add(
+            timer(wait).subscribe(() => this.save(blob, filename).subscribe(subscriber)),
+          );
+
+          return;
         }
 
         this.saveTimes.shift();
@@ -72,7 +76,8 @@ export class BrowserDownloadProvider {
         }, 60_000),
       );
 
-      return of(undefined);
+      subscriber.next();
+      subscriber.complete();
     });
   }
 

@@ -32,6 +32,8 @@ reads deadlines from HTTP responses.
 
 ## Acceptance
 
+A rejected socket ticket triggers a fresh HTTP authorization check. Ignore end frames older than the latest revision. Verify both cases with the transfer event tests.
+
 [Socket tests](../src/app/transfer/transfer-events.spec.ts) cover prerendering, shared connections,
 scope isolation, reconnects, ticket expiry and visible polling. [Upload tests](../src/app/upload/upload.spec.ts)
 cover changes during a slow receipt request and revocation. [Receive tests](../src/app/download/receive-signal.spec.ts)
@@ -41,5 +43,12 @@ Local Edge checks with disposable files covered Standard and Secure uploads, dow
 Reverse Copy. Closing the sender socket caused one status check on reconnect. Blocking listing
 tickets paused checks while hidden. Returning to the tab restored polling, then live burn changes
 after the connection recovered.
+
+Local Chromium checks through Nginx verified the compiled API and production web build
+with disposable files. Standard and Secure Copy worked in both directions. Downloads
+matched the original bytes. Enabling burn on one file updated the recipient view and
+confirmation removed just that file. The sender saw three transfers and one burn.
+Retrying a simulated 503 saved the failed file. Deleting all files cleared the open
+recipient view without a reload.
 
 **Cross-client check [WS](https://github.com/ricardosaracino/snap-copy-proposal/blob/main/TESTING.md#scenarios)** — Connect two clients, commit an upload, disconnect one client and verify recovery with an HTTP snapshot. Reject a reused ticket and an expired grant.

@@ -1,11 +1,19 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { computed, DestroyRef, DOCUMENT, effect, inject, Injector, signal } from '@angular/core';
+import {
+  computed,
+  DestroyRef,
+  DOCUMENT,
+  effect,
+  inject,
+  InjectionToken,
+  Injector,
+  signal,
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import {
   catchError,
   concatMap,
-  defer,
   EMPTY,
   filter,
   from,
@@ -17,6 +25,7 @@ import {
   Subscriber,
   switchMap,
   takeUntil,
+  takeWhile,
   tap,
   timer,
 } from 'rxjs';
@@ -33,6 +42,10 @@ import { TransferExpirySignal } from '../transfer/transfer-expiry-signal';
 import { appendTransferBatch, Transfer, transferProgress } from '../transfer/transfer-progress';
 import { senderSignal } from './sender-signal';
 import { sizeLimitMessage, uploadError } from './upload-error';
+
+export const NEW_TRANSFER_ID = new InjectionToken<() => string>('NEW_TRANSFER_ID', {
+  factory: () => uuidv4,
+});
 
 export const uploadTokenPrefix = 'uploadToken=';
 
@@ -81,6 +94,8 @@ export function uploadSignal(uuid?: string) {
 
   const api = inject(TransferApi);
 
+  const newTransferId = inject(NEW_TRANSFER_ID);
+
   const environment = inject(EnvironmentSettings);
 
   const receive = inject(ReceiveApi, { optional: true });
@@ -93,7 +108,7 @@ export function uploadSignal(uuid?: string) {
 
   const resumeId = receive || uuid ? null : (route?.paramMap?.get('uuid') ?? null);
 
-  const currentUuid = signal(receive ? '' : (resumeId ?? uuid ?? uuidv4()));
+  const currentUuid = signal(receive ? '' : (resumeId ?? uuid ?? newTransferId()));
 
   const restoration = signal<'checking' | 'key' | 'retry' | 'unavailable' | null>(null);
 
@@ -682,7 +697,7 @@ export function uploadSignal(uuid?: string) {
         link.set('unavailable');
       }
 
-      currentUuid.set(receive ? '' : uuidv4());
+      currentUuid.set(receive ? '' : newTransferId());
     }
   }
 
@@ -1005,7 +1020,8 @@ export function uploadSignal(uuid?: string) {
     }
 
     // Interrupting the active batch releases the next selection synchronously.
-    const operation = defer(() => (paused() ? EMPTY : from(batch))).pipe(
+    const operation = from(batch).pipe(
+      takeWhile(() => !paused()),
       concatMap(uploadFile),
       takeUntil(interruptUploads),
     );
@@ -1085,7 +1101,8 @@ export function uploadSignal(uuid?: string) {
 
     state.update((current) => ({ ...current, deletingFile: result.file }));
 
-    return defer(() => sender.deleteFile(result.uuid)).pipe(
+    return of(result.uuid).pipe(
+      concatMap(sender.deleteFile),
       tap(() => removePublished(new Set([result.uuid]))),
     );
   }

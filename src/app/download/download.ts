@@ -9,7 +9,6 @@ import { FileDetails } from '../files/file-details/file-details';
 import { ShareDialog } from '../transfer/share-dialog/share-dialog';
 import { TransferConfirmationDialog } from '../transfer/transfer-confirmation-dialog/transfer-confirmation-dialog';
 import { TransferIcon } from '../transfer/transfer-icon/transfer-icon';
-import { TransferKeyNotice } from '../transfer/transfer-key-prompt/transfer-key-notice/transfer-key-notice';
 import { TransferKeyPrompt } from '../transfer/transfer-key-prompt/transfer-key-prompt';
 import { TransferMessage } from '../transfer/transfer-message/transfer-message';
 import { syncTransferPage } from '../transfer/transfer-page';
@@ -34,7 +33,6 @@ import { receiveSignal } from './receive-signal';
     ShareDialog,
     TransferConfirmationDialog,
     TransferIcon,
-    TransferKeyNotice,
     TransferKeyPrompt,
     TransferMessage,
     TransferProgressBar,

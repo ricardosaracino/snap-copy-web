@@ -7,7 +7,7 @@
 - See available thumbnails again after refreshing the upload page.
 - Download files through your browser without granting Snap Copy folder access.
 - See which files the recipient’s browser has started downloading, even when several downloads start together.
-- Catch up on live changes when you return to the tab.
+- Catch up on live changes when you return to the tab or a connection ticket expires.
 - See Burned or Deleted in red for one second before a file leaves the list.
 - Keep the flame visible when burn settings are locked.
 - Find instructions under the heading and transfer messages inside the card.

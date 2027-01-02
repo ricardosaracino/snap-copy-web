@@ -16,6 +16,18 @@ Run `git status --short` and review the relevant diff before editing. Preserve u
 These instructions apply throughout this repository. Follow the project configuration for formatting
 and the Angular guidance below when adding or changing application code.
 
+## Current contract and clean deployments
+
+- No backward compatibility and no migrations. Keep one current API, event protocol, client
+  format and complete database schema. Remove superseded code, adapters and examples.
+  Update tests and affected documentation in the same change. Never negotiate a legacy format.
+- Coordinate breaking changes across the suite. Every API deployment or rollback starts
+  with empty transfer storage and the target schema. Follow the
+  [Ops reset procedure](https://github.com/ricardosaracino/snap-copy-ops/blob/main/handoffs/sqlite-wal.md).
+  Ordinary restarts reuse the current store. Never reset on startup or erase users’ saved copies.
+- Avoid Angular `@defer` and RxJS `defer()`. Keep cancellation, cleanup and retry behavior
+  covered by tests.
+
 ## Git permissions
 
 - Leave edits unstaged for review by default. A request to commit authorizes staging and committing the requested work. A request to push also authorizes the necessary commit and a normal push to the requested branch, including `main` when specified.
@@ -58,9 +70,6 @@ For a new brief, use `handoffs/<topic>.md`. Record the goal, owning component, c
   them in localStorage, sessionStorage, IndexedDB, cookies, the Cache API or other device storage.
   Release references and revoke object URLs when no longer needed. Only write files to disk for
   downloads the user requests. This rule does not change the documented API flows.
-- Never use Angular `@defer` or RxJS `defer()` as an optimization unless the user explicitly
-  requests it in the current task. A general request to optimize does not grant permission
-  to add or expand either form of `defer`.
 - Keep API clients focused on HTTP. Build URLs, headers and request bodies, preserve HTTP status
   codes and return typed observables for callers to subscribe to. Keep transfer state out of clients.
 - Put core logic in feature signals such as `uploadSignal` and `downloadSignal`. They own session
@@ -420,7 +429,7 @@ Maintain two changelog files in the project root.
 - Maintain a comprehensive history without character limits.
 - Include features, improvements, bug fixes, performance optimizations, security updates, breaking changes, dependency updates, and technical improvements.
 - Include relevant architectural, infrastructure, and build changes.
-- Document required migration or upgrade steps.
+- Document clean deployment and coordinated release steps.
 - Use descriptive Markdown bullet points.
 - Group changes under the following headings, omitting empty sections.
   - `### Added`

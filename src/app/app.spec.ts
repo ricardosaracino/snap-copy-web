@@ -312,7 +312,7 @@ describe('App', () => {
 
     expect(element.querySelector('nav a[href^="https://"]')).toBeNull();
     expect(links.map((link) => link.href)).toEqual([
-      'https://github.com/ricardosaracino/snapcopy-android/raw/refs/heads/main/releases/latest/download/snapcopy.apk',
+      'https://github.com/ricardosaracino/snap-copy-android/raw/refs/heads/main/releases/latest/download/snapcopy.apk',
       'https://apps.microsoft.com/detail/9n5r51nhg5rn?hl=en-US&gl=CA',
       'https://chromewebstore.google.com/detail/snap-scrape/phjhhaebghiidafogammhkgmnodakgfa',
       'https://github.com/ricardosaracino',

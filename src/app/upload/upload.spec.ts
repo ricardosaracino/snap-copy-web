@@ -19,14 +19,10 @@ import { EnvironmentSettings } from '../environment/environment-settings';
 import { mockObjectUrls } from '../files/test/object-urls';
 import { TransferEvents } from '../transfer/transfer-events';
 import { Upload } from './upload';
-
-const { uuidv4 } = vi.hoisted(() => ({ uuidv4: vi.fn<() => string>() }));
-
-vi.mock('uuid', () =>
-  vi.importActual<typeof import('uuid')>('uuid').then((api) => Object.assign({}, api, { v4: uuidv4 })),
-);
+import { NEW_TRANSFER_ID } from './upload-signal';
 
 describe('Upload', () => {
+  const uuidv4 = vi.fn<() => string>();
   const uuid = '00000000-0000-4000-8000-000000000001';
   const nextUuid = '00000000-0000-4000-8000-000000000002';
   let fixture: ComponentFixture<Upload>;
@@ -41,7 +37,11 @@ describe('Upload', () => {
     uuidv4.mockReset().mockReturnValue(uuid);
     await TestBed.configureTestingModule({
       imports: [Upload],
-      providers: [...appConfig.providers, provideHttpClientTesting()],
+      providers: [
+        ...appConfig.providers,
+        provideHttpClientTesting(),
+        { provide: NEW_TRANSFER_ID, useValue: uuidv4 },
+      ],
     }).compileComponents();
     http = TestBed.inject(HttpTestingController);
     await createUpload();
